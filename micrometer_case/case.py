@@ -4,10 +4,10 @@
 В плане 148 × 75 мм, стенка литого футляра 1,95 мм. В модели план на 1 мм
 свободнее, стенка 2,0 мм — пять периметров сопла 0,4 мм.
 
-По высоте футляр разделён на две части по силиконовой посадке:
-  • гнездо под силикон — 18,5 мм от дна полости;
-  • упоры, на которые садится крышка, доводят стык до 24,5 мм.
-Над гнездом остаётся 6 мм: по периметру это полка-упор, в середине — зазор под крышку.
+По высоте футляр разрезан на две детали, которые ставятся друг на друга:
+  • основание — 19 мм;
+  • крышка — 10 мм.
+Внутри основания 17 мм (дно 2 мм). Крышка — коробка: стенки 2 мм, внутри 8 мм.
 
 Механизм открывания
   • Петля по задней длинной стороне: три узла, ось — печатный штифт.
@@ -34,10 +34,6 @@ import cadquery as cq
 # План внутри: 148 × 75, плюс 1 мм на усадку печати.
 INNER_L = 149.0
 INNER_W = 76.0
-# Гнездо силиконовой посадки и полный стык с упорами крышки.
-SEAT_H = 18.5
-STOP_H = 24.5
-STOP_W = 4.0  # ширина полки, на которую ложится крышка
 WALL = 2.0
 FLOOR = 2.0
 CORNER_R = 6.0
@@ -45,9 +41,10 @@ INNER_R = 4.0
 
 OUTER_L = INNER_L + 2 * WALL  # 153
 OUTER_W = INNER_W + 2 * WALL  # 80
-BASE_H = FLOOR + STOP_H  # 26,5 — верх упоров
-LID_T = 2.0
-LID_GAP = 0.15  # зазор между крышкой и упорами
+BASE_H = 19.0  # высота основания
+LID_H = 10.0  # высота крышки
+LID_T = 2.0  # крыша и стенки крышки
+LID_GAP = 0.15  # зазор в стыке, чтобы крышка села до конца
 
 # --- петля ------------------------------------------------------------------
 LABEL = "MK 0-25"
@@ -131,16 +128,10 @@ def _station_span(center):
 def make_base():
     """Основание. Зад +Y, перед −Y, дно на z = 0."""
     body = _rounded_box(OUTER_L, OUTER_W, BASE_H, CORNER_R)
-    # Гнездо 18,5 мм на всю полость и проём над ним: остаётся полка-упор 6 мм.
-    seat = _rounded_box(INNER_L, INNER_W, SEAT_H + 0.02, INNER_R).translate((0, 0, FLOOR))
-    opening_h = STOP_H - SEAT_H + 2.0
-    opening = _rounded_box(
-        INNER_L - 2 * STOP_W,
-        INNER_W - 2 * STOP_W,
-        opening_h,
-        2.0,
-    ).translate((0, 0, FLOOR + SEAT_H))
-    body = body.cut(seat).cut(opening)
+    cavity = _rounded_box(INNER_L, INNER_W, BASE_H - FLOOR + 2.0, INNER_R).translate(
+        (0, 0, FLOOR)
+    )
+    body = body.cut(cavity)
 
     wall_outer_y = OUTER_W / 2
     # Низ щеки уходит в стенку по 45°, наружная полка не повисает в воздухе.
@@ -205,9 +196,13 @@ def make_base():
 
 
 def make_lid():
-    """Крышка в положении «закрыто». Низ плиты чуть выше торца стенок."""
+    """Крышка-коробка высотой 10 мм, стоит на основании."""
     z0 = BASE_H + LID_GAP
-    plate = _rounded_box(OUTER_L, OUTER_W, LID_T, CORNER_R).translate((0, 0, z0))
+    plate = _rounded_box(OUTER_L, OUTER_W, LID_H, CORNER_R).translate((0, 0, z0))
+    void = _rounded_box(INNER_L, INNER_W, LID_H - LID_T + 0.2, INNER_R).translate(
+        (0, 0, z0 - 0.2)
+    )
+    plate = plate.cut(void)
 
     wall_outer_y = OUTER_W / 2
     for center in STATION_CENTERS:
@@ -226,8 +221,8 @@ def make_lid():
         link = _yz(
             [
                 (wall_outer_y - 6.0, z0),
-                (wall_outer_y - 6.0, z0 + LID_T),
-                (AXIS_Y + EAR_R, z0 + LID_T),
+                (wall_outer_y - 6.0, z0 + LID_H),
+                (AXIS_Y + EAR_R, z0 + LID_H),
                 (AXIS_Y + EAR_R, AXIS_Z + 1.1),
                 (AXIS_Y - 1.1, AXIS_Z + 1.1),
                 (AXIS_Y - 1.1, z0),
@@ -242,16 +237,15 @@ def make_lid():
         )
 
     # Бортик, который садится внутрь полости и не даёт крышке съезжать.
-    lip_z = z0 - 3.2
-    lip_h = 3.2
-    inset = 0.30
+    lip_z = z0 - 2.4
+    lip_h = (LID_H - LID_T) + 2.4 + 0.6  # до крыши, 0,6 мм в неё
+    inset = 0.35
     lip_t = 1.6
-    # Бортик входит в проём над полкой, не в само гнездо.
-    inner_x = INNER_L / 2 - STOP_W
-    inner_y = INNER_W / 2 - STOP_W
+    inner_x = INNER_L / 2
+    inner_y = INNER_W / 2
     front_lip = (
         cq.Workplane("XY")
-        .box(inner_x * 2 - 10, lip_t, lip_h, centered=(True, True, False))
+        .box(inner_x * 2 - 16, lip_t, lip_h, centered=(True, True, False))
         .translate((0, -inner_y + inset + lip_t / 2, lip_z))
     )
     side_len = 40.0
@@ -276,13 +270,13 @@ def make_lid():
     # Перемычка от передней кромки крышки к язычку, над ребром защёлки.
     bridge = (
         cq.Workplane("XY")
-        .box(BEAM_HALF_X * 2, (-OUTER_W / 2 + 1.0) - beam_outer, LID_T, centered=(True, True, False))
+        .box(BEAM_HALF_X * 2, (-OUTER_W / 2 + 1.0) - beam_outer, 4.0, centered=(True, True, False))
         .translate((0, (beam_outer + (-OUTER_W / 2 + 1.0)) / 2, z0))
     )
     beam = _yz(
         [
-            (beam_outer, z0 + LID_T),
-            (beam_inner, z0 + LID_T),
+            (beam_outer, z0 + 4.0),
+            (beam_inner, z0 + 4.0),
             (beam_inner, HOOK_Z0),
             (beam_outer, HOOK_Z0),
         ],
@@ -327,7 +321,7 @@ def make_lid():
     try:
         label = (
             cq.Workplane("XY")
-            .workplane(offset=z0 + LID_T - 0.5)
+            .workplane(offset=z0 + LID_H - 0.5)
             .text(LABEL, 12, 0.5, fontPath=_font(), halign="center", valign="center")
         )
         # text() уже центрирует в начале координат плоскости
@@ -409,7 +403,7 @@ def make_pins_for_print(pin):
 
 
 def lid_for_print(lid):
-    """Плита крышки на стол: поворот на 180° вокруг X."""
+    """Крышка крышей на стол: поворот на 180° вокруг X."""
     flipped = lid.rotate((0, 0, 0), (1, 0, 0), 180)
     bb = flipped.val().BoundingBox()
     return flipped.translate((-bb.xmin, -bb.ymin, -bb.zmin))
@@ -429,14 +423,13 @@ def _volume(shape):
 
 def validate(base, lid, pin):
     """Проверяет полость, зазор петли и что защёлка не врезана в ребро."""
-    cavity_ok = not base.val().isInside(cq.Vector(0, 0, FLOOR + SEAT_H / 2))
-    above_seat = not base.val().isInside(cq.Vector(0, 0, FLOOR + SEAT_H + 3.0))
-    stop_ok = base.val().isInside(
-        cq.Vector(0, INNER_W / 2 - STOP_W / 2, FLOOR + SEAT_H + 3.0)
-    )
+    z0 = BASE_H + LID_GAP
+    cavity_ok = not base.val().isInside(cq.Vector(0, 0, FLOOR + 8.0))
     wall_ok = base.val().isInside(cq.Vector(0, OUTER_W / 2 - WALL / 2, BASE_H / 2))
     floor_ok = base.val().isInside(cq.Vector(0, 0, FLOOR / 2))
-    lid_ok = lid.val().isInside(cq.Vector(0, 0, BASE_H + LID_GAP + LID_T / 2))
+    lid_roof = lid.val().isInside(cq.Vector(0, 0, z0 + LID_H - 1.0))
+    lid_hollow = not lid.val().isInside(cq.Vector(0, 0, z0 + 3.0))
+    lid_wall = lid.val().isInside(cq.Vector(0, OUTER_W / 2 - WALL / 2, z0 + 5.0))
 
     try:
         overlap = _volume(base.intersect(lid))
@@ -454,11 +447,13 @@ def validate(base, lid, pin):
     lid_bb = lid.val().BoundingBox()
     report = {
         "cavity_empty": cavity_ok,
-        "above_seat_open": above_seat,
-        "stop_solid": stop_ok,
         "wall_solid": wall_ok,
         "floor_solid": floor_ok,
-        "lid_solid": lid_ok,
+        "lid_roof": lid_roof,
+        "lid_hollow": lid_hollow,
+        "lid_wall": lid_wall,
+        "base_height": round(bb.zmax - bb.zmin, 2),
+        "lid_height": round(lid_bb.zmax - (BASE_H + LID_GAP), 2),
         "base_lid_overlap_mm3": round(overlap, 2),
         "pin_overlap_mm3": round(pin_overlap, 2),
         "base_size": (
@@ -470,15 +465,13 @@ def validate(base, lid, pin):
     }
     problems = []
     if not cavity_ok:
-        problems.append("гнездо силикона не пустое")
-    if not above_seat:
-        problems.append("проём над гнездом закрыт")
-    if not stop_ok:
-        problems.append("упор крышки не сплошной")
+        problems.append("полость основания не пустая")
     if not wall_ok or not floor_ok:
         problems.append("стенка или дно не сплошные")
-    if not lid_ok:
-        problems.append("крышка не на месте")
+    if not (lid_roof and lid_hollow and lid_wall):
+        problems.append("крышка не коробка 10 мм")
+    if abs((bb.zmax - bb.zmin) - BASE_H) > 0.2:
+        problems.append("высота основания не 19 мм")
     if overlap > 5.0:
         problems.append(f"крышка врезается в основание на {overlap:.1f} мм³")
     if pin_overlap > 5.0:
@@ -489,7 +482,7 @@ def validate(base, lid, pin):
 
 
 def apply_size(inner_l, inner_w, label, stations):
-    """Подменяет план полости. Высота гнезда и упоров остаётся 18,5 и 24,5 мм."""
+    """Подменяет план полости. Высоты 19 и 10 мм не меняются."""
     global INNER_L, INNER_W, OUTER_L, OUTER_W, AXIS_Y, CHEEK_OUTER_Y, STATION_CENTERS, LABEL
     INNER_L = inner_l
     INNER_W = inner_w
@@ -532,7 +525,7 @@ def export_mk50(directory=None):
 
     Инструмент в сложенном виде 170 мм. Полость 176 × 84 мм: по 3 мм с торцов
     и запас по ширине скобы (у МК 50 она около 75 мм, у МК 25 коробка была 75
-    при скобе около 66 мм). Толщина та же, поэтому гнездо и упоры те же.
+    при скобе около 66 мм). Основание 19 мм, крышка 10 мм — как у МК 0–25.
     """
     apply_size(176.0, 84.0, "MK 0-50", (-60.0, 0.0, 60.0))
     if directory is None:
@@ -541,5 +534,6 @@ def export_mk50(directory=None):
 
 
 if __name__ == "__main__":
-    info = export_mk50()
-    print(info)
+    here = os.path.dirname(__file__)
+    print(export_all(os.path.join(here, "export")))
+    print(export_mk50())
