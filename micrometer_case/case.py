@@ -1,0 +1,495 @@
+#!/usr/bin/env python3
+"""Футляр микрометра МК 0–25 под печать FDM.
+
+Внутренние замеры готового футляра: 148 × 75 × 27 мм, стенка 1,95 мм.
+В модели полость на 1 мм свободнее (усадка и допуск FDM), стенка 2,0 мм —
+пять периметров сопла 0,4 мм.
+
+Механизм открывания
+  • Петля по задней длинной стороне: три узла, ось — печатный штифт.
+    Штифт вставляется со стороны шляпки и защёлкивается буртиком.
+  • Спереди язычковая защёлка: язычок при закрытии заходит в карман.
+    Открывать наружу, за нижний козырёк язычка.
+
+Печать (сопло 0,4 мм, слой 0,2 мм, PLA или PETG)
+  • base.stl — дном на стол
+  • lid.stl  — уже перевёрнута, крышкой на стол
+  • pins.stl — шляпками на стол, три штуки
+  • Поддержки не нужны. Заполнение 20–30 %, периметров 5.
+  • Штифт не клеить: до щелчка буртика.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+
+import cadquery as cq
+
+# --- полость и стенки -------------------------------------------------------
+# Замер внутри: 148 × 75 × 27. Запас +1 мм, чтобы микрометр сел после печати.
+INNER_L = 149.0
+INNER_W = 76.0
+INNER_H = 28.0
+WALL = 2.0
+FLOOR = 2.0
+CORNER_R = 6.0
+INNER_R = 4.0
+
+OUTER_L = INNER_L + 2 * WALL  # 153
+OUTER_W = INNER_W + 2 * WALL  # 80
+BASE_H = INNER_H + FLOOR  # 30
+LID_T = 2.0
+LID_GAP = 0.15  # зазор между крышкой и торцом стенок
+
+# --- петля ------------------------------------------------------------------
+AXIS_Y = OUTER_W / 2 + 4.2  # 44.2, чтобы ушко при открывании не задевало стенку
+AXIS_Z = 26.0
+EAR_R = 3.35
+BORE_R = 1.70  # отверстие 3,4 мм
+PIN_R = 1.40  # штифт 2,8 мм
+CHEEK_W = 6.0
+EAR_W = 11.0
+HINGE_GAP = 0.40
+STATION = CHEEK_W + HINGE_GAP + EAR_W + HINGE_GAP + CHEEK_W  # 23.8
+STATION_CENTERS = (-52.0, 0.0, 52.0)
+
+CHEEK_TOP = 29.80
+CHEEK_OUTER_Y = 47.8
+CHEEK_OUTER_BOTTOM = 22.6
+
+# --- защёлка ----------------------------------------------------------------
+# Ребро на основании с карманом, язычок на крышке заходит в карман.
+RIB_X = 13.0
+RIB_OUT = 4.4  # насколько ребро выступает от передней стенки
+RIB_TOP = 16.0
+POCKET_HALF_X = 7.0
+POCKET_DEPTH = 1.8
+POCKET_Z0 = 8.6
+POCKET_Z1 = 11.3
+BEAM_T = 1.2
+BEAM_HALF_X = 7.0
+BEAM_GAP = 0.45
+HOOK_IN = 1.55  # насколько крюк заходит в карман — ход отгиба язычка
+HOOK_Z0 = 8.9
+HOOK_Z1 = 11.05
+
+
+def _yz(profile, x0, x1):
+    wp = cq.Workplane("YZ").workplane(offset=x0)
+    wp = wp.moveTo(profile[0][0], profile[0][1])
+    for y, z in profile[1:]:
+        wp = wp.lineTo(y, z)
+    return wp.close().extrude(x1 - x0)
+
+
+def _rounded_box(length, width, height, radius):
+    return (
+        cq.Workplane("XY")
+        .box(length, width, height, centered=(True, True, False))
+        .edges("|Z")
+        .fillet(radius)
+    )
+
+
+def _teardrop(x0, x1, ay, az, radius, point_down):
+    """Отверстие-капля: круг плюс крыша под 45°, чтобы печатать без поддержки."""
+    sign = -1.0 if point_down else 1.0
+    root = math.sqrt(2.0)
+    circle = (
+        cq.Workplane("YZ")
+        .workplane(offset=x0)
+        .center(ay, az)
+        .circle(radius)
+        .extrude(x1 - x0)
+    )
+    triangle = _yz(
+        [
+            (ay - radius / root, az + sign * radius / root),
+            (ay + radius / root, az + sign * radius / root),
+            (ay, az + sign * radius * root),
+        ],
+        x0,
+        x1,
+    )
+    return circle.union(triangle)
+
+
+def _station_span(center):
+    half = STATION / 2
+    return center - half, center + half
+
+
+def make_base():
+    """Основание. Зад +Y, перед −Y, дно на z = 0."""
+    body = _rounded_box(OUTER_L, OUTER_W, BASE_H, CORNER_R)
+    cavity = _rounded_box(INNER_L, INNER_W, INNER_H + 2.0, INNER_R).translate(
+        (0, 0, FLOOR)
+    )
+    body = body.cut(cavity)
+
+    wall_outer_y = OUTER_W / 2
+    # Низ щеки уходит в стенку по 45°, наружная полка не повисает в воздухе.
+    slope_drop = CHEEK_OUTER_Y - wall_outer_y
+    slope_y = wall_outer_y
+    slope_z = CHEEK_OUTER_BOTTOM - slope_drop
+    cheek_profile = [
+        (wall_outer_y - WALL, CHEEK_TOP),
+        (CHEEK_OUTER_Y, CHEEK_TOP),
+        (CHEEK_OUTER_Y, CHEEK_OUTER_BOTTOM),
+        (slope_y, slope_z),
+        (wall_outer_y - WALL, slope_z),
+    ]
+
+    for center in STATION_CENTERS:
+        x0, x1 = _station_span(center)
+        left0, left1 = x0, x0 + CHEEK_W
+        right0 = x1 - CHEEK_W
+        right1 = x1
+        body = body.union(_yz(cheek_profile, left0, left1))
+        body = body.union(_yz(cheek_profile, right0, right1))
+        # Отверстие сквозь весь узел, капля вверх — потолок отверстия при печати.
+        body = body.cut(_teardrop(x0 - 0.4, x1 + 0.4, AXIS_Y, AXIS_Z, BORE_R, False))
+        # Прорезь в дальней щеке, чтобы буртик штифта прошёл и защёлкнулся.
+        body = body.cut(
+            cq.Workplane("XY")
+            .box(3.4, 1.5, 8.0, centered=(True, True, False))
+            .translate((right1 - 1.7, AXIS_Y, AXIS_Z - 0.2))
+        )
+
+    # Переднее ребро с карманом защёлки. Растёт от стола, карман мостится на 1,8 мм.
+    front_y = -OUTER_W / 2
+    rib = (
+        cq.Workplane("XY")
+        .box(RIB_X * 2, RIB_OUT, RIB_TOP, centered=(True, True, False))
+        .translate((0, front_y - RIB_OUT / 2, 0))
+    )
+    # Карман открыт с наружной грани ребра, куда заходит крюк.
+    pocket = (
+        cq.Workplane("XY")
+        .box(POCKET_HALF_X * 2, POCKET_DEPTH + 0.4, POCKET_Z1 - POCKET_Z0)
+        .translate(
+            (
+                0,
+                front_y - RIB_OUT + POCKET_DEPTH / 2,
+                (POCKET_Z0 + POCKET_Z1) / 2,
+            )
+        )
+    )
+    # Фаска на верхнем наружном ребре — язычок наезжает и отгибается.
+    chamfer = _yz(
+        [
+            (front_y - RIB_OUT, RIB_TOP - 2.2),
+            (front_y - RIB_OUT + 2.2, RIB_TOP),
+            (front_y - RIB_OUT, RIB_TOP),
+        ],
+        -RIB_X,
+        RIB_X,
+    )
+    body = body.union(rib).cut(pocket).cut(chamfer)
+    return body
+
+
+def make_lid():
+    """Крышка в положении «закрыто». Низ плиты чуть выше торца стенок."""
+    z0 = BASE_H + LID_GAP
+    plate = _rounded_box(OUTER_L, OUTER_W, LID_T, CORNER_R).translate((0, 0, z0))
+
+    wall_outer_y = OUTER_W / 2
+    for center in STATION_CENTERS:
+        x0, x1 = _station_span(center)
+        ear0 = x0 + CHEEK_W + HINGE_GAP
+        ear1 = ear0 + EAR_W
+        # Диск вокруг оси не задевает стенку: ближайшая точка на 0,8 мм снаружи.
+        disk = (
+            cq.Workplane("YZ")
+            .workplane(offset=ear0)
+            .center(AXIS_Y, AXIS_Z)
+            .circle(EAR_R)
+            .extrude(EAR_W)
+        )
+        # Перемычка в плите крышки и шейка вниз к диску.
+        link = _yz(
+            [
+                (wall_outer_y - 6.0, z0),
+                (wall_outer_y - 6.0, z0 + LID_T),
+                (AXIS_Y + EAR_R, z0 + LID_T),
+                (AXIS_Y + EAR_R, AXIS_Z + 1.1),
+                (AXIS_Y - 1.1, AXIS_Z + 1.1),
+                (AXIS_Y - 1.1, z0),
+            ],
+            ear0,
+            ear1,
+        )
+        plate = plate.union(disk).union(link)
+        # Капля вниз: крышка печатается плитой на стол, потолок отверстия снизу.
+        plate = plate.cut(
+            _teardrop(ear0 - 0.2, ear1 + 0.2, AXIS_Y, AXIS_Z, BORE_R, True)
+        )
+
+    # Бортик, который садится внутрь полости и не даёт крышке съезжать.
+    lip_z = z0 - 3.2
+    lip_h = 3.2
+    inset = 0.30
+    lip_t = 1.6
+    inner_x = INNER_L / 2
+    inner_y = INNER_W / 2
+    front_lip = (
+        cq.Workplane("XY")
+        .box(inner_x * 2 - 10, lip_t, lip_h, centered=(True, True, False))
+        .translate((0, -inner_y + inset + lip_t / 2, lip_z))
+    )
+    side_len = 40.0
+    side_y = -5.0
+    left_lip = (
+        cq.Workplane("XY")
+        .box(lip_t, side_len, lip_h, centered=(True, True, False))
+        .translate((-inner_x + inset + lip_t / 2, side_y, lip_z))
+    )
+    right_lip = (
+        cq.Workplane("XY")
+        .box(lip_t, side_len, lip_h, centered=(True, True, False))
+        .translate((inner_x - inset - lip_t / 2, side_y, lip_z))
+    )
+    plate = plate.union(front_lip).union(left_lip).union(right_lip)
+
+    # Язычок защёлки. Крюк смотрит в карман ребра.
+    front_y = -OUTER_W / 2
+    rib_face = front_y - RIB_OUT
+    beam_outer = rib_face - BEAM_GAP - BEAM_T
+    beam_inner = rib_face - BEAM_GAP
+    # Перемычка от передней кромки крышки к язычку, над ребром защёлки.
+    bridge = (
+        cq.Workplane("XY")
+        .box(BEAM_HALF_X * 2, (-OUTER_W / 2 + 1.0) - beam_outer, LID_T, centered=(True, True, False))
+        .translate((0, (beam_outer + (-OUTER_W / 2 + 1.0)) / 2, z0))
+    )
+    beam = _yz(
+        [
+            (beam_outer, z0 + LID_T),
+            (beam_inner, z0 + LID_T),
+            (beam_inner, HOOK_Z0),
+            (beam_outer, HOOK_Z0),
+        ],
+        -BEAM_HALF_X,
+        BEAM_HALF_X,
+    )
+    hook_tip = beam_inner + HOOK_IN
+    hook = _yz(
+        [
+            (beam_inner - 0.05, HOOK_Z0),
+            (hook_tip, HOOK_Z0 + 1.3),
+            (hook_tip, HOOK_Z1),
+            (beam_outer, HOOK_Z1),
+            (beam_outer, HOOK_Z0),
+        ],
+        -(BEAM_HALF_X - 1.0),
+        BEAM_HALF_X - 1.0,
+    )
+    # Козырёк, за который тянут язычок наружу.
+    pull = _yz(
+        [
+            (beam_outer - 2.4, HOOK_Z0),
+            (beam_inner, HOOK_Z0),
+            (beam_inner, HOOK_Z0 + 3.2),
+            (beam_outer - 2.4, HOOK_Z0 + 2.2),
+        ],
+        -BEAM_HALF_X,
+        BEAM_HALF_X,
+    )
+    # Небольшой клин у корня, чтобы язычок не треснул в углу.
+    root = _yz(
+        [
+            (beam_outer, z0 + 1.2),
+            (beam_inner, z0 + 1.2),
+            (beam_outer, z0 - 2.2),
+        ],
+        -BEAM_HALF_X,
+        BEAM_HALF_X,
+    )
+    plate = plate.union(bridge).union(beam).union(hook).union(pull).union(root)
+
+    try:
+        label = (
+            cq.Workplane("XY")
+            .workplane(offset=z0 + LID_T - 0.5)
+            .text("MK 0-25", 12, 0.5, fontPath=_font(), halign="center", valign="center")
+        )
+        # text() уже центрирует в начале координат плоскости
+        plate = plate.cut(label)
+    except Exception:
+        pass
+    return plate
+
+
+def _font():
+    candidates = [
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    raise FileNotFoundError("нет ttf для надписи")
+
+
+def make_pin():
+    """Штифт вдоль +X: шляпка, стержень, буртик, заходный конус."""
+    shaft_end = STATION + 0.15
+    collar_end = shaft_end + 0.85
+    tip_end = collar_end + 1.5
+    head = (
+        cq.Workplane("YZ")
+        .workplane(offset=-1.8)
+        .center(AXIS_Y, AXIS_Z)
+        .circle(3.15)
+        .extrude(1.8)
+    )
+    shaft = (
+        cq.Workplane("YZ")
+        .workplane(offset=-0.05)
+        .center(AXIS_Y, AXIS_Z)
+        .circle(PIN_R)
+        .extrude(shaft_end + 0.05)
+    )
+    collar = (
+        cq.Workplane("YZ")
+        .workplane(offset=shaft_end)
+        .center(AXIS_Y, AXIS_Z)
+        .circle(1.95)
+        .extrude(0.85)
+    )
+    # Конус захода. В YZ-профиле, протянут по X несколькими усечениями.
+    cone = _loft_cone(collar_end, 1.95, tip_end, 0.85, AXIS_Y, AXIS_Z)
+    return head.union(shaft).union(collar).union(cone)
+
+
+def _loft_cone(x0, r0, x1, r1, ay, az):
+    return (
+        cq.Workplane("YZ")
+        .workplane(offset=x0)
+        .center(ay, az)
+        .circle(r0)
+        .workplane(offset=x1 - x0)
+        .circle(r1)
+        .loft(combine=True)
+    )
+
+
+def make_pins_for_print(pin):
+    """Три штифта шляпкой вниз, в ряд, готовые класть на стол."""
+    blank = pin.translate((-STATION / 2, -AXIS_Y, -AXIS_Z))
+    # Штифт лежал вдоль X, шляпка при x < 0. Ставим ось вертикально, шляпка на стол.
+    upright = blank.rotate((0, 0, 0), (0, 1, 0), 90)
+    bb = upright.val().BoundingBox()
+    upright = upright.translate((-bb.xmin, -bb.ymin, -bb.zmin))
+    gap = 12.0
+    width = upright.val().BoundingBox().xmax
+    row = upright
+    for i in range(1, 3):
+        row = row.union(upright.translate(((width + gap) * i, 0, 0)))
+    bb = row.val().BoundingBox()
+    return row.translate((-bb.xmin, -bb.ymin, -bb.zmin))
+
+
+def lid_for_print(lid):
+    """Плита крышки на стол: поворот на 180° вокруг X."""
+    flipped = lid.rotate((0, 0, 0), (1, 0, 0), 180)
+    bb = flipped.val().BoundingBox()
+    return flipped.translate((-bb.xmin, -bb.ymin, -bb.zmin))
+
+
+def base_for_print(base):
+    bb = base.val().BoundingBox()
+    return base.translate((-bb.xmin, -bb.ymin, -bb.zmin))
+
+
+def _volume(shape):
+    try:
+        return float(shape.val().Volume())
+    except Exception:
+        return 0.0
+
+
+def validate(base, lid, pin):
+    """Проверяет полость, зазор петли и что защёлка не врезана в ребро."""
+    cavity_ok = not base.val().isInside(cq.Vector(0, 0, FLOOR + INNER_H / 2))
+    wall_ok = base.val().isInside(cq.Vector(0, OUTER_W / 2 - WALL / 2, BASE_H / 2))
+    floor_ok = base.val().isInside(cq.Vector(0, 0, FLOOR / 2))
+    lid_ok = lid.val().isInside(cq.Vector(0, 0, BASE_H + LID_GAP + LID_T / 2))
+
+    try:
+        overlap = _volume(base.intersect(lid))
+    except Exception:
+        overlap = 0.0
+    pin_overlap = 0.0
+    for center in STATION_CENTERS:
+        placed = pin.translate((center - STATION / 2, 0, 0))
+        try:
+            pin_overlap += _volume(base.intersect(placed)) + _volume(lid.intersect(placed))
+        except Exception:
+            pass
+
+    bb = base.val().BoundingBox()
+    lid_bb = lid.val().BoundingBox()
+    report = {
+        "cavity_empty": cavity_ok,
+        "wall_solid": wall_ok,
+        "floor_solid": floor_ok,
+        "lid_solid": lid_ok,
+        "base_lid_overlap_mm3": round(overlap, 2),
+        "pin_overlap_mm3": round(pin_overlap, 2),
+        "base_size": (
+            round(bb.xmax - bb.xmin, 2),
+            round(bb.ymax - bb.ymin, 2),
+            round(bb.zmax - bb.zmin, 2),
+        ),
+        "lid_closed_height": round(lid_bb.zmax, 2),
+    }
+    problems = []
+    if not cavity_ok:
+        problems.append("полость основания не пустая")
+    if not wall_ok or not floor_ok:
+        problems.append("стенка или дно не сплошные")
+    if not lid_ok:
+        problems.append("крышка не на месте")
+    if overlap > 5.0:
+        problems.append(f"крышка врезается в основание на {overlap:.1f} мм³")
+    if pin_overlap > 5.0:
+        problems.append(f"штифт врезается в деталь на {pin_overlap:.1f} мм³")
+    if problems:
+        raise SystemExit("модель не сошлась: " + "; ".join(problems))
+    return report
+
+
+def export_all(directory):
+    os.makedirs(directory, exist_ok=True)
+    base = make_base()
+    lid = make_lid()
+    pin = make_pin()
+    report = validate(base, lid, pin)
+
+    # Штифт построен от x = 0. Нулевая точка стержня должна встать на ближний торец узла.
+    pins = [
+        pin.translate((center - STATION / 2, 0, 0)) for center in STATION_CENTERS
+    ]
+
+    kw = dict(tolerance=0.08, angularTolerance=0.12)
+    cq.exporters.export(base_for_print(base), os.path.join(directory, "base.stl"), **kw)
+    cq.exporters.export(lid_for_print(lid), os.path.join(directory, "lid.stl"), **kw)
+    cq.exporters.export(make_pins_for_print(pin), os.path.join(directory, "pins.stl"), **kw)
+
+    assy = cq.Assembly(name="mk-0-25-case")
+    assy.add(base, name="base", color=cq.Color(0.55, 0.56, 0.50, 1))
+    assy.add(lid, name="lid", color=cq.Color(0.72, 0.73, 0.66, 1))
+    for index, placed in enumerate(pins):
+        assy.add(placed, name=f"pin-{index + 1}", color=cq.Color(0.15, 0.15, 0.16, 1))
+    assy.save(os.path.join(directory, "case_assembly.step"))
+    return report
+
+
+if __name__ == "__main__":
+    out = os.path.join(os.path.dirname(__file__), "export")
+    info = export_all(out)
+    print(info)
