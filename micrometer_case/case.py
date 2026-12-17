@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Футляр микрометра МК 0–25 под печать FDM.
 
-Внутренние замеры готового футляра: 148 × 75 × 27 мм, стенка 1,95 мм.
-В модели полость на 1 мм свободнее (усадка и допуск FDM), стенка 2,0 мм —
-пять периметров сопла 0,4 мм.
+В плане 148 × 75 мм, стенка литого футляра 1,95 мм. В модели план на 1 мм
+свободнее, стенка 2,0 мм — пять периметров сопла 0,4 мм.
+
+По высоте футляр разделён на две части по силиконовой посадке:
+  • гнездо под силикон — 18,5 мм от дна полости;
+  • упоры, на которые садится крышка, доводят стык до 24,5 мм.
+Над гнездом остаётся 6 мм: по периметру это полка-упор, в середине — зазор под крышку.
 
 Механизм открывания
   • Петля по задней длинной стороне: три узла, ось — печатный штифт.
@@ -27,10 +31,13 @@ import os
 import cadquery as cq
 
 # --- полость и стенки -------------------------------------------------------
-# Замер внутри: 148 × 75 × 27. Запас +1 мм, чтобы микрометр сел после печати.
+# План внутри: 148 × 75, плюс 1 мм на усадку печати.
 INNER_L = 149.0
 INNER_W = 76.0
-INNER_H = 28.0
+# Гнездо силиконовой посадки и полный стык с упорами крышки.
+SEAT_H = 18.5
+STOP_H = 24.5
+STOP_W = 4.0  # ширина полки, на которую ложится крышка
 WALL = 2.0
 FLOOR = 2.0
 CORNER_R = 6.0
@@ -38,13 +45,13 @@ INNER_R = 4.0
 
 OUTER_L = INNER_L + 2 * WALL  # 153
 OUTER_W = INNER_W + 2 * WALL  # 80
-BASE_H = INNER_H + FLOOR  # 30
+BASE_H = FLOOR + STOP_H  # 26,5 — верх упоров
 LID_T = 2.0
-LID_GAP = 0.15  # зазор между крышкой и торцом стенок
+LID_GAP = 0.15  # зазор между крышкой и упорами
 
 # --- петля ------------------------------------------------------------------
 AXIS_Y = OUTER_W / 2 + 4.2  # 44.2, чтобы ушко при открывании не задевало стенку
-AXIS_Z = 26.0
+AXIS_Z = BASE_H - 4.0  # ось на 4 мм ниже стыка крышки
 EAR_R = 3.35
 BORE_R = 1.70  # отверстие 3,4 мм
 PIN_R = 1.40  # штифт 2,8 мм
@@ -54,9 +61,9 @@ HINGE_GAP = 0.40
 STATION = CHEEK_W + HINGE_GAP + EAR_W + HINGE_GAP + CHEEK_W  # 23.8
 STATION_CENTERS = (-52.0, 0.0, 52.0)
 
-CHEEK_TOP = 29.80
+CHEEK_TOP = BASE_H - 0.20
 CHEEK_OUTER_Y = 47.8
-CHEEK_OUTER_BOTTOM = 22.6
+CHEEK_OUTER_BOTTOM = AXIS_Z - 3.3
 
 # --- защёлка ----------------------------------------------------------------
 # Ребро на основании с карманом, язычок на крышке заходит в карман.
@@ -123,10 +130,16 @@ def _station_span(center):
 def make_base():
     """Основание. Зад +Y, перед −Y, дно на z = 0."""
     body = _rounded_box(OUTER_L, OUTER_W, BASE_H, CORNER_R)
-    cavity = _rounded_box(INNER_L, INNER_W, INNER_H + 2.0, INNER_R).translate(
-        (0, 0, FLOOR)
-    )
-    body = body.cut(cavity)
+    # Гнездо 18,5 мм на всю полость и проём над ним: остаётся полка-упор 6 мм.
+    seat = _rounded_box(INNER_L, INNER_W, SEAT_H + 0.02, INNER_R).translate((0, 0, FLOOR))
+    opening_h = STOP_H - SEAT_H + 2.0
+    opening = _rounded_box(
+        INNER_L - 2 * STOP_W,
+        INNER_W - 2 * STOP_W,
+        opening_h,
+        2.0,
+    ).translate((0, 0, FLOOR + SEAT_H))
+    body = body.cut(seat).cut(opening)
 
     wall_outer_y = OUTER_W / 2
     # Низ щеки уходит в стенку по 45°, наружная полка не повисает в воздухе.
@@ -232,8 +245,9 @@ def make_lid():
     lip_h = 3.2
     inset = 0.30
     lip_t = 1.6
-    inner_x = INNER_L / 2
-    inner_y = INNER_W / 2
+    # Бортик входит в проём над полкой, не в само гнездо.
+    inner_x = INNER_L / 2 - STOP_W
+    inner_y = INNER_W / 2 - STOP_W
     front_lip = (
         cq.Workplane("XY")
         .box(inner_x * 2 - 10, lip_t, lip_h, centered=(True, True, False))
@@ -414,7 +428,11 @@ def _volume(shape):
 
 def validate(base, lid, pin):
     """Проверяет полость, зазор петли и что защёлка не врезана в ребро."""
-    cavity_ok = not base.val().isInside(cq.Vector(0, 0, FLOOR + INNER_H / 2))
+    cavity_ok = not base.val().isInside(cq.Vector(0, 0, FLOOR + SEAT_H / 2))
+    above_seat = not base.val().isInside(cq.Vector(0, 0, FLOOR + SEAT_H + 3.0))
+    stop_ok = base.val().isInside(
+        cq.Vector(0, INNER_W / 2 - STOP_W / 2, FLOOR + SEAT_H + 3.0)
+    )
     wall_ok = base.val().isInside(cq.Vector(0, OUTER_W / 2 - WALL / 2, BASE_H / 2))
     floor_ok = base.val().isInside(cq.Vector(0, 0, FLOOR / 2))
     lid_ok = lid.val().isInside(cq.Vector(0, 0, BASE_H + LID_GAP + LID_T / 2))
@@ -435,6 +453,8 @@ def validate(base, lid, pin):
     lid_bb = lid.val().BoundingBox()
     report = {
         "cavity_empty": cavity_ok,
+        "above_seat_open": above_seat,
+        "stop_solid": stop_ok,
         "wall_solid": wall_ok,
         "floor_solid": floor_ok,
         "lid_solid": lid_ok,
@@ -449,7 +469,11 @@ def validate(base, lid, pin):
     }
     problems = []
     if not cavity_ok:
-        problems.append("полость основания не пустая")
+        problems.append("гнездо силикона не пустое")
+    if not above_seat:
+        problems.append("проём над гнездом закрыт")
+    if not stop_ok:
+        problems.append("упор крышки не сплошной")
     if not wall_ok or not floor_ok:
         problems.append("стенка или дно не сплошные")
     if not lid_ok:
