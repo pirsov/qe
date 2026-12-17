@@ -8,6 +8,8 @@
   • основание — 19 мм;
   • крышка — 10 мм.
 Внутри основания 17 мм (дно 2 мм). Крышка — коробка: стенки 2 мм, внутри 8 мм.
+Кромка, которая ложится на стол, скруглена на 2 мм и снаружи, и изнутри.
+Скругление сделано до петель и защёлки, поэтому STL остаётся одной замкнутой сеткой.
 
 Механизм открывания
   • Петля по задней длинной стороне: три узла, ось — печатный штифт.
@@ -29,6 +31,7 @@ import math
 import os
 
 import cadquery as cq
+from cadquery import selectors
 
 # --- полость и стенки -------------------------------------------------------
 # План внутри: 148 × 75, плюс 1 мм на усадку печати.
@@ -45,6 +48,7 @@ BASE_H = 19.0  # высота основания
 LID_H = 10.0  # высота крышки
 LID_T = 2.0  # крыша и стенки крышки
 LID_GAP = 0.15  # зазор в стыке, чтобы крышка села до конца
+EDGE_R = 2.0  # скругление кромки, которая ложится на стол
 
 # --- петля ------------------------------------------------------------------
 LABEL = "MK 0-25"
@@ -125,6 +129,33 @@ def _station_span(center):
     return center - half, center + half
 
 
+class _HorizontalAt(selectors.Selector):
+    """Горизонтальные рёбра на заданных высотах."""
+
+    def __init__(self, heights, tol=0.2):
+        self.heights = tuple(heights)
+        self.tol = tol
+
+    def filter(self, object_list):
+        kept = []
+        for edge in object_list:
+            bb = edge.BoundingBox()
+            if bb.zmax - bb.zmin > self.tol:
+                continue
+            z = (bb.zmin + bb.zmax) / 2
+            if any(abs(z - height) <= self.tol for height in self.heights):
+                kept.append(edge)
+        return kept
+
+
+def _round_bed_edges(shape, heights):
+    """Скругляет кромку корпуса до петель и защёлки, чтобы сетка осталась одной деталью."""
+    edges = shape.edges(_HorizontalAt(heights))
+    if not edges.vals():
+        return shape
+    return edges.fillet(EDGE_R)
+
+
 def make_base():
     """Основание. Зад +Y, перед −Y, дно на z = 0."""
     body = _rounded_box(OUTER_L, OUTER_W, BASE_H, CORNER_R)
@@ -132,6 +163,8 @@ def make_base():
         (0, 0, FLOOR)
     )
     body = body.cut(cavity)
+    # Снаружи и внутри, радиус равен толщине стенки. Петли и защёлка ставятся потом.
+    body = _round_bed_edges(body, (0.0, FLOOR))
 
     wall_outer_y = OUTER_W / 2
     # Низ щеки уходит в стенку по 45°, наружная полка не повисает в воздухе.
@@ -203,6 +236,8 @@ def make_lid():
         (0, 0, z0 - 0.2)
     )
     plate = plate.cut(void)
+    roof = z0 + LID_H
+    plate = _round_bed_edges(plate, (roof, roof - LID_T))
 
     wall_outer_y = OUTER_W / 2
     for center in STATION_CENTERS:
@@ -506,7 +541,8 @@ def export_all(directory):
         pin.translate((center - STATION / 2, 0, 0)) for center in STATION_CENTERS
     ]
 
-    kw = dict(tolerance=0.08, angularTolerance=0.12)
+    # Мельче сетка на скруглениях: Cura не любит длинные треугольники на кромке.
+    kw = dict(tolerance=0.05, angularTolerance=0.08)
     cq.exporters.export(base_for_print(base), os.path.join(directory, "base.stl"), **kw)
     cq.exporters.export(lid_for_print(lid), os.path.join(directory, "lid.stl"), **kw)
     cq.exporters.export(make_pins_for_print(pin), os.path.join(directory, "pins.stl"), **kw)
