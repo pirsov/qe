@@ -50,6 +50,7 @@ LID_T = 2.0
 LID_GAP = 0.15  # зазор между крышкой и упорами
 
 # --- петля ------------------------------------------------------------------
+LABEL = "MK 0-25"
 AXIS_Y = OUTER_W / 2 + 4.2  # 44.2, чтобы ушко при открывании не задевало стенку
 AXIS_Z = BASE_H - 4.0  # ось на 4 мм ниже стыка крышки
 EAR_R = 3.35
@@ -62,7 +63,7 @@ STATION = CHEEK_W + HINGE_GAP + EAR_W + HINGE_GAP + CHEEK_W  # 23.8
 STATION_CENTERS = (-52.0, 0.0, 52.0)
 
 CHEEK_TOP = BASE_H - 0.20
-CHEEK_OUTER_Y = 47.8
+CHEEK_OUTER_Y = OUTER_W / 2 + 7.8
 CHEEK_OUTER_BOTTOM = AXIS_Z - 3.3
 
 # --- защёлка ----------------------------------------------------------------
@@ -327,7 +328,7 @@ def make_lid():
         label = (
             cq.Workplane("XY")
             .workplane(offset=z0 + LID_T - 0.5)
-            .text("MK 0-25", 12, 0.5, fontPath=_font(), halign="center", valign="center")
+            .text(LABEL, 12, 0.5, fontPath=_font(), halign="center", valign="center")
         )
         # text() уже центрирует в начале координат плоскости
         plate = plate.cut(label)
@@ -487,6 +488,19 @@ def validate(base, lid, pin):
     return report
 
 
+def apply_size(inner_l, inner_w, label, stations):
+    """Подменяет план полости. Высота гнезда и упоров остаётся 18,5 и 24,5 мм."""
+    global INNER_L, INNER_W, OUTER_L, OUTER_W, AXIS_Y, CHEEK_OUTER_Y, STATION_CENTERS, LABEL
+    INNER_L = inner_l
+    INNER_W = inner_w
+    OUTER_L = inner_l + 2 * WALL
+    OUTER_W = inner_w + 2 * WALL
+    AXIS_Y = OUTER_W / 2 + 4.2
+    CHEEK_OUTER_Y = OUTER_W / 2 + 7.8
+    STATION_CENTERS = stations
+    LABEL = label
+
+
 def export_all(directory):
     os.makedirs(directory, exist_ok=True)
     base = make_base()
@@ -504,7 +518,7 @@ def export_all(directory):
     cq.exporters.export(lid_for_print(lid), os.path.join(directory, "lid.stl"), **kw)
     cq.exporters.export(make_pins_for_print(pin), os.path.join(directory, "pins.stl"), **kw)
 
-    assy = cq.Assembly(name="mk-0-25-case")
+    assy = cq.Assembly(name=LABEL.replace(" ", "-").lower() + "-case")
     assy.add(base, name="base", color=cq.Color(0.55, 0.56, 0.50, 1))
     assy.add(lid, name="lid", color=cq.Color(0.72, 0.73, 0.66, 1))
     for index, placed in enumerate(pins):
@@ -513,7 +527,19 @@ def export_all(directory):
     return report
 
 
+def export_mk50(directory=None):
+    """Отдельный футляр под МК 0–50.
+
+    Инструмент в сложенном виде 170 мм. Полость 176 × 84 мм: по 3 мм с торцов
+    и запас по ширине скобы (у МК 50 она около 75 мм, у МК 25 коробка была 75
+    при скобе около 66 мм). Толщина та же, поэтому гнездо и упоры те же.
+    """
+    apply_size(176.0, 84.0, "MK 0-50", (-60.0, 0.0, 60.0))
+    if directory is None:
+        directory = os.path.join(os.path.dirname(__file__), "export_mk50")
+    return export_all(directory)
+
+
 if __name__ == "__main__":
-    out = os.path.join(os.path.dirname(__file__), "export")
-    info = export_all(out)
+    info = export_mk50()
     print(info)
