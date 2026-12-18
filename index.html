@@ -336,6 +336,11 @@
   }
   .cutread.hint { color: var(--warn); }
   .cutread.bad { color: var(--err); }
+  #cutRa {
+    font-size: 15px;
+    color: var(--txt);
+    font-weight: 600;
+  }
   #cutPanel .tools { margin-top: 0; }
   #cutManual.tools { margin-top: 8px; }
   #cutPanel [hidden] { display: none !important; }
@@ -3295,6 +3300,22 @@ function raRow(um) {
   return best;
 }
 
+function raWill(cut) {
+  const ra = cut && Number(cut.ra);
+  if (!(ra > 0)) return '';
+  const f = smartFmt(cut.feedFinish);
+  const r = smartFmt(cut.noseR || 0.4);
+  let t = 'Получится Ra ' + smartFmt(ra) + ' при F ' + f + ' и R' + r;
+  if (ra > 1.6) t += ' — грубо для чистовой, снизьте подачу';
+  return t;
+}
+
+function raShort(cut) {
+  const ra = cut && Number(cut.ra);
+  if (!(ra > 0)) return '';
+  return 'получится Ra ' + smartFmt(ra);
+}
+
 function optimalCut(sigma, k, noseR) {
   const s = Math.max(120, Math.min(1600, Number(sigma) || 600));
   const kk = Number.isFinite(Number(k)) && Number(k) > 0.05 ? Number(k) : 1;
@@ -4416,12 +4437,7 @@ function solve(part) {
         smartFmt(cut.feedRough) +
         ' / ' +
         smartFmt(cut.feedFinish) +
-        (cut.raRow
-          ? ', чистовая Ra ' +
-            smartFmt(cut.raRow) +
-            ' при R' +
-            smartFmt(cut.noseR || 0.4)
-          : '') +
+        (raWill(cut) ? '. ' + raWill(cut) : '') +
         '.',
     });
     if (cut.flex && cut.flex.ok && cut.flex.notes && (cut.flex.derated || cut.flex.level === 'mid' || cut.flex.level === 'high')) {
@@ -5150,6 +5166,8 @@ function emitTurns(cards, part, solved, analysis, rough) {
   const allow = rough ? analysis.allow.rough : 0;
   const tail = fromTail(part);
   const order = stepOrder(part);
+  const cut = !rough ? resolveCut(part) : null;
+  const raHint = cut ? raShort(cut) : '';
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -5166,7 +5184,8 @@ function emitTurns(cards, part, solved, analysis, rough) {
     } else {
       line += (line ? ' · ' : '') + 'держи ' + smartFmt(nom);
     }
-    const hint = tail ? 'с хвоста' : 'со стороны патрона';
+    const hint =
+      (tail ? 'с хвоста' : 'со стороны патрона') + (raHint ? ' · ' + raHint : '');
     pushCard(cards, {
       kind: 'turn',
       title: rough ? 'Точи начерно' : 'Точи в размер',
@@ -5314,6 +5333,11 @@ function shopTurnPlan(part) {
       line: 'Сверь с чертежом. Середина поля.',
       hint: '',
     });
+  }
+  const last = cards[cards.length - 1];
+  if (last && last.kind === 'check') {
+    const line = raWill(resolveCut(part));
+    if (line && last.line && last.line.indexOf('Ra') < 0) last.line += ' ' + line + '.';
   }
   return cards;
 }
@@ -5847,6 +5871,10 @@ function finishNotes(part, solved, metal, ops) {
   }
   const th = (part.steps || []).find((s) => s.thread && s.thread.d > 0);
   if (th) notes.push('Резьба ' + threadLabel(th.thread) + '. Сбег и фаска по ГОСТ 10549.');
+  const cut = resolveCut(part);
+  if (cut && cut.ra > 0) {
+    notes.push('Шероховатость чистовых поверхностей Ra ' + smartFmt(cut.ra) + '.');
+  }
   return notes;
 }
 
@@ -6362,16 +6390,8 @@ function buildGcode(part) {
       g(cut.feedFinish) +
       ')'
   );
-  if (cut.raRow) {
-    lines.push(
-      '(чистовая F' +
-        g(cut.feedFinish) +
-        ' при R' +
-        g(cut.noseR || 0.4) +
-        ' → Ra ' +
-        g(cut.raRow) +
-        ' — не завышать подачу, иначе гребешок)'
-    );
+  if (cut.ra > 0) {
+    lines.push('(' + raWill(cut) + ')');
   }
   if (cut.flex && cut.flex.notes) lines.push('(' + cut.flex.notes + ')');
 
@@ -7015,7 +7035,7 @@ function drawSim(canvas, plan, stock, opt) {
       (plan.cutName ? plan.cutName + ' · ' : '') +
         'Vc ' +
         plan.vc +
-        (plan.raRow ? ' · Ra ' + smartFmt(plan.raRow) : '') +
+        (plan.ra > 0 ? ' · получится Ra ' + smartFmt(plan.ra) : '') +
         (n ? ' · S' + n : ''),
       w - 8,
       6
@@ -11463,7 +11483,7 @@ function paintSim() {
         ? (p.cutName ? p.cutName + ' · ' : '') +
           'Vc ' +
           p.vc +
-          (p.raRow ? ' · Ra ' + String(p.raRow).replace('.', ',') : '')
+          (raShort(p) ? ' · ' + raShort(p) : '')
         : '';
     const lab = simPlayer.label || '';
     st.textContent = lab && cut && lab !== cut ? lab + ' · ' + cut : lab || cut;
@@ -11723,10 +11743,15 @@ function paintCutPanel() {
       ' мм, F ' +
       smartFmt(cut.feedRough) +
       ' / ' +
-      smartFmt(cut.feedFinish) +
-      (cut.raRow
-        ? ' · чистовая Ra ' + smartFmt(cut.raRow) + ' при R' + smartFmt(cut.noseR || 0.4)
-        : '');
+      smartFmt(cut.feedFinish);
+  }
+  const raEl = wrap.querySelector('#cutRa');
+  if (raEl) {
+    const line = raWill(cut);
+    raEl.hidden = !line;
+    raEl.textContent = line;
+    raEl.classList.toggle('hint', !!(cut.ra > 1.6 && cut.ra <= 3.2));
+    raEl.classList.toggle('bad', !!(cut.ra > 3.2));
   }
   const fx = wrap.querySelector('#cutFlex');
   if (fx) {
@@ -11762,6 +11787,7 @@ function mountCutPanel(parent) {
     '<button type="button" data-unit="kgf">кгс/мм²</button>' +
     '</div>' +
     '<div class="cutread" id="cutRead"></div>' +
+    '<div class="cutread" id="cutRa" hidden></div>' +
     '<div class="cutread" id="cutFlex" hidden></div>' +
     '<div class="tools" id="cutManual">' +
     '<label>Vc, м/мин <input id="vcIn" inputmode="decimal"></label>' +

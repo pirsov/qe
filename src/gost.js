@@ -1,7 +1,7 @@
 // Чертёж ГОСТ 2.109 / 2.307: виды, размеры, надпись, эскизы операций.
 // Итоговый лист на бумаге рисует человек. Здесь — всё до этого.
 
-import { solve, smartFmt, fmtDec, grooveSpan } from './model.js';
+import { solve, smartFmt, fmtDec, grooveSpan, resolveCut } from './model.js';
 import { metalById } from './metals.js';
 import { threadSpan, threadLabel } from './threads.js';
 import { ensureTech, fmtOpNo, analyzeTech } from './route.js';
@@ -527,6 +527,10 @@ export function finishNotes(part, solved, metal, ops) {
   }
   const th = (part.steps || []).find((s) => s.thread && s.thread.d > 0);
   if (th) notes.push('Резьба ' + threadLabel(th.thread) + '. Сбег и фаска по ГОСТ 10549.');
+  const cut = resolveCut(part);
+  if (cut && cut.ra > 0) {
+    notes.push('Шероховатость чистовых поверхностей Ra ' + smartFmt(cut.ra) + '.');
+  }
   return notes;
 }
 

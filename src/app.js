@@ -18,6 +18,8 @@ import {
   sigmaFromInput,
   sigmaToInput,
   spanOf,
+  raWill,
+  raShort,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -1601,7 +1603,7 @@ function paintSim() {
         ? (p.cutName ? p.cutName + ' · ' : '') +
           'Vc ' +
           p.vc +
-          (p.raRow ? ' · Ra ' + String(p.raRow).replace('.', ',') : '')
+          (raShort(p) ? ' · ' + raShort(p) : '')
         : '';
     const lab = simPlayer.label || '';
     st.textContent = lab && cut && lab !== cut ? lab + ' · ' + cut : lab || cut;
@@ -1861,10 +1863,15 @@ function paintCutPanel() {
       ' мм, F ' +
       smartFmt(cut.feedRough) +
       ' / ' +
-      smartFmt(cut.feedFinish) +
-      (cut.raRow
-        ? ' · чистовая Ra ' + smartFmt(cut.raRow) + ' при R' + smartFmt(cut.noseR || 0.4)
-        : '');
+      smartFmt(cut.feedFinish);
+  }
+  const raEl = wrap.querySelector('#cutRa');
+  if (raEl) {
+    const line = raWill(cut);
+    raEl.hidden = !line;
+    raEl.textContent = line;
+    raEl.classList.toggle('hint', !!(cut.ra > 1.6 && cut.ra <= 3.2));
+    raEl.classList.toggle('bad', !!(cut.ra > 3.2));
   }
   const fx = wrap.querySelector('#cutFlex');
   if (fx) {
@@ -1900,6 +1907,7 @@ function mountCutPanel(parent) {
     '<button type="button" data-unit="kgf">кгс/мм²</button>' +
     '</div>' +
     '<div class="cutread" id="cutRead"></div>' +
+    '<div class="cutread" id="cutRa" hidden></div>' +
     '<div class="cutread" id="cutFlex" hidden></div>' +
     '<div class="tools" id="cutManual">' +
     '<label>Vc, м/мин <input id="vcIn" inputmode="decimal"></label>' +

@@ -11,6 +11,7 @@ test('универсал на стали 45: начерно, стой термо
   assert.ok(cards.some((c) => c.kind === 'stop'));
   assert.ok(cards.some((c) => c.kind === 'wait'));
   assert.ok(cards.some((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line)));
+  assert.ok(cards.some((c) => /получится Ra/.test((c.hint || '') + (c.line || ''))));
   assert.equal(cards[cards.length - 1].kind, 'check');
   assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title)));
 });

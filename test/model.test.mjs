@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
@@ -432,7 +432,7 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.match(g, /G71 U1\.200/);
   assert.match(g, /F0\.180/);
   assert.match(g, /G70 P100 Q200 F0\.050/);
-  assert.match(g, /Ra 0\.800/);
+  assert.match(g, /Получится Ra 0,8/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
 });
@@ -446,6 +446,22 @@ test('чистовая подача от радиуса пластины: R0,4 �
   fat.settings.noseR = 0.8;
   const cut = resolveCut(fat);
   assert.ok(cut.feedFinish > 0.05, 'R0,8 F ' + cut.feedFinish);
+});
+
+test('пишет какая шероховатость получится от F и R', () => {
+  const p = stubby45();
+  const cut = resolveCut(p);
+  assert.equal(cut.ra, 0.8);
+  assert.match(raWill(cut), /Получится Ra 0,8/);
+  assert.match(raWill(cut), /F 0,05/);
+  assert.match(buildGcode(p).text, /Получится Ra 0,8/);
+  p.settings.cutMode = 'manual';
+  p.settings.feedFinish = 0.12;
+  const coarse = resolveCut(p);
+  assert.ok(coarse.ra > 3, 'Ra ' + coarse.ra);
+  assert.match(raWill(coarse), /Получится Ra/);
+  assert.match(raWill(coarse), /грубо/);
+  assert.match(buildGcode(p).text, /грубо для чистовой/);
 });
 
 test('вылет тонкой шейки снижает t и подачу, центр слабее отгибает', () => {

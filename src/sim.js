@@ -534,7 +534,7 @@ export function drawSim(canvas, plan, stock, opt) {
       (plan.cutName ? plan.cutName + ' · ' : '') +
         'Vc ' +
         plan.vc +
-        (plan.raRow ? ' · Ra ' + smartFmt(plan.raRow) : '') +
+        (plan.ra > 0 ? ' · получится Ra ' + smartFmt(plan.ra) : '') +
         (n ? ' · S' + n : ''),
       w - 8,
       6

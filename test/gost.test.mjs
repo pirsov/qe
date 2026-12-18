@@ -48,6 +48,7 @@ test('чертёж детали несёт Ø18,3* Ø10,5 длины 85 45 130',
   assert.ok(rest);
   assert.match(page.notes.join('\n'), /справок/);
   assert.match(page.notes.join('\n'), /H14/);
+  assert.match(page.notes.join('\n'), /Шероховатость чистовых поверхностей Ra/);
 });
 
 test('эскизы операций 005 пруток, 010 черновая с припуском, 015 термичка', () => {

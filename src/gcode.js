@@ -2,7 +2,7 @@
 // X — диаметр. В профиль попадает середина поля допуска, не край номинала.
 // Справочный наибольший диаметр вдоль оси не точится.
 
-import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut } from './model.js';
+import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut, raWill } from './model.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
 import { ensureTech, turningOpNos } from './route.js';
 
@@ -322,16 +322,8 @@ export function buildGcode(part) {
       g(cut.feedFinish) +
       ')'
   );
-  if (cut.raRow) {
-    lines.push(
-      '(чистовая F' +
-        g(cut.feedFinish) +
-        ' при R' +
-        g(cut.noseR || 0.4) +
-        ' → Ra ' +
-        g(cut.raRow) +
-        ' — не завышать подачу, иначе гребешок)'
-    );
+  if (cut.ra > 0) {
+    lines.push('(' + raWill(cut) + ')');
   }
   if (cut.flex && cut.flex.notes) lines.push('(' + cut.flex.notes + ')');
 

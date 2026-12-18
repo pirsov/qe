@@ -1,6 +1,6 @@
 // Карточки «Начать точить» для универсала: что точить сейчас, без маршрута и термо.
 
-import { solve, smartFmt, stepOrder } from './model.js';
+import { solve, smartFmt, stepOrder, resolveCut, raShort, raWill } from './model.js';
 import { ensureTech, analyzeTech } from './route.js';
 import { threadLabel } from './threads.js';
 
@@ -39,6 +39,8 @@ function emitTurns(cards, part, solved, analysis, rough) {
   const allow = rough ? analysis.allow.rough : 0;
   const tail = fromTail(part);
   const order = stepOrder(part);
+  const cut = !rough ? resolveCut(part) : null;
+  const raHint = cut ? raShort(cut) : '';
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -55,7 +57,8 @@ function emitTurns(cards, part, solved, analysis, rough) {
     } else {
       line += (line ? ' · ' : '') + 'держи ' + smartFmt(nom);
     }
-    const hint = tail ? 'с хвоста' : 'со стороны патрона';
+    const hint =
+      (tail ? 'с хвоста' : 'со стороны патрона') + (raHint ? ' · ' + raHint : '');
     pushCard(cards, {
       kind: 'turn',
       title: rough ? 'Точи начерно' : 'Точи в размер',
@@ -203,6 +206,11 @@ export function shopTurnPlan(part) {
       line: 'Сверь с чертежом. Середина поля.',
       hint: '',
     });
+  }
+  const last = cards[cards.length - 1];
+  if (last && last.kind === 'check') {
+    const line = raWill(resolveCut(part));
+    if (line && last.line && last.line.indexOf('Ra') < 0) last.line += ' ' + line + '.';
   }
   return cards;
 }

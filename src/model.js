@@ -338,6 +338,22 @@ export function raRow(um) {
   return best;
 }
 
+export function raWill(cut) {
+  const ra = cut && Number(cut.ra);
+  if (!(ra > 0)) return '';
+  const f = smartFmt(cut.feedFinish);
+  const r = smartFmt(cut.noseR || 0.4);
+  let t = 'Получится Ra ' + smartFmt(ra) + ' при F ' + f + ' и R' + r;
+  if (ra > 1.6) t += ' — грубо для чистовой, снизьте подачу';
+  return t;
+}
+
+export function raShort(cut) {
+  const ra = cut && Number(cut.ra);
+  if (!(ra > 0)) return '';
+  return 'получится Ra ' + smartFmt(ra);
+}
+
 export function optimalCut(sigma, k, noseR) {
   const s = Math.max(120, Math.min(1600, Number(sigma) || 600));
   const kk = Number.isFinite(Number(k)) && Number(k) > 0.05 ? Number(k) : 1;
@@ -1459,12 +1475,7 @@ export function solve(part) {
         smartFmt(cut.feedRough) +
         ' / ' +
         smartFmt(cut.feedFinish) +
-        (cut.raRow
-          ? ', чистовая Ra ' +
-            smartFmt(cut.raRow) +
-            ' при R' +
-            smartFmt(cut.noseR || 0.4)
-          : '') +
+        (raWill(cut) ? '. ' + raWill(cut) : '') +
         '.',
     });
     if (cut.flex && cut.flex.ok && cut.flex.notes && (cut.flex.derated || cut.flex.level === 'mid' || cut.flex.level === 'high')) {
