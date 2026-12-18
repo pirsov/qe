@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill } from '../src/model.js';
-import { buildGcode, finishMoves } from '../src/gcode.js';
+import { buildGcode, finishMoves, gcodeHazards } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
@@ -139,8 +139,50 @@ test('задний центр садится на свободный торец 
   assert.ok(!codes.includes('ld'));
   const g = buildGcode(part).text;
   assert.match(g, /задний центр/);
-  assert.match(g, /G01 X4\.000/);
+  assert.match(g, /не подрезаю/);
+  assert.doesNotMatch(g, /G01 X4\.000/);
   assert.doesNotMatch(g, /X-0\.800/);
+});
+
+test('УП для станка: G90, без G28, подвод X потом Z, не в патрон', () => {
+  const p = slenderShaft(true, 'st45', 600);
+  const g = buildGcode(p).text;
+  assert.match(g, /G90/);
+  assert.match(g, /G99/);
+  assert.doesNotMatch(g, /^G28 /m);
+  assert.doesNotMatch(g, /G00 X[0-9.]+ Z/);
+  assert.doesNotMatch(g, /Z-130\.000/);
+  assert.match(g, /патрон|кулач/);
+  assert.match(g, /не подрезаю/);
+  assert.match(g, /M00/);
+  const hz = gcodeHazards(p);
+  assert.ok(hz.some((i) => i.code === 'gc-lunette'));
+});
+
+test('G76 по учебнику: два чистовых, угол 60°, шаг в F', () => {
+  const p = exampleFromPhoto();
+  p.steps[1].thread = {
+    id: 'M10x1.5',
+    family: 'metric',
+    form: 'iso60',
+    angle: 60,
+    d: 10,
+    pitch: 1.5,
+    tpi: null,
+    nomKey: 'M10',
+    chip: 'M10',
+    label: 'M10',
+    coarse: true,
+    taper: 0,
+    side: 'ext',
+    hand: 'rh',
+    len: null,
+    from: 'right',
+    offset: 0,
+  };
+  const g = buildGcode(p).text;
+  assert.match(g, /G76 P021060/);
+  assert.match(g, /F1\.500/);
 });
 
 test('катет фаски из угла и перепада диаметров', () => {

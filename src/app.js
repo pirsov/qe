@@ -60,7 +60,7 @@ import {
   pitchesOf,
   usesTpi,
 } from './threads.js';
-import { buildGcode } from './gcode.js';
+import { buildGcode, gcodeHazards } from './gcode.js';
 import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
@@ -939,7 +939,7 @@ function renderChrome(solved) {
 
   document.getElementById('keypad').classList.toggle('locked', lengthLocked() || spanUi.on);
 
-  const bad = solved.issues.filter((i) => i.level === 'error' || i.level === 'warn').length;
+  const bad = solved.issues.concat(gcodeHazards(part)).filter((i) => i.level === 'error' || i.level === 'warn').length;
   const badge = document.getElementById('badge');
   badge.hidden = bad === 0;
   badge.textContent = String(bad);
@@ -1665,14 +1665,16 @@ function fillNotes() {
   const list = document.getElementById('noteList');
   if (!list) return;
   list.innerHTML = '';
-  if (!last.issues.length) {
+  const extra = gcodeHazards(part);
+  const issues = (last.issues || []).concat(extra);
+  if (!issues.length) {
     const row = document.createElement('div');
     row.className = 'note info';
     row.textContent = 'Замечаний нет. Размеры сходятся, припуск посчитан.';
     list.appendChild(row);
     return;
   }
-  for (const issue of last.issues) {
+  for (const issue of issues) {
     const row = document.createElement('div');
     row.className = 'note ' + issue.level;
     row.textContent = issue.text;
