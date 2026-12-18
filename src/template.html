@@ -46,15 +46,16 @@
     gap: 6px;
   }
   header h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: 0.01em; }
-  .hbtns { display: flex; gap: 4px; }
+  .hbtns { display: flex; gap: 3px; flex: 0 1 auto; }
   .hbtns button, #sheetHead button {
     background: var(--panel2);
     color: var(--txt);
     border: none;
     border-radius: 8px;
     height: 30px;
-    padding: 0 8px;
-    font-size: 13px;
+    padding: 0 7px;
+    font-size: 12px;
+    white-space: nowrap;
   }
   #paper {
     flex: 1 1 168px;
@@ -424,6 +425,57 @@
   }
   .opbtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
   .opbtns button.danger { color: var(--err); }
+  .gosthint { font-size: 13px; color: var(--muted); line-height: 1.35; margin: 0 0 8px; }
+  .gostpipe {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 0 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .gostpipe::-webkit-scrollbar { display: none; }
+  .gostpipe .gop {
+    flex: 0 0 auto;
+    background: var(--panel2);
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 11px;
+    color: var(--muted);
+    max-width: 148px;
+    line-height: 1.25;
+  }
+  .gostpipe .gop b { display: block; color: var(--txt); font-size: 12px; }
+  .gostpages {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 0 6px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .gostpages::-webkit-scrollbar { display: none; }
+  .gostpages button {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .gostpages button.on { background: var(--accent); color: #1a1204; font-weight: 650; }
+  #gostBox {
+    background: #fff;
+    border-radius: 8px;
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 4px 0 8px;
+  }
+  #gostView { display: block; background: #fff; }
+  .gostcap { font-size: 12px; color: var(--muted); margin: 0 0 8px; line-height: 1.35; }
+  .gostnotes { font-size: 13px; line-height: 1.4; color: #d7dae0; margin: 0 0 14px; }
+  .gostn { padding: 3px 0; }
+  .tools.gostmeta input { width: 58%; min-width: 120px; }
 </style>
 </head>
 <body>
@@ -433,6 +485,7 @@
     <div class="hbtns">
       <button type="button" data-act="shot">Камера</button>
       <input id="shot" type="file" accept="image/*" capture="environment" hidden>
+      <button type="button" data-act="gost">Чертёж</button>
       <button type="button" data-act="new">Новая</button>
       <button type="button" data-act="undo">Назад</button>
     </div>

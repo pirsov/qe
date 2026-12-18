@@ -400,6 +400,7 @@ export function emptyPart() {
     },
     tech: { ops: [], auto: true },
     techSeq: 1,
+    drawing: { name: 'Вал', code: '', format: 'A4' },
   };
 }
 

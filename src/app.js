@@ -41,6 +41,8 @@ import {
   routeListText,
   defaultHeatKind,
 } from './route.js';
+import { buildGostSet, fmtScale } from './gost.js';
+import { drawGostPage, gostFileName } from './drawGost.js';
 import {
   THREAD_FAMILIES,
   newThread,
@@ -62,6 +64,7 @@ import { readPhoto } from './ocr.js';
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
+const gostUi = { page: 0, format: 'A4' };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -75,6 +78,7 @@ let last = null;
 let simPlayer = null;
 let simRaf = 0;
 let simLastTs = 0;
+let gostSet = null;
 
 function loadPart() {
   try {
@@ -87,6 +91,8 @@ function loadPart() {
     if (!p.seq) p.seq = p.steps.length + 1;
     if (!p.tech || !Array.isArray(p.tech.ops)) p.tech = { ops: [], auto: true };
     if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
+    if (!p.drawing) p.drawing = { name: 'Вал', code: '', format: 'A4' };
+    else p.drawing = Object.assign({ name: 'Вал', code: '', format: 'A4' }, p.drawing);
     return p;
   } catch (e) {
     return emptyPart();
@@ -1427,6 +1433,26 @@ function onAct(act, btn) {
     openSheet('route');
     return;
   }
+  if (act === 'gost') {
+    openSheet('gost');
+    return;
+  }
+  if (act === 'gostpage') {
+    gostUi.page = Number(btn.dataset.page) || 0;
+    paintGostChrome();
+    paintGost();
+    return;
+  }
+  if (act === 'gostfmt') {
+    gostUi.format = btn.dataset.format || 'A4';
+    if (!part.drawing) part.drawing = { name: 'Вал', code: '', format: 'A4' };
+    part.drawing.format = gostUi.format;
+    rebuildGost();
+    paintGostChrome();
+    paintGost();
+    save();
+    return;
+  }
   if (act === 'simstart') {
     toggleSim();
     return;
@@ -1927,6 +1953,7 @@ function mountTech(parent) {
   wrap.innerHTML =
     '<div class="techbar">' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
+    '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
     '</div>' +
     '<div class="cutread" id="techSum"></div>' +
     '<div id="techList"></div>';
@@ -2009,19 +2036,185 @@ function mountTech(parent) {
   paintTech();
 }
 
+function rebuildGost() {
+  if (!part.drawing) part.drawing = { name: 'Вал', code: '', format: 'A4' };
+  if (gostUi.format) part.drawing.format = gostUi.format;
+  else gostUi.format = part.drawing.format || 'A4';
+  gostSet = buildGostSet(part, { format: gostUi.format });
+  if (gostUi.page >= gostSet.pages.length) gostUi.page = Math.max(0, gostSet.pages.length - 1);
+}
+
+function paintGost() {
+  const canvas = document.getElementById('gostView');
+  if (!canvas || !gostSet) return;
+  const wrap = canvas.parentElement;
+  const cssW = Math.max(280, (wrap && wrap.clientWidth) || document.getElementById('sheetBody').clientWidth || 320);
+  const dpr = window.devicePixelRatio || 1;
+  drawGostPage(canvas, gostSet, gostUi.page, { preview: true, dpr, cssW });
+}
+
+function paintGostChrome() {
+  if (!gostSet) return;
+  const pipe = document.getElementById('gostPipe');
+  if (pipe) {
+    pipe.innerHTML = gostSet.pipeline
+      .map((s) => '<span class="gop"><b>' + escHtml(s.title) + '</b>' + escHtml(s.done) + '</span>')
+      .join('');
+  }
+  const pages = document.getElementById('gostPages');
+  if (pages) {
+    pages.innerHTML = gostSet.pages
+      .map((pg, i) => {
+        return (
+          '<button type="button" data-act="gostpage" data-page="' +
+          i +
+          '"' +
+          (i === gostUi.page ? ' class="on"' : '') +
+          '>' +
+          escHtml(pg.chip) +
+          '</button>'
+        );
+      })
+      .join('');
+  }
+  const cap = document.getElementById('gostCap');
+  const pg = gostSet.pages[gostUi.page];
+  if (cap && pg) {
+    cap.textContent =
+      (pg.subtitle || '') +
+      (pg.title && pg.kind === 'op' ? ' · ' + pg.title : '') +
+      ' · ' +
+      gostSet.material +
+      ' · М ' +
+      fmtScale(gostSet.scale) +
+      ' · ' +
+      (gostSet.paper.format === 'A3' ? 'А3' : 'А4');
+  }
+  document.querySelectorAll('[data-act="gostfmt"]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.format === gostUi.format);
+  });
+  const notes = document.getElementById('gostNotes');
+  if (notes && pg) {
+    notes.innerHTML = (pg.notes || [])
+      .map((n, i) => '<div class="gostn">' + (i + 1) + '. ' + escHtml(n) + '</div>')
+      .join('');
+  }
+}
+
+function mountGost(parent) {
+  rebuildGost();
+  const hint = document.createElement('div');
+  hint.className = 'gosthint';
+  hint.textContent =
+    'Как в Компас — от формата до эскизов операций. Виды, размеры и картинки собраны сами. PNG — лист А4. Итоговый чертёж на бумаге рисуете вы.';
+  parent.appendChild(hint);
+  const pipe = document.createElement('div');
+  pipe.className = 'gostpipe';
+  pipe.id = 'gostPipe';
+  parent.appendChild(pipe);
+  const meta = document.createElement('div');
+  meta.className = 'tools gostmeta';
+  meta.innerHTML =
+    '<label>Наименование <input id="gostName"></label>' +
+    '<label>Обозначение <input id="gostCode"></label>';
+  parent.appendChild(meta);
+  const fmt = document.createElement('div');
+  fmt.className = 'cutbar';
+  fmt.innerHTML =
+    '<button type="button" data-act="gostfmt" data-format="A4">А4</button>' +
+    '<button type="button" data-act="gostfmt" data-format="A3">А3</button>';
+  parent.appendChild(fmt);
+  const pages = document.createElement('div');
+  pages.className = 'gostpages';
+  pages.id = 'gostPages';
+  parent.appendChild(pages);
+  const box = document.createElement('div');
+  box.id = 'gostBox';
+  const canvas = document.createElement('canvas');
+  canvas.id = 'gostView';
+  box.appendChild(canvas);
+  parent.appendChild(box);
+  const cap = document.createElement('div');
+  cap.className = 'gostcap';
+  cap.id = 'gostCap';
+  parent.appendChild(cap);
+  const notes = document.createElement('div');
+  notes.className = 'gostnotes';
+  notes.id = 'gostNotes';
+  parent.appendChild(notes);
+  const nameIn = meta.querySelector('#gostName');
+  const codeIn = meta.querySelector('#gostCode');
+  nameIn.value = (part.drawing && part.drawing.name) || 'Вал';
+  codeIn.value = (part.drawing && part.drawing.code) || '';
+  const bind = (input, key) => {
+    input.addEventListener('input', () => {
+      if (!part.drawing) part.drawing = { name: 'Вал', code: '', format: 'A4' };
+      part.drawing[key] = input.value;
+      rebuildGost();
+      paintGostChrome();
+      paintGost();
+      save();
+    });
+  };
+  bind(nameIn, 'name');
+  bind(codeIn, 'code');
+  paintGostChrome();
+  requestAnimationFrame(() => paintGost());
+}
+
+async function saveGostPng() {
+  if (!gostSet) rebuildGost();
+  if (!gostSet || !gostSet.pages.length) return;
+  const page = gostSet.pages[gostUi.page];
+  const off = document.createElement('canvas');
+  drawGostPage(off, gostSet, gostUi.page, { pxmm: 8, dpr: 1, cssW: gostSet.paper.w * 8 });
+  const blob = await new Promise((res) => off.toBlob(res, 'image/png'));
+  if (!blob) return;
+  const name = gostFileName(gostSet, page);
+  const btn = document.getElementById('sheetAction');
+  try {
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: name });
+      if (btn) btn.textContent = 'Отправлено';
+      setTimeout(() => {
+        if (sheet === 'gost') btn.textContent = 'PNG';
+      }, 1200);
+      return;
+    }
+  } catch (err) {}
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  if (btn) {
+    btn.textContent = 'Скачан';
+    setTimeout(() => {
+      if (sheet === 'gost') btn.textContent = 'PNG';
+    }, 1200);
+  }
+}
+
 function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
   document.getElementById('sheetTitle').textContent =
-    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : 'УП';
+    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : sheet === 'gost' ? 'Чертёж ГОСТ' : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';
-  action.textContent = canCopy ? 'Копировать' : '';
-  action.hidden = !canCopy;
+  const canPng = sheet === 'gost';
+  action.textContent = canPng ? 'PNG' : canCopy ? 'Копировать' : '';
+  action.hidden = !(canCopy || canPng);
   if (sheetBuilt === sheet) {
     if (sheet === 'notes') fillNotes();
     else if (sheet === 'route') paintTech();
-    else fillGcode();
+    else if (sheet === 'gost') {
+      rebuildGost();
+      paintGostChrome();
+      paintGost();
+    } else fillGcode();
     return;
   }
   sheetBuilt = sheet;
@@ -2029,6 +2222,10 @@ function showSheet() {
   body.innerHTML = '';
   if (sheet === 'route') {
     mountTech(body);
+    return;
+  }
+  if (sheet === 'gost') {
+    mountGost(body);
     return;
   }
   if (sheet === 'notes') {
@@ -2210,7 +2407,8 @@ function init() {
       return;
     }
     if (btn.id === 'sheetAction') {
-      copyCode();
+      if (sheet === 'gost') saveGostPng();
+      else copyCode();
       return;
     }
     if (btn.dataset.act) onAct(btn.dataset.act, btn);
@@ -2246,6 +2444,7 @@ function init() {
     const canvas = document.getElementById('sketch');
     canvas._hits = drawPart(canvas, part, last, entry);
     if (sheet === 'gcode') paintSim();
+    if (sheet === 'gost') paintGost();
   });
   render();
 }
