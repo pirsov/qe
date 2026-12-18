@@ -511,23 +511,44 @@ function banner(ctx, pxmm, paper, page) {
   gText(ctx, 'Оп. ' + page.no + '  ' + (page.title || ''), x, y, mm(pxmm, 3.5), { weight: '700', base: 'top' });
 }
 
+export function previewFit(zSum, rMax, cssW, showEnd) {
+  const w = Math.max(280, Number(cssW) || 320);
+  const L = Math.max(zSum, 1);
+  const D = Math.max(2 * rMax, 8);
+  const padL = 14;
+  const padR = showEnd ? Math.max(64, Math.min(130, D * 0.5 + 28)) : 14;
+  const padT = 56;
+  const padB = 44;
+  const innerW = Math.max(80, w - padL - padR);
+  const kW = innerW / L;
+  const hA4 = Math.round(w * (210 / 297));
+  const hMax = Math.round(w * 1.12);
+  const hNeed = padT + padB + D * Math.min(kW, 8);
+  const h = Math.max(Math.max(220, hA4), Math.min(hMax, Math.round(hNeed)));
+  const innerH = Math.max(60, h - padT - padB);
+  const k = Math.max(0.5, Math.min(kW, innerH / D));
+  const pxmm = Math.max(2.2, Math.min(3.6, k * 0.85));
+  return { w, h, k, padL, padR, padT, padB, pxmm };
+}
+
 function drawGostPreview(canvas, set, pageIndex, opt) {
   const page = set.pages[pageIndex] || set.pages[0];
   const dpr = opt && opt.dpr ? opt.dpr : typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const w = Math.max(280, opt && opt.cssW ? opt.cssW : 320);
-  const h = Math.max(220, Math.round(w * 0.74));
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  if (canvas.style) {
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
-  }
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, w, h);
+  const cssW = Math.max(280, opt && opt.cssW ? opt.cssW : 320);
 
   if (!page || !page.viewPart || !page.viewPart.steps || !page.viewPart.steps.length) {
+    const w = cssW;
+    const h = Math.max(220, Math.round(w * (210 / 297)));
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    if (canvas.style) {
+      canvas.style.width = w + 'px';
+      canvas.style.height = '';
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
     gText(ctx, 'Нет ступеней — сначала наберите деталь', 16, h / 2, 14);
     return;
   }
@@ -536,16 +557,23 @@ function drawGostPreview(canvas, set, pageIndex, opt) {
   const zSum = Math.max(outline.zSum, 1);
   const rMax = Math.max(outline.rMax, 4);
   const showEnd = !!page.showEnd;
-  const padL = 16;
-  const padR = showEnd ? Math.max(70, rMax * 2 + 24) : 14;
-  const padT = 86;
-  const padB = 62;
-  const k = Math.min((w - padL - padR) / zSum, (h - padT - padB) / (2 * rMax * 1.25));
+  const fit = previewFit(zSum, rMax, cssW, showEnd);
+  const { w, h, k, padL, padR, padT, padB, pxmm } = fit;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  if (canvas.style) {
+    canvas.style.width = w + 'px';
+    canvas.style.height = '';
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+
   const ox = padL + Math.max(0, (w - padL - padR - zSum * k) / 2);
   const cy = padT + (h - padT - padB) / 2;
   const X = (z) => ox + z * k;
   const Y = (r) => cy - r * k;
-  const pxmm = 4;
 
   const head = page.kind === 'op' ? 'Оп. ' + page.no + '  ' + (page.title || '') : set.name || 'Вал';
   gText(ctx, head, 10, 8, 15, { weight: '700', base: 'top' });

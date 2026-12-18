@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto } from '../src/model.js';
+import { emptyPart, exampleFromPhoto, newStep } from '../src/model.js';
 import {
   stockSize,
   partMassKg,
@@ -9,6 +9,7 @@ import {
   buildGostSet,
   stagePart,
 } from '../src/gost.js';
+import { previewFit } from '../src/drawGost.js';
 import { analyzeTech } from '../src/route.js';
 import { metalById } from '../src/metals.js';
 
@@ -95,6 +96,32 @@ test('масштаб длинного вала уменьшается', () => {
   assert.equal(fmtScale(pickScale(130, 18, 230, 90)), '1:1');
   assert.equal(fmtScale(pickScale(800, 40, 230, 90)), '1:4');
   assert.equal(fmtScale(pickScale(12, 8, 230, 90)), '5:1');
+});
+
+test('короткий Ø80 на А4 масштаб 1:1, не 1:2', () => {
+  assert.equal(fmtScale(pickScale(40, 80, 236, 99)), '1:1');
+  const p = emptyPart();
+  p.settings.metal = '35hgsa';
+  p.overall = { len: 40, lenDec: 0, tol: null };
+  p.steps.push(Object.assign(newStep(p), { d: 40, dDec: 0, len: 20, lenMode: 'draw' }));
+  p.steps.push(Object.assign(newStep(p), { d: 80, dDec: 0, len: 5, lenMode: 'draw' }));
+  p.steps.push(Object.assign(newStep(p), { d: 50, dDec: 0, len: 15, lenMode: 'draw', lenTol: { es: 1, ei: 0, dec: 1 } }));
+  p.chamferRight = { c: 0.2, cDec: 1, ang: 45, angDec: 0 };
+  const set = buildGostSet(p);
+  assert.equal(fmtScale(set.scale), '1:1');
+  const page = set.pages[0];
+  assert.ok(page.dims.some((d) => d.type === 'diam' && /Ø80/.test(d.text)));
+  assert.ok(page.dims.some((d) => d.type === 'len' && d.text === '5'));
+});
+
+test('эскиз Ø80×40 не сжимает диаметр в иголку', () => {
+  const fit = previewFit(40, 40, 360, false);
+  assert.equal(fit.k * 40 / (fit.k * 80), 0.5);
+  assert.ok(fit.k * 80 >= 220, 'высота Ø80, k=' + fit.k);
+  assert.ok(fit.k * 40 >= 90, 'длина 40 мм, k=' + fit.k);
+  const long = previewFit(130, 9.15, 360, false);
+  assert.ok(Math.abs(long.k * 130 / (long.k * 18.3) - 130 / 18.3) < 1e-6);
+  assert.ok(long.k * 130 >= 240, 'длинный вал занимает ширину');
 });
 
 test('черновая не трогает справочный Ø', () => {

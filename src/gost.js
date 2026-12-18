@@ -100,9 +100,9 @@ export function partMassKg(part, solved, metal) {
 
 export function pickScale(len, diam, boxW, boxH) {
   const L = Math.max(len || 0, 1);
-  const D = Math.max((diam || 0) * 1.15, 4);
-  const w = boxW > 0 ? boxW : 230;
-  const h = boxH > 0 ? boxH : 90;
+  const D = Math.max(diam || 0, 4);
+  const w = boxW > 0 ? boxW : 236;
+  const h = boxH > 0 ? boxH : 110;
   for (const s of SCALES) {
     const k = s.n / s.d;
     if (L * k <= w && D * k <= h) return s;
@@ -646,7 +646,7 @@ export function buildGostSet(part, opt) {
   const viewH = innerH - stampH - 18;
   const L = overallLen(part, solved);
   const D = gostMaxD(part);
-  const scale = (opt && opt.scale) || pickScale(L, D, viewW * 0.72, viewH * 0.55);
+  const scale = (opt && opt.scale) || pickScale(L, D, viewW - 20, viewH - 28);
   const mass = partMassKg(part, solved, metal);
   const name = drawingName(part);
   const code = drawingCode(part);
