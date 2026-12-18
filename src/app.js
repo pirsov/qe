@@ -8,6 +8,10 @@ import {
   parseEntry,
   fitTol,
   chamferFromDims,
+  newGroove,
+  grooveChamferDraft,
+  holeForStep,
+  holeDepthFrom,
 } from './model.js';
 import { buildGcode } from './gcode.js';
 import { drawPart } from './draw.js';
@@ -88,6 +92,11 @@ function setChamferOf(target, val) {
   if (val) s.fillet = null;
 }
 
+function grooveOf() {
+  const s = part.steps[entry.index];
+  return s && s.groove ? s.groove : null;
+}
+
 function inferredChamfer(index, side, ang) {
   const t = chamferTarget(index, side);
   if (t.kind === 'step') {
@@ -116,6 +125,20 @@ function storedString() {
     if (f === 'lenEs') return s.lenTol ? fmtDev(s.lenTol.es, s.lenTol.dec) : '';
     if (f === 'lenEi') return s.lenTol ? fmtDev(s.lenTol.ei, s.lenTol.dec) : '';
     if (f === 'fillet') return s.fillet == null ? '' : fmtDec(s.fillet, s.filletDec == null ? 1 : s.filletDec);
+  }
+  if ((entry.kind === 'groove' || entry.kind === 'gchamfer') && part.steps[entry.index] && part.steps[entry.index].groove) {
+    const g = part.steps[entry.index].groove;
+    if (entry.kind === 'gchamfer') {
+      const c = entry.side === 'left' ? g.chamferLeft : g.chamferRight;
+      if (!c) return '';
+      if (f === 'ang') return c.ang == null ? '' : fmtDec(c.ang, c.angDec || 0);
+      return c.c == null ? '' : fmtDec(c.c, c.cDec || 0);
+    }
+    if (f === 'd') return g.d == null ? '' : fmtDec(g.d, g.dDec == null ? 1 : g.dDec);
+    if (f === 'es') return g.tol ? fmtDev(g.tol.es, g.tol.dec) : '';
+    if (f === 'ei') return g.tol ? fmtDev(g.tol.ei, g.tol.dec) : '';
+    if (f === 'width') return g.width == null ? '' : fmtDec(g.width, g.widthDec || 0);
+    if (f === 'offset') return g.offset == null ? '' : fmtDec(g.offset, g.offsetDec || 0);
   }
   if (entry.kind === 'overall' && part.overall) {
     const o = part.overall;
@@ -152,6 +175,7 @@ function lengthLocked() {
 function activeGroup() {
   if (entry.kind === 'overall') return 'overall';
   if (entry.kind === 'hole') return 'hole';
+  if (entry.kind === 'groove') return 'groove';
   if (entry.field === 'len' || entry.field === 'lenEs' || entry.field === 'lenEi') return 'len';
   return 'dia';
 }
@@ -161,6 +185,10 @@ function getTol(group) {
   if (group === 'len') return step() && step().lenTol;
   if (group === 'overall') return part.overall && part.overall.tol;
   if (group === 'hole') return part.hole && part.hole.tol;
+  if (group === 'groove') {
+    const s = part.steps[entry.index];
+    return s && s.groove && s.groove.tol;
+  }
   return null;
 }
 
@@ -171,6 +199,9 @@ function setTol(group, tol) {
     if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
     part.overall.tol = tol;
   } else if (group === 'hole' && part.hole) part.hole.tol = tol;
+  else if (group === 'groove' && part.steps[entry.index] && part.steps[entry.index].groove) {
+    part.steps[entry.index].groove.tol = tol;
+  }
 }
 
 function writeSide(obj, key, side, n, dec) {
@@ -267,6 +298,35 @@ function applyBuf() {
     } else if (entry.field === 'es' || entry.field === 'ei') {
       writeSide(h, 'tol', entry.field, value, dec);
     }
+  } else if (entry.kind === 'groove' && part.steps[entry.index] && part.steps[entry.index].groove) {
+    const g = part.steps[entry.index].groove;
+    if (entry.field === 'd') {
+      g.d = value;
+      if (value != null) g.dDec = dec;
+    } else if (entry.field === 'width') {
+      g.width = value;
+      if (value != null) g.widthDec = dec;
+    } else if (entry.field === 'offset') {
+      g.offset = value == null ? 0 : value;
+      if (value != null) g.offsetDec = dec;
+    } else if (entry.field === 'es' || entry.field === 'ei') {
+      writeSide(g, 'tol', entry.field, value, dec);
+    }
+  } else if (entry.kind === 'gchamfer' && part.steps[entry.index] && part.steps[entry.index].groove) {
+    const g = part.steps[entry.index].groove;
+    const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
+    if (!g[key]) g[key] = grooveChamferDraft(part.steps[entry.index], 45);
+    const c = g[key];
+    if (entry.field === 'ang') {
+      c.ang = value == null ? 45 : value;
+      c.angDec = dec;
+      const inferred = grooveChamferDraft(part.steps[entry.index], c.ang);
+      c.c = inferred.c;
+      c.cDec = inferred.cDec;
+    } else {
+      c.c = value;
+      if (value != null) c.cDec = dec;
+    }
   }
 }
 
@@ -313,6 +373,17 @@ function subtitle(solved) {
     return { text: t, cls: 'hint' };
   }
   if (entry.kind === 'none') return { text: 'Диаметр как на чертеже. Сколько снимать и остаток программа посчитает.', cls: '' };
+  if (entry.kind === 'hole') {
+    const h = part.hole;
+    if (!h || h.d == null) {
+      const from = h && h.from === 'left' ? 'левого' : 'правого';
+      const dep = h && h.depth != null ? ' Глубина ' + smartFmt(h.depth) + ' от ' + from + ' торца.' : ' Глубина от выбранной ступени.';
+      return { text: 'Введите Ø отверстия.' + dep, cls: 'hint' };
+    }
+    return { text: '', cls: '' };
+  }
+  if (entry.kind === 'groove') return { text: 'Ø паза — по дну канавки. Ширина вдоль оси, отступ от торца ступени.', cls: 'hint' };
+  if (entry.kind === 'gchamfer') return { text: 'Фаска на ребре паза, не на уступе ступени.', cls: 'hint' };
   return { text: '', cls: '' };
 }
 
@@ -330,6 +401,8 @@ function titleOf() {
     c: 'катет фаски',
     ang: 'угол фаски',
     depth: 'глубина отверстия',
+    width: 'ширина паза',
+    offset: 'отступ паза',
   };
   if (entry.kind === 'none') return 'Деталь';
   if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
@@ -340,7 +413,17 @@ function titleOf() {
       : 'уступа, ступень ' + (t.index + 1);
     return 'Фаска ' + where + ' · ' + (names[entry.field] || '');
   }
-  if (entry.kind === 'hole') return 'Отверстие · ' + (names[entry.field] || 'диаметр');
+  if (entry.kind === 'hole') {
+    const h = part.hole;
+    const from = h && h.from === 'left' ? 'слева' : 'справа';
+    const st = h && h.step != null ? ', ступень ' + (h.step + 1) : '';
+    return 'Отверстие ' + from + st + ' · ' + (names[entry.field] || 'диаметр');
+  }
+  if (entry.kind === 'groove') return 'Паз, ступень ' + (entry.index + 1) + ' · ' + (names[entry.field] || 'диаметр');
+  if (entry.kind === 'gchamfer') {
+    const side = entry.side === 'left' ? 'слева' : 'справа';
+    return 'Фаска паза ' + side + ', ступень ' + (entry.index + 1) + ' · ' + (names[entry.field] || '');
+  }
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
   return n + (names[entry.field] || '');
 }
@@ -366,7 +449,9 @@ function renderChrome(solved) {
     const st = solved.steps[i];
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'stepchip' + (entry.kind === 'step' && entry.index === i ? ' on' : '');
+    const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer') && entry.index === i;
+    const onHole = entry.kind === 'hole' && part.hole && part.hole.step === i;
+    b.className = 'stepchip' + (onStep || onHole ? ' on' : '');
     b.dataset.act = 'step';
     b.dataset.index = String(i);
     const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '');
@@ -413,8 +498,9 @@ function renderChrome(solved) {
       ['fillet', 'R'],
     ];
   } else if (entry.kind === 'overall') spec = [['len', 'L'], ['es', 'верх'], ['ei', 'низ']];
-  else if (entry.kind === 'chamfer') spec = [['c', 'катет'], ['ang', 'угол']];
+  else if (entry.kind === 'chamfer' || entry.kind === 'gchamfer') spec = [['c', 'катет'], ['ang', 'угол']];
   else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глубина']];
+  else if (entry.kind === 'groove') spec = [['d', 'Ø паза'], ['es', 'верх'], ['ei', 'низ'], ['width', 'ширина'], ['offset', 'отступ']];
   for (const [id, label] of spec) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -440,6 +526,12 @@ function renderChrome(solved) {
   if (s) {
     addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
     addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
+    addBtn('groove', 'паз', !!s.groove);
+    if (s.groove) {
+      addBtn('gchamfer', 'фаска паза слева', !!s.groove.chamferLeft, { side: 'left' });
+      addBtn('gchamfer', 'фаска паза справа', !!s.groove.chamferRight, { side: 'right' });
+    }
+    addBtn('hole', 'отверстие', !!part.hole && part.hole.step === entry.index);
     addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
     addBtn('ref', 'справ. *', s.ref);
     const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
@@ -469,6 +561,19 @@ function renderChrome(solved) {
     addBtn('sym', '±', entry.mirror);
     addBtn('cleartol', 'убрать допуск', false);
     addBtn('delhole', 'убрать отверстие', false);
+  } else if (entry.kind === 'groove') {
+    const g = grooveOf();
+    addBtn('groovefrom', g && g.from === 'left' ? 'от левого' : 'от правого', false);
+    addBtn('gchamfer', 'фаска паза слева', !!(g && g.chamferLeft), { side: 'left' });
+    addBtn('gchamfer', 'фаска паза справа', !!(g && g.chamferRight), { side: 'right' });
+    addBtn('sym', '±', entry.mirror);
+    addBtn('cleartol', 'убрать допуск', false);
+    addBtn('delgroove', 'убрать паз', false);
+  } else if (entry.kind === 'gchamfer') {
+    const g = grooveOf();
+    addBtn('gchamfer', 'фаска паза слева', !!(g && g.chamferLeft), { side: 'left' });
+    addBtn('gchamfer', 'фаска паза справа', !!(g && g.chamferRight), { side: 'right' });
+    addBtn('delgchamfer', 'убрать фаску паза', false);
   } else if (entry.kind === 'chamfer') {
     addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
     addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
@@ -486,11 +591,13 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
-  if (entry.kind !== 'step' && entry.kind !== 'chamfer') {
+  if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer') {
     extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
     extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
   }
-  extra('hole', 'отверстие', !!part.hole);
+  if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer') {
+    extra('hole', 'отверстие', !!part.hole);
+  }
   extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
   extra('center', 'задний центр', !!part.settings.backCenter);
 
@@ -518,7 +625,9 @@ function onPad(k) {
       step: { d: 'es', es: 'ei', ei: 'len', len: 'lenEs', lenEs: 'lenEi', lenEi: 'fillet', fillet: 'fillet' },
       overall: { len: 'es', es: 'ei', ei: 'ei' },
       chamfer: { c: 'ang', ang: 'ang' },
+      gchamfer: { c: 'ang', ang: 'ang' },
       hole: { d: 'es', es: 'ei', ei: 'depth', depth: 'depth' },
+      groove: { d: 'es', es: 'ei', ei: 'width', width: 'offset', offset: 'offset' },
     };
     let next = (map[entry.kind] || {})[entry.field] || entry.field;
     const s = step();
@@ -759,17 +868,25 @@ function onAct(act, btn) {
   }
   if (act === 'hole') {
     remember('tap');
-    if (part.hole) {
-      part.hole = null;
-      if (entry.kind === 'hole') {
-        entry.kind = part.steps.length ? 'step' : 'none';
-        entry.field = 'd';
+    const fromStep = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer';
+    const idx = fromStep
+      ? entry.index
+      : entry.kind === 'hole' && part.hole && part.hole.step != null
+        ? part.hole.step
+        : Math.max(0, part.steps.length - 1);
+    if (!part.hole || (fromStep && part.hole.step !== idx)) {
+      const prev = part.hole;
+      const next = holeForStep(part, idx, last || solve(part));
+      if (prev && prev.d != null) {
+        next.d = prev.d;
+        next.dDec = prev.dDec;
+        next.tol = prev.tol;
       }
-    } else {
-      part.hole = { d: null, dDec: 1, tol: null, depth: null, depthDec: 0, through: false, from: 'right' };
-      entry.kind = 'hole';
-      entry.field = 'd';
+      part.hole = next;
     }
+    entry.kind = 'hole';
+    entry.index = part.hole.step != null ? part.hole.step : idx;
+    entry.field = 'd';
     syncBuf();
     render();
     return;
@@ -793,6 +910,90 @@ function onAct(act, btn) {
     if (!part.hole) return;
     remember('tap');
     part.hole.from = part.hole.from === 'left' ? 'right' : 'left';
+    const i = part.hole.step != null ? part.hole.step : 0;
+    const d = holeDepthFrom(part, i, part.hole.from, last || solve(part));
+    part.hole.depth = d.depth;
+    part.hole.depthDec = d.depthDec;
+    part.hole.through = false;
+    if (entry.kind === 'hole' && entry.field === 'depth') syncBuf();
+    render();
+    return;
+  }
+  if (act === 'groove') {
+    const idx = entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' ? entry.index : 0;
+    const s = part.steps[idx];
+    if (!s) return;
+    remember('tap');
+    if (s.groove) {
+      entry.kind = 'groove';
+      entry.index = idx;
+      entry.field = 'd';
+    } else {
+      s.groove = newGroove(s);
+      entry.kind = 'groove';
+      entry.index = idx;
+      entry.field = 'd';
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delgroove') {
+    remember('tap');
+    if (part.steps[entry.index]) part.steps[entry.index].groove = null;
+    entry.kind = 'step';
+    entry.field = 'd';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'groovefrom') {
+    const g = grooveOf();
+    if (!g) return;
+    remember('tap');
+    g.from = g.from === 'left' ? 'right' : 'left';
+    render();
+    return;
+  }
+  if (act === 'gchamfer') {
+    const idx = entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'step' ? entry.index : 0;
+    const s = part.steps[idx];
+    if (!s || !s.groove) return;
+    const side = btn.dataset.side === 'left' ? 'left' : 'right';
+    const key = side === 'left' ? 'chamferLeft' : 'chamferRight';
+    remember('tap');
+    if (s.groove[key]) {
+      if (entry.kind === 'gchamfer' && entry.side === side) {
+        s.groove[key] = null;
+        entry.kind = 'groove';
+        entry.field = 'd';
+      } else {
+        entry.kind = 'gchamfer';
+        entry.index = idx;
+        entry.side = side;
+        entry.field = 'c';
+      }
+    } else {
+      s.groove[key] = grooveChamferDraft(s, 45);
+      entry.kind = 'gchamfer';
+      entry.index = idx;
+      entry.side = side;
+      entry.field = 'c';
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delgchamfer') {
+    remember('tap');
+    const g = grooveOf();
+    if (g) {
+      if (entry.side === 'left') g.chamferLeft = null;
+      else g.chamferRight = null;
+    }
+    entry.kind = 'groove';
+    entry.field = 'd';
+    syncBuf();
     render();
     return;
   }

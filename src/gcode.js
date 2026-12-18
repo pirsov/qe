@@ -2,7 +2,7 @@
 // X — диаметр. В профиль попадает середина поля допуска, не край номинала.
 // Справочный наибольший диаметр вдоль оси не точится.
 
-import { solve, toUm, fromUm, smartFmt, stepOrder } from './model.js';
+import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan } from './model.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -91,6 +91,37 @@ export function finishMoves(part, solved) {
     const cur = placed[k];
     const next = placed[k + 1] || null;
     const stopAlong = steps[cur.idx].ref && solved.steps[cur.idx].stockSide === 0;
+    const gr = steps[cur.idx].groove;
+    if (gr && gr.d > 0 && gr.width > 0 && toUm(gr.d) + 20 < toUm(cur.d)) {
+      const span = grooveSpan(holdLen(cur.idx), gr);
+      if (span) {
+        const chuckRight = part.settings && part.settings.chuck === 'right';
+        const zG0 = chuckRight ? cur.zNear - span.z0 : cur.zFar + span.z0;
+        const zG1 = chuckRight ? cur.zNear - span.z1 : cur.zFar + span.z1;
+        const zFirst = Math.max(zG0, zG1);
+        const zSecond = Math.min(zG0, zG1);
+        const hitCh = chuckRight ? legs(gr.chamferLeft) : legs(gr.chamferRight);
+        const leaveCh = chuckRight ? legs(gr.chamferRight) : legs(gr.chamferLeft);
+        if (hitCh) {
+          const zCh = zFirst + hitCh.axial;
+          if (toUm(zCh) < toUm(zCursor) - 2) moves.push({ t: 'line', x: cur.d, z: zCh });
+          moves.push({ t: 'line', x: gr.d, z: zFirst });
+        } else {
+          if (toUm(zFirst) < toUm(zCursor) - 2) moves.push({ t: 'line', x: cur.d, z: zFirst });
+          moves.push({ t: 'line', x: gr.d, z: zFirst });
+        }
+        if (leaveCh) {
+          moves.push({ t: 'line', x: gr.d, z: zSecond });
+          moves.push({ t: 'line', x: cur.d, z: zSecond - leaveCh.axial });
+          zCursor = zSecond - leaveCh.axial;
+        } else {
+          moves.push({ t: 'line', x: gr.d, z: zSecond });
+          moves.push({ t: 'line', x: cur.d, z: zSecond });
+          zCursor = zSecond;
+        }
+        comments.push('Паз Ø' + smartFmt(gr.d) + ' × ' + smartFmt(span.w) + ' у Z' + g(zFirst) + '.');
+      }
+    }
 
     if (!next) {
       if (!stopAlong && toUm(zCursor) > toUm(cur.zFar) + 2) {
@@ -235,6 +266,11 @@ export function buildGcode(part) {
     let depth = part.hole.through && solved.overall ? solved.overall.hold : part.hole.depth;
     if (depth != null && depth > 0) {
       const uHole = Math.min(u, 0.2);
+      const chuckRight = part.settings && part.settings.chuck === 'right';
+      const freeFrom = chuckRight ? 'left' : 'right';
+      if (part.hole.from !== freeFrom) {
+        lines.push('(отверстие от патрона — сверлить с другой стороны или перевернуть)');
+      }
       lines.push('(расточка, сверло отдельно)');
       lines.push('T0202');
       lines.push('G96 S110 M03');

@@ -1,4 +1,4 @@
-import { fmtDec, fmtDev, smartFmt } from './model.js';
+import { fmtDec, fmtDev, smartFmt, grooveSpan } from './model.js';
 
 const INK = '#1c1e22';
 const REST = '#1a4f8a';
@@ -66,6 +66,23 @@ function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
   for (let i = 0; i < n; i++) {
     const zNext = z + lens[i];
     const r = rs[i];
+    const g = part.steps[i].groove;
+    if (g && g.d > 0 && g.width > 0 && g.d < r * 2 - 0.1) {
+      const span = grooveSpan(lens[i], g);
+      if (span) {
+        const rG = g.d / 2;
+        const z0 = z + span.z0;
+        const z1 = z + span.z1;
+        const chL = chamferLegs(g.chamferLeft, span.w * 0.4, Math.max(0.05, r - rG - 0.05));
+        const chR = chamferLegs(g.chamferRight, span.w * 0.4, Math.max(0.05, r - rG - 0.05));
+        pts.push({ x: X(z0), y: Y(r) });
+        if (chL) pts.push({ x: X(z0 + chL.axial), y: Y(r - chL.radial) });
+        pts.push({ x: X(z0 + (chL ? chL.axial : 0)), y: Y(rG) });
+        pts.push({ x: X(z1 - (chR ? chR.axial : 0)), y: Y(rG) });
+        if (chR) pts.push({ x: X(z1 - chR.axial), y: Y(r - chR.radial) });
+        pts.push({ x: X(z1), y: Y(r) });
+      }
+    }
     if (i < n - 1) {
       const r2 = rs[i + 1];
       const drop = Math.abs(r - r2);
@@ -285,8 +302,13 @@ export function drawPart(canvas, part, solved, sel) {
     acc += L;
   }
 
-  if (sel && sel.kind === 'step' && part.steps[sel.index]) {
-    const i = sel.index;
+  const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer')
+    ? sel.index
+    : sel && sel.kind === 'hole' && part.hole && part.hole.step != null
+      ? part.hole.step
+      : null;
+  if (hi != null && part.steps[hi]) {
+    const i = hi;
     ctx.fillStyle = 'rgba(255, 159, 10, 0.16)';
     ctx.fillRect(X(z0s[i]), 2, Math.max(3, X(z0s[i] + lens[i]) - X(z0s[i])), h - foot);
   }
@@ -341,6 +363,13 @@ export function drawPart(canvas, part, solved, sel) {
     ctx.lineTo(X(zB), Y(-hr));
     ctx.stroke();
     ctx.restore();
+    ctx.fillStyle = '#4d6274';
+    ctx.font = '600 12px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const hx = (X(zA) + X(zB)) / 2;
+    ctx.fillText('Ø' + fmtDec(part.hole.d, part.hole.dDec == null ? 1 : part.hole.dDec), hx, cy);
+    hits.push({ kind: 'hole', index: part.hole.step || 0, field: 'd', x: X(zA), y: Y(hr) - 8, w: Math.max(24, X(zB) - X(zA)), h: hr * scaleR * 2 + 16 });
   }
 
   ctx.save();
@@ -566,6 +595,49 @@ export function drawPart(canvas, part, solved, sel) {
     const rText = 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec);
     ctx.fillText(rText, px + 14, yLabel);
     hits.push({ kind: 'step', index: i, field: 'fillet', x: px + 8, y: yLabel - 12, w: 46, h: 24 });
+  }
+
+  for (let i = 0; i < n; i++) {
+    const g = part.steps[i].groove;
+    if (!g || !(g.width > 0)) continue;
+    const span = grooveSpan(lens[i], g);
+    if (!span) continue;
+    const z0 = z0s[i] + span.z0;
+    const z1 = z0s[i] + span.z1;
+    const rG = g.d > 0 ? g.d / 2 : rs[i] * 0.7;
+    const mid = (X(z0) + X(z1)) / 2;
+    ctx.fillStyle = INK;
+    ctx.font = '600 11px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    const wText = fmtDec(g.width, g.widthDec || 0);
+    ctx.fillText(wText, mid, Y(rs[i]) - 6);
+    hits.push({ kind: 'groove', index: i, field: 'width', x: X(z0), y: Y(rs[i]) - 22, w: Math.max(20, X(z1) - X(z0)), h: 20 });
+    if (g.d > 0) {
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Ø' + fmtDec(g.d, g.dDec == null ? 1 : g.dDec), mid, Y(-rG) + 12);
+      hits.push({ kind: 'groove', index: i, field: 'd', x: mid - 28, y: Y(-rG), w: 56, h: 22 });
+    }
+    hits.push({ kind: 'groove', index: i, field: 'd', x: X(z0), y: Y(rs[i]), w: Math.max(10, X(z1) - X(z0)), h: Math.max(8, (rs[i] - rG) * scaleR) });
+    for (const side of ['left', 'right']) {
+      const ch = side === 'left' ? g.chamferLeft : g.chamferRight;
+      if (!ch || !(ch.c > 0)) continue;
+      const zx = side === 'left' ? z0 : z1;
+      const ang = ch.ang == null ? 45 : ch.ang;
+      const cText = fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°';
+      ctx.textAlign = side === 'left' ? 'right' : 'left';
+      ctx.fillText(cText, X(zx) + (side === 'left' ? -4 : 4), Y((rs[i] + rG) / 2));
+      hits.push({
+        kind: 'gchamfer',
+        index: i,
+        field: 'c',
+        side,
+        x: X(zx) + (side === 'left' ? -70 : 0),
+        y: Y((rs[i] + rG) / 2) - 10,
+        w: 70,
+        h: 20,
+      });
+    }
   }
 
   if (centerOn) {

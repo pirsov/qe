@@ -67,6 +67,101 @@ export function chamferFromDims(d1, d2, angDeg) {
   return { c: snapped.c, cDec: snapped.cDec, ang, angDec: 0 };
 }
 
+export function grooveSpan(stepLen, groove) {
+  if (!groove || !(groove.width > 0) || !(stepLen > 0.2)) return null;
+  const w = Math.min(Number(groove.width), stepLen * 0.95);
+  if (!(w > 0.15)) return null;
+  const off = groove.offset != null && groove.offset > 0 ? Number(groove.offset) : 0;
+  let z0;
+  let z1;
+  if (groove.from === 'left') {
+    z0 = Math.min(off, Math.max(0, stepLen - w));
+    z1 = z0 + w;
+  } else {
+    z1 = Math.max(w, stepLen - off);
+    z0 = z1 - w;
+  }
+  if (z0 < 0) {
+    z1 -= z0;
+    z0 = 0;
+  }
+  if (z1 > stepLen) {
+    z0 -= z1 - stepLen;
+    z1 = stepLen;
+  }
+  if (z0 < 0) z0 = 0;
+  if (!(z1 - z0 > 0.15)) return null;
+  return { z0, z1, w: z1 - z0 };
+}
+
+export function newGroove(step) {
+  let d = null;
+  if (step && step.d != null && step.d > 2) {
+    d = Math.round((step.d - 2) * 10) / 10;
+    if (!(d > 0.8)) d = Math.round(step.d * 0.7 * 10) / 10;
+  }
+  let width = 3;
+  if (step && step.len > 0) width = Math.min(3, Math.max(1, Math.round(step.len * 0.2 * 10) / 10));
+  return {
+    d,
+    dDec: 1,
+    tol: null,
+    width,
+    widthDec: width % 1 === 0 ? 0 : 1,
+    from: 'right',
+    offset: 0,
+    offsetDec: 1,
+    chamferLeft: null,
+    chamferRight: null,
+  };
+}
+
+export function grooveChamferDraft(step, ang) {
+  const g = step && step.groove;
+  const depth = g && g.d != null && step.d != null ? Math.abs(step.d - g.d) / 2 : 0.4;
+  const cap = g && g.width > 0 ? g.width * 0.3 : 0.4;
+  let c = Math.min(0.3, depth * 0.8, cap);
+  if (!(c > 0)) c = 0.2;
+  return { ...snapChamfer(c), ang: ang == null ? 45 : ang, angDec: 0 };
+}
+
+export function holeDepthFrom(part, index, from, solved) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  if (!n) return { depth: null, depthDec: 0 };
+  const i = Math.max(0, Math.min(index | 0, n - 1));
+  const side = from === 'left' ? 'left' : 'right';
+  const lens = steps.map((s, k) => {
+    const L = solved && solved.steps[k] && solved.steps[k].len;
+    if (L != null && L > 0) return L;
+    return s.len != null && s.len > 0 ? s.len : null;
+  });
+  const used = side === 'left' ? lens.slice(0, i + 1) : lens.slice(i);
+  if (used.length && used.every((x) => x != null && x > 0)) {
+    const depth = Math.round(used.reduce((a, b) => a + b, 0) * UM) / UM;
+    return { depth, depthDec: inferDec(depth) };
+  }
+  return { depth: null, depthDec: 0 };
+}
+
+export function holeForStep(part, index, solved) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  const i = Math.max(0, Math.min(index | 0, Math.max(0, n - 1)));
+  const from = i <= 0 ? 'left' : i >= n - 1 ? 'right' : i >= n / 2 ? 'right' : 'left';
+  const { depth, depthDec } = holeDepthFrom(part, i, from, solved);
+  return {
+    d: null,
+    dDec: 1,
+    tol: null,
+    depth,
+    depthDec,
+    through: false,
+    from,
+    step: i,
+  };
+}
+
 export function fmtDec(n, dec) {
   if (n == null || !Number.isFinite(Number(n))) return '';
   const neg = n < -1e-9;
@@ -160,6 +255,7 @@ export function newStep(part) {
     fillet: null,
     filletDec: 1,
     chamfer: null,
+    groove: null,
   };
 }
 
@@ -718,11 +814,21 @@ export function solve(part) {
 
   if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
     const hd = part.hole.d;
+    const fromLeft = part.hole.from === 'left';
+    const total = stepOut.reduce((a, s) => a + (s.len != null && s.len > 0 ? s.len : 0), 0);
+    const depth = part.hole.through ? total : part.hole.depth != null ? part.hole.depth : 0;
+    const h0 = fromLeft ? 0 : Math.max(0, total - depth);
+    const h1 = fromLeft ? Math.min(total, depth) : total;
     let worst = null;
-    for (const s of steps) {
-      if (s.d == null) continue;
-      const wall = (s.d - hd) / 2;
-      if (worst == null || wall < worst.wall) worst = { d: s.d, wall };
+    let z = 0;
+    for (let i = 0; i < n; i++) {
+      const L = stepOut[i] && stepOut[i].len != null && stepOut[i].len > 0 ? stepOut[i].len : 0;
+      const z1 = z + L;
+      const overlap = Math.min(z1, h1) - Math.max(z, h0);
+      z = z1;
+      if (!(overlap > 0.05) || steps[i].d == null) continue;
+      const wall = (steps[i].d - hd) / 2;
+      if (worst == null || wall < worst.wall) worst = { d: steps[i].d, wall };
     }
     if (worst && worst.wall <= 0) {
       issues.push({
@@ -743,6 +849,38 @@ export function solve(part) {
         code: 'hole-deep',
         text: 'Глубина отверстия больше длины детали.',
       });
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const g = steps[i].groove;
+    if (!g) continue;
+    const s = steps[i];
+    if (g.d != null && s.d != null && toUm(g.d) >= toUm(s.d) - 5) {
+      issues.push({
+        level: 'error',
+        code: 'groove-d',
+        text: 'Ø паза ' + smartFmt(g.d) + ' не меньше Ø ступени ' + smartFmt(s.d) + '.',
+      });
+    }
+    const L = stepOut[i] && stepOut[i].len;
+    if (g.width != null && L != null && toUm(g.width) > toUm(L) - 20) {
+      issues.push({
+        level: 'warn',
+        code: 'groove-w',
+        text: 'Паз шириной ' + smartFmt(g.width) + ' почти на всю ступень ' + smartFmt(L) + '.',
+      });
+    }
+    for (const side of ['chamferLeft', 'chamferRight']) {
+      const c = g[side];
+      if (!c || !(c.c > 0) || !(g.width > 0)) continue;
+      if (c.c * 2 >= g.width) {
+        issues.push({
+          level: 'warn',
+          code: 'groove-chamfer',
+          text: 'Фаска паза ' + smartFmt(c.c) + ' не влезает в ширину ' + smartFmt(g.width) + '.',
+        });
+      }
     }
   }
 

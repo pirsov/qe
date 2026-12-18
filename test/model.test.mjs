@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
@@ -166,6 +166,56 @@ test('фаска на уступе выбранной ступени снима�
   const g = buildGcode(part).text;
   assert.match(g, /Фаска 1×45/);
   assert.doesNotMatch(g, /G02 X11\.100/);
+});
+
+test('отверстие от выбранной ступени берёт её торец и глубину', () => {
+  const part = emptyPart();
+  part.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, lenMode: 'rest' }));
+  part.steps.push(Object.assign(newStep(part), { d: 10.5, dDec: 1, len: 21, lenMode: 'draw' }));
+  part.steps.push(Object.assign(newStep(part), { d: 8, dDec: 0, len: 14, lenMode: 'draw' }));
+  part.steps.push(Object.assign(newStep(part), { d: 5.86, dDec: 2, len: 40, lenMode: 'draw' }));
+  const solved = solve(part);
+  const h = holeForStep(part, 3, solved);
+  assert.equal(h.from, 'right');
+  assert.equal(h.depth, 40);
+  assert.equal(h.step, 3);
+  const h0 = holeForStep(part, 0, solved);
+  assert.equal(h0.from, 'left');
+  assert.equal(h0.depth, 55);
+});
+
+test('стенка отверстия только по ступеням, которые оно проходит', () => {
+  const part = emptyPart();
+  part.overall = { len: 130, lenDec: 0, tol: null, tech: false };
+  part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, lenMode: 'rest' }));
+  part.steps.push(Object.assign(newStep(part), { d: 10.5, dDec: 1, len: 21, lenMode: 'draw' }));
+  part.steps.push(Object.assign(newStep(part), { d: 8, dDec: 0, len: 14, lenMode: 'draw' }));
+  part.steps.push(Object.assign(newStep(part), { d: 5.86, dDec: 2, len: 40, lenMode: 'draw' }));
+  const solved0 = solve(part);
+  part.hole = holeForStep(part, 0, solved0);
+  part.hole.d = 10;
+  const solved = solve(part);
+  assert.equal(part.hole.from, 'left');
+  assert.equal(part.hole.depth, 55);
+  assert.ok(!solved.issues.some((i) => i.code === 'hole-through-wall'));
+});
+
+test('паз на ступени с фасками идёт в контур', () => {
+  const part = exampleFromPhoto();
+  part.steps[1].groove = newGroove(part.steps[1]);
+  part.steps[1].groove.d = 8;
+  part.steps[1].groove.width = 3;
+  part.steps[1].groove.from = 'left';
+  part.steps[1].groove.chamferLeft = grooveChamferDraft(part.steps[1], 45);
+  part.steps[1].groove.chamferRight = grooveChamferDraft(part.steps[1], 45);
+  const span = grooveSpan(45, part.steps[1].groove);
+  assert.equal(span.w, 3);
+  const solved = solve(part);
+  assert.ok(!solved.issues.some((i) => i.code === 'groove-d'));
+  const { moves, comments } = finishMoves(part, solved);
+  assert.ok(comments.some((c) => /Паз Ø8/.test(c)));
+  assert.ok(moves.some((m) => m.t === 'line' && m.x === 8));
 });
 
 test('патрон на тонком конце — цикл не строится', () => {
