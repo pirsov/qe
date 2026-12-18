@@ -155,8 +155,14 @@ test('УП для станка: G90, без G28, подвод X потом Z, н
   assert.match(g, /патрон|кулач/);
   assert.match(g, /не подрезаю/);
   assert.match(g, /M00/);
+  assert.match(g, /G00 X[0-9.]+\nT0101/);
+  assert.match(g, /T0101\nG00 Z/);
+  assert.match(g, /M05[\s\S]*M00/);
+  assert.doesNotMatch(g, /G01 Z0\.000/);
+  assert.match(g, /заднего центра не дохожу/);
   const hz = gcodeHazards(p);
   assert.ok(hz.some((i) => i.code === 'gc-lunette'));
+  assert.ok(hz.some((i) => i.code === 'gc-center-od'));
 });
 
 test('G76 по учебнику: два чистовых, угол 60°, шаг в F', () => {
@@ -183,6 +189,78 @@ test('G76 по учебнику: два чистовых, угол 60°, шаг 
   const g = buildGcode(p).text;
   assert.match(g, /G76 P021060/);
   assert.match(g, /F1\.500/);
+  assert.doesNotMatch(g, /Z-46\.300/);
+  assert.match(g, /T0303\nG00 Z/);
+  assert.match(g, /M05\nG97 S/);
+});
+
+test('резьба не в уступ и не в патрон, отверстие не сквозь кулачки', () => {
+  const p = slenderShaft(true, 'st45', 600);
+  p.steps[3].thread = {
+    id: 'M5x0.8',
+    family: 'metric',
+    form: 'iso60',
+    angle: 60,
+    d: 5,
+    pitch: 0.8,
+    tpi: null,
+    nomKey: 'M5',
+    chip: 'M5',
+    label: 'M5',
+    coarse: true,
+    taper: 0,
+    side: 'ext',
+    hand: 'rh',
+    len: null,
+    from: 'right',
+    offset: 0,
+  };
+  const g5 = buildGcode(p).text;
+  assert.match(g5, /G76/);
+  assert.doesNotMatch(g5, /Z-40\.800/);
+
+  const p20 = slenderShaft(true, 'st45', 600);
+  p20.steps[0].thread = {
+    id: 'M20x2.5',
+    family: 'metric',
+    form: 'iso60',
+    angle: 60,
+    d: 20,
+    pitch: 2.5,
+    tpi: null,
+    nomKey: 'M20',
+    chip: 'M20',
+    label: 'M20',
+    coarse: true,
+    taper: 0,
+    side: 'ext',
+    hand: 'rh',
+    len: null,
+    from: 'right',
+    offset: 0,
+  };
+  const g20 = buildGcode(p20).text;
+  assert.match(g20, /G76/);
+  assert.doesNotMatch(g20, /Z-132/);
+  assert.doesNotMatch(g20, /Z-130\.000/);
+
+  const hole = slenderShaft(false, 'st45', 600);
+  hole.hole = { d: 8, depth: 130, from: 'right', through: true };
+  const gh = buildGcode(hole).text;
+  assert.match(gh, /просверл/);
+  assert.match(gh, /T0202\nG00 Z/);
+  assert.doesNotMatch(gh, /G01 Z-130\.000/);
+  assert.doesNotMatch(gh, /N400 G01 X7/);
+  const hz = gcodeHazards(hole);
+  assert.ok(hz.some((i) => i.code === 'gc-hole-drill'));
+
+  const gr = slenderShaft(false, 'st45', 600);
+  gr.steps[0].groove = { d: 16, width: 4, offset: 2, from: 'left' };
+  const gg = buildGcode(gr).text;
+  assert.match(gg, /G97 S/);
+  assert.match(gg, /G75/);
+  assert.match(gg, /T0404\nG00 Z/);
+  assert.doesNotMatch(gg, /Z-128\.000/);
 });
 
 test('катет фаски из угла и перепада диаметров', () => {

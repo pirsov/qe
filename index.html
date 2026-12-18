@@ -6085,6 +6085,7 @@ function rpm(vc, d) {
 }
 
 const CHUCK_GAP = 3;
+const CENTER_GAP = 2;
 
 function gcNote(s) {
   return String(s || '')
@@ -6096,7 +6097,7 @@ function gcNote(s) {
 function gcSafeX(stockD, part) {
   const d = Number(stockD) > 0 ? Number(stockD) : 20;
   const center = !!(part && part.settings && part.settings.backCenter);
-  return Math.max(d + 24, center ? 160 : 80);
+  return Math.max(d + 50, center ? 180 : 160);
 }
 
 function gcClearZ(part) {
@@ -6107,6 +6108,63 @@ function gcChuckZ(zFar, zFrom) {
   const z = Number(zFar) + CHUCK_GAP;
   if (!(Number(zFrom) > z + 0.2)) return zFrom;
   return z;
+}
+
+function gcChuckLimit(solved) {
+  if (!solved || !solved.overall || solved.overall.hold == null) return null;
+  return -Number(solved.overall.hold) + CHUCK_GAP;
+}
+
+function gcClampZ(z, solved) {
+  const lim = gcChuckLimit(solved);
+  if (lim == null || !(Number(z) < lim)) return z;
+  return lim;
+}
+
+function gcLastX(lines) {
+  return /^G00 X/.test(lines[lines.length - 1] || '');
+}
+
+function gcRapidX(lines, sx) {
+  if (!gcLastX(lines)) lines.push('G00 X' + g(sx));
+}
+
+function gcChangeTool(lines, sx, tcode, zSafe) {
+  gcRapidX(lines, sx);
+  lines.push(tcode);
+  if (zSafe != null && Number.isFinite(Number(zSafe))) lines.push('G00 Z' + g(zSafe));
+}
+
+function gcSpinS(cut, vcUse, d) {
+  const smax = (cut && cut.smax) || 3500;
+  const n = rpm(vcUse, d);
+  if (!n) return Math.min(smax, 400);
+  return Math.min(smax, n);
+}
+
+function nextTowardChuckD(part, solved, stepIdx) {
+  const order = stepOrder(part);
+  const k = order.indexOf(stepIdx);
+  if (k < 0 || k + 1 >= order.length) return null;
+  const ni = order[k + 1];
+  const st = solved && solved.steps && solved.steps[ni];
+  if (st && st.dHold != null) return st.dHold;
+  const s = part.steps && part.steps[ni];
+  return s && s.d != null ? s.d : null;
+}
+
+function gcThreadZEnd(placed, zA, zB, pitch, solved, nextD, curD) {
+  let zEnd = Math.min(zA, zB);
+  const zLo = Math.min(placed.zNear, placed.zFar);
+  const zHi = Math.max(placed.zNear, placed.zFar);
+  const P = Number(pitch) > 0 ? Number(pitch) : 1;
+  const shoulder = nextD != null && curD != null && toUm(nextD) > toUm(curD) + 20;
+  const relief = Math.max(0.6, P);
+  if (shoulder && zEnd <= zLo + relief + 0.05) zEnd = zLo + relief;
+  else if (zEnd - P >= zLo + 0.15) zEnd -= P;
+  zEnd = gcClampZ(zEnd, solved);
+  if (zEnd > zHi - 0.2) zEnd = zHi - 0.2;
+  return zEnd;
 }
 
 function g71Monotonic(moves) {
@@ -6163,6 +6221,8 @@ function emitThreads(lines, part, solved, cut, approach) {
   const steps = part.steps || [];
   const zmap = stepZMap(part, solved);
   const chuckRight = part.settings && part.settings.chuck === 'right';
+  const backC = !!(part.settings && part.settings.backCenter);
+  const sx = gcSafeX(approach, part);
   let toolOn = false;
   for (let i = 0; i < steps.length; i++) {
     const th = steps[i].thread;
@@ -6173,25 +6233,58 @@ function emitThreads(lines, part, solved, cut, approach) {
     if (!span) continue;
     const geom = threadGeom(th);
     const name = threadLabel(th);
+    const ext = th.side !== 'int';
+    if (geom.taper) {
+      lines.push(
+        '(' +
+          gcNote(name + ' конус 1:' + Math.round(1 / geom.taper) + ' — G76 без наклона не ставлю') +
+          ')'
+      );
+      continue;
+    }
+    if (!ext) {
+      if (!(part.hole && part.hole.d > 0)) {
+        lines.push('(' + gcNote(name + ' внутрь: нет отверстия, G76 не ставлю') + ')');
+        continue;
+      }
+      if (th.d + 0.2 > (steps[i].d || 0)) {
+        lines.push('(' + gcNote(name + ' внутрь больше Ø ступени — не ставлю') + ')');
+        continue;
+      }
+    } else if (th.d > (steps[i].d || 0) + 0.4) {
+      lines.push('(' + gcNote(name + ' больше Ø' + smartFmt(steps[i].d) + ' — сначала проточите') + ')');
+      continue;
+    }
     const zA = chuckRight ? placed.zNear - span.z0 : placed.zFar + span.z0;
     const zB = chuckRight ? placed.zNear - span.z1 : placed.zFar + span.z1;
     const zStart = Math.max(zA, zB);
-    const zEnd = Math.min(zA, zB) - geom.P;
-    const ext = th.side !== 'int';
+    const nextD = nextTowardChuckD(part, solved, i);
+    const zEnd = gcThreadZEnd(placed, zA, zB, geom.P, solved, nextD, steps[i].d);
+    if (!(zStart - zEnd > geom.P * 0.8)) {
+      lines.push('(' + gcNote(name + ': коротко до уступа или патрона, G76 не ставлю') + ')');
+      continue;
+    }
     const xLast = ext ? geom.minor : th.d;
-    const xClear = ext ? th.d + 2 : Math.max(0.8, geom.tap - 1);
-    const n = rpm(Math.max(35, Math.min(80, (cut && cut.vc ? cut.vc : 140) * 0.4)), th.d) || 400;
+    const holeD = part.hole && part.hole.d > 0 ? part.hole.d : geom.tap;
+    const xClear = ext ? th.d + 2 : Math.max(0.8, Math.min(geom.tap - 1, holeD - 1));
+    const n = gcSpinS(cut, Math.max(25, Math.min(70, (cut && cut.vc ? cut.vc : 140) * 0.35)), th.d);
     const ang = Math.round(geom.angle) || 60;
     const pH = Math.max(20, Math.round(geom.hRad * 1000));
     const qMin = geom.P >= 1.5 ? 100 : 50;
     const qFirst = Math.max(qMin, Math.min(180, Math.round(geom.hRad * 0.2 * 1000)));
     const spin = th.hand === 'lh' ? 'M04' : 'M03';
-    const sx = gcSafeX(approach, part);
-    const zApp = Math.min(gcClearZ(part), zStart + Math.max(2, geom.P * 1.5));
+    let zApp = zStart + Math.max(2, geom.P * 1.5);
+    if (backC) {
+      if (zApp > -CENTER_GAP) zApp = Math.min(zStart, -CENTER_GAP);
+    } else {
+      zApp = Math.min(gcClearZ(part), zApp);
+    }
     if (!toolOn) {
-      lines.push('G00 X' + g(sx));
-      lines.push('T0303');
+      gcChangeTool(lines, sx, 'T0303', zApp);
       toolOn = true;
+    } else {
+      gcRapidX(lines, sx);
+      lines.push('G00 Z' + g(zApp));
     }
     lines.push(
       '(' +
@@ -6205,11 +6298,10 @@ function emitThreads(lines, part, solved, cut, approach) {
         ) +
         ')'
     );
-    if (geom.taper) lines.push('(конус 1:' + Math.round(1 / geom.taper) + ' — наклон резца или цикл с R)');
+    lines.push('M05');
     lines.push('G97 S' + n + ' ' + spin);
     lines.push('(G76 Fanuc: 2 чистовых, сбег 1,0 шага, угол ' + ang + '°, высота 0,541P метр / 0,64P дюйм)');
     lines.push('G00 X' + g(xClear));
-    lines.push('G00 Z' + g(zApp));
     const pHead = 'P02' + (ext ? '10' : '00') + String(ang).padStart(2, '0');
     lines.push('G76 ' + pHead + ' Q' + String(qMin).padStart(3, '0') + ' R0.050');
     lines.push(
@@ -6224,8 +6316,10 @@ function emitThreads(lines, part, solved, cut, approach) {
         ' F' +
         g(geom.P)
     );
-    lines.push('(' + gcNote('если нет G76: G92 X' + g(xLast) + ' Z' + g(zEnd) + ' F' + g(geom.P) + ' несколькими проходами') + ')');
-    lines.push('G00 X' + g(sx));
+    lines.push(
+      '(' + gcNote('если нет G76: G92 X' + g(xLast) + ' Z' + g(zEnd) + ' F' + g(geom.P) + ' несколькими проходами') + ')'
+    );
+    gcRapidX(lines, sx);
   }
 }
 
@@ -6295,17 +6389,24 @@ function finishMoves(part, solved, opt) {
 
   const first = placed[0];
   if (!first) return { moves: [], note: 'Контур не собран.' };
-  const cham = legs(chamferAtFree(part));
-  let zCursor = 0;
+  const backC = !!(part.settings && part.settings.backCenter);
+  const firstLen = Math.abs(first.zFar - first.zNear);
+  const zFace =
+    forCycle && backC ? -Math.min(CENTER_GAP, Math.max(0.8, firstLen * 0.05)) : 0;
+  const cham = forCycle && backC ? null : legs(chamferAtFree(part));
+  let zCursor = zFace;
 
-  if (cham && cham.radial * 2 < first.d - 0.2) {
+  if (cham && cham.radial * 2 < first.d - 0.2 && zFace > -0.2) {
     const x0 = first.d - 2 * cham.radial;
     moves.push({ t: 'line', x: x0, z: 0 });
     moves.push({ t: 'line', x: first.d, z: -cham.axial });
     zCursor = -cham.axial;
     comments.push('Фаска ' + smartFmt(cham.axial) + '×' + smartFmt(cham.ang) + '° на свободном торце.');
   } else {
-    moves.push({ t: 'line', x: first.d, z: 0 });
+    moves.push({ t: 'line', x: first.d, z: zFace });
+  }
+  if (forCycle && backC && zFace < -0.05) {
+    comments.push('До заднего центра не дохожу ' + smartFmt(Math.abs(zFace)) + ' мм.');
   }
 
   for (let k = 0; k < placed.length; k++) {
@@ -6417,6 +6518,7 @@ function emitGrooves(lines, part, solved, cut, approach) {
   const prof = finishMoves(part, solved, { cycle: true });
   const placed = prof.placed || [];
   const sx = gcSafeX(approach, part);
+  const chuckLim = gcChuckLimit(solved);
   let toolOn = false;
   for (const cur of placed) {
     const gr = steps[cur.idx] && steps[cur.idx].groove;
@@ -6427,21 +6529,32 @@ function emitGrooves(lines, part, solved, cut, approach) {
     const chuckRight = part.settings && part.settings.chuck === 'right';
     const zG0 = chuckRight ? cur.zNear - sp.z0 : cur.zFar + sp.z0;
     const zG1 = chuckRight ? cur.zNear - sp.z1 : cur.zFar + sp.z1;
-    const zFirst = Math.max(zG0, zG1);
-    const zSecond = Math.min(zG0, zG1);
+    let zFirst = Math.max(zG0, zG1);
+    let zSecond = Math.min(zG0, zG1);
+    if (chuckLim != null && zSecond < chuckLim) {
+      if (zFirst <= chuckLim + 0.3) {
+        lines.push('(паз у патрона — не ставлю, кулачки)');
+        continue;
+      }
+      zSecond = chuckLim;
+    }
+    if (!(zFirst - zSecond > 0.4)) continue;
     const rad = Math.max(0.3, (cur.d - gr.d) / 2);
     const pX = Math.max(200, Math.min(1000, Math.round(Math.min(1, rad) * 1000)));
-    const qZ = Math.max(400, Math.min(1500, Math.round(Math.min(1.5, sp.w) * 500)));
+    const qZ = Math.max(400, Math.min(1500, Math.round(Math.min(1.5, zFirst - zSecond) * 500)));
     const f = Math.max(0.04, Math.min(0.12, (cut.feedRough || 0.12) * 0.55));
     if (!toolOn) {
-      lines.push('G00 X' + g(sx));
-      lines.push('T0404');
-      lines.push('(канавочный, G75: P глубина X на радиус в мкм)');
+      const nGr = gcSpinS(cut, Math.max(30, (cut.vc || 100) * 0.55), cur.d);
+      gcChangeTool(lines, sx, 'T0404', zFirst);
+      lines.push('(канавочный, G75: P глубина X на радиус в мкм. G97 — не G96, иначе обороты растут в канавке)');
+      lines.push('G97 S' + nGr + ' M03');
       toolOn = true;
+    } else {
+      gcRapidX(lines, sx);
+      lines.push('G00 Z' + g(zFirst));
     }
-    lines.push('(паз Ø' + smartFmt(gr.d) + ' × ' + smartFmt(sp.w) + ')');
+    lines.push('(паз Ø' + smartFmt(gr.d) + ' × ' + smartFmt(zFirst - zSecond) + ')');
     lines.push('G00 X' + g(cur.d + 2));
-    lines.push('G00 Z' + g(zFirst));
     lines.push('G75 R0.500');
     lines.push(
       'G75 X' +
@@ -6455,7 +6568,7 @@ function emitGrooves(lines, part, solved, cut, approach) {
         ' R0 F' +
         g(f)
     );
-    lines.push('G00 X' + g(sx));
+    gcRapidX(lines, sx);
   }
 }
 
@@ -6506,8 +6619,48 @@ function gcodeHazards(part) {
     out.push({
       level: 'info',
       code: 'gc-groove',
-      text: 'Паз не в G71: после чистовой отдельный G75 канавочным T0404.',
+      text: 'Паз не в G71: после чистовой отдельный G75 канавочным T0404, обороты G97.',
     });
+  }
+  if (part.settings && part.settings.backCenter) {
+    out.push({
+      level: 'warn',
+      code: 'gc-center-od',
+      text: 'С задним центром контур не доходит до торца — иначе резец в конус центра.',
+    });
+  }
+  if (part.hole && part.hole.d > 0 && !(part.settings && part.settings.backCenter)) {
+    out.push({
+      level: 'warn',
+      code: 'gc-hole-drill',
+      text: 'Расточка не из прутка: в УП стоит M00 — сначала просверлите.',
+    });
+  }
+  for (const s of part.steps || []) {
+    const th = s.thread;
+    if (!th || !(th.d > 0) || !(th.pitch > 0)) continue;
+    const geom = threadGeom(th);
+    if (geom.taper) {
+      out.push({
+        level: 'warn',
+        code: 'gc-thread-taper',
+        text: 'Конусная резьба в цикл G76 не ставится — нужен наклон резца.',
+      });
+    }
+    if (th.side !== 'int' && s.d != null && th.d > s.d + 0.4) {
+      out.push({
+        level: 'error',
+        code: 'gc-thread-stock',
+        text: 'Резьба больше Ø ступени — G76 не пишу, сначала проточите.',
+      });
+    }
+    if (th.side === 'int' && !(part.hole && part.hole.d > 0)) {
+      out.push({
+        level: 'error',
+        code: 'gc-thread-int',
+        text: 'Внутренняя резьба без отверстия — G76 не пишу.',
+      });
+    }
   }
   return out;
 }
@@ -6604,12 +6757,17 @@ function buildGcode(part) {
   const monotonic = g71Monotonic(prof.moves);
   const vcClamp = dMin > 0 && cut.smax ? (Math.PI * dMin * cut.smax) / 1000 : vc;
 
+  lines.push('(ноль G54: торец свободный Z0, ось X0 — смещения свои)');
   lines.push('(в ноль станка не гоняю: G28 U0 W0 с хвоста бьёт в заднюю бабку)');
   lines.push('G21 G18 G40 G90 G99');
-  lines.push('T0101');
+  gcChangeTool(lines, sx, 'T0101', cz);
   lines.push('G50 S' + cut.smax);
   lines.push('G96 S' + vc + ' M03');
-  if (n) lines.push('(если нет G96: около S' + n + ' на Ø' + smartFmt(dMin) + ')');
+  lines.push('M08');
+  if (n) {
+    const nShow = cut.smax ? Math.min(n, cut.smax) : n;
+    lines.push('(если нет G96: около S' + nShow + ' на Ø' + smartFmt(dMin) + ')');
+  }
   if (vcClamp + 10 < vc) {
     lines.push(
       '(G50 S' +
@@ -6623,20 +6781,23 @@ function buildGcode(part) {
         ')'
     );
   }
-  lines.push('G00 X' + g(sx));
-  lines.push('G00 Z' + g(cz) + ' M08');
 
   if (cut.flex && (cut.flex.level === 'high' || (cut.flex.ld > 14 && cut.flex.center))) {
+    lines.push('M09');
+    lines.push('M05');
     lines.push('M00 (люнет на тонкой шейке — без него цикл гнёт деталь)');
+    lines.push('G96 S' + vc + ' M03');
+    lines.push('M08');
   }
 
   if (part.settings && part.settings.backCenter) {
     lines.push('(подрезку торца сделай до заднего центра; в этой УП не подрезаю)');
   } else {
     lines.push('(торец, подача 0,08–0,15 по нормативу подрезки)');
+    lines.push('G00 X' + g(stockD + 2));
     lines.push('G01 Z0.000 F' + g(faceF));
     lines.push('G01 X-0.800');
-    lines.push('G00 X' + g(sx));
+    gcRapidX(lines, sx);
     lines.push('G00 Z' + g(cz));
   }
 
@@ -6656,7 +6817,7 @@ function buildGcode(part) {
 
   const m0 = prof.moves[0];
   lines.push('N100 G00 X' + g(m0.x));
-  lines.push('G01 Z' + g(m0.z));
+  lines.push('G01 Z' + g(m0.z) + ' F' + g(cut.feedRough));
   for (let i = 1; i < prof.moves.length; i++) {
     const m = prof.moves[i];
     const last = i === prof.moves.length - 1;
@@ -6697,20 +6858,27 @@ function buildGcode(part) {
         const holeDoc = Math.max(0.4, Math.round(cut.doc * 0.65 * 10) / 10);
         const holeFeedR = Math.max(0.06, Math.min(0.25, Math.round(cut.feedRough * 0.67 * 100) / 100));
         const holeFeedF = Math.max(0.04, Math.round(cut.feedFinish * 0.75 * 100) / 100);
-        lines.push('(расточка, сверло отдельно)');
-        lines.push('G00 X' + g(sx));
-        lines.push('T0202');
+        let zHole = -depth;
+        const chuckLim = gcChuckLimit(solved);
+        const thru = !!(part.hole.through || (chuckLim != null && zHole < chuckLim - 0.05));
+        if (chuckLim != null && zHole < chuckLim) zHole = chuckLim;
+        gcChangeTool(lines, sx, 'T0202', cz);
+        lines.push('M05');
+        lines.push('M00 (сначала просверлите — расточка не из прутка)');
         lines.push('G96 S' + holeVc + ' M03');
         lines.push('G00 X' + g(Math.max(holeBandMid - 2, 1)));
-        lines.push('G00 Z' + g(cz));
         lines.push('G71 U' + g(holeDoc) + ' R0.500');
         lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F' + g(holeFeedR));
         lines.push('N300 G00 X' + g(holeBandMid));
-        lines.push('G01 Z-' + g(depth));
-        lines.push('N400 G01 X' + g(Math.max(holeBandMid - 1, 0.5)));
+        if (thru) {
+          lines.push('N400 G01 Z' + g(zHole));
+        } else {
+          lines.push('G01 Z' + g(zHole));
+          lines.push('N400 G01 X' + g(Math.max(holeBandMid - 1, 0.5)));
+        }
         lines.push('G70 P300 Q400 F' + g(holeFeedF));
         lines.push('G00 Z' + g(cz));
-        lines.push('G00 X' + g(sx));
+        gcRapidX(lines, sx);
       }
     }
   } else if (part.hole && part.hole.d > 0 && part.settings && part.settings.backCenter) {
