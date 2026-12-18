@@ -40,6 +40,8 @@ import {
   applyHeatKind,
   routeListText,
   defaultHeatKind,
+  analyzeTech,
+  techSummary,
 } from './route.js';
 import { buildGostSet, fmtScale } from './gost.js';
 import { drawGostPage, gostFileName } from './drawGost.js';
@@ -1610,6 +1612,15 @@ function pickMetal(id) {
     part.settings.sigmaUnit = 'mpa';
   }
   applyCutRefresh();
+  if (!part.tech || part.tech.auto) {
+    rebuildTech(part);
+    if (sheet === 'route') paintTech();
+    if (sheet === 'gost') {
+      rebuildGost();
+      paintGostChrome();
+      paintGost();
+    }
+  }
 }
 
 function renderMetalCardHtml() {
@@ -1828,9 +1839,11 @@ function paintTech() {
   if (busy) return;
   const sum = root.querySelector('#techSum');
   if (sum) {
-    const metal = techMetal();
+    const plan = analyzeTech(part);
+    const warp = plan.warp && plan.warp.level;
+    sum.className = 'cutread' + (warp === 'high' ? ' bad' : warp === 'mid' ? ' hint' : '');
     sum.textContent =
-      (metal ? metal.name : 'марка') +
+      techSummary(plan) +
       ' · ' +
       ops.length +
       ' опер. · 005…' +
@@ -2013,7 +2026,7 @@ function mountTech(parent) {
     if (act === 'heathow') {
       touchTech();
       const op = part.tech.ops[i];
-      if (op) applyHeatKind(op, techMetal(), b.dataset.heat);
+      if (op) applyHeatKind(op, techMetal(), b.dataset.heat, part);
       paintTech();
       return;
     }

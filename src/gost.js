@@ -4,7 +4,7 @@
 import { solve, smartFmt, fmtDec, grooveSpan } from './model.js';
 import { metalById } from './metals.js';
 import { threadSpan, threadLabel } from './threads.js';
-import { ensureTech, fmtOpNo } from './route.js';
+import { ensureTech, fmtOpNo, analyzeTech } from './route.js';
 
 export const ROUGH_ALLOW = 1;
 
@@ -595,7 +595,10 @@ export function stagePart(part, solved, spec) {
   if (spec.body === 'stock') return stockPart(part, solved);
   let p = freezeLens(part, solved);
   p = stripFinish(p, spec);
-  if (spec.body === 'rough') p = inflateRough(p, ROUGH_ALLOW);
+  if (spec.body === 'rough') {
+    const a = (part && analyzeTech(part).allow.rough) || ROUGH_ALLOW;
+    p = inflateRough(p, a);
+  }
   return p;
 }
 
@@ -604,7 +607,8 @@ function pageNotes(op, spec, part, solved, metal, ops) {
   const notes = [];
   if (op.text) notes.push(op.text);
   if (spec.body === 'rough' && op.kind === 'turn') {
-    notes.push('Припуск ' + smartFmt(ROUGH_ALLOW) + ' мм на сторону. Допуски на чистовую.');
+    const a = analyzeTech(part).allow.rough || ROUGH_ALLOW;
+    notes.push('Припуск ' + smartFmt(a) + ' мм на сторону. Допуски на чистовую.');
   }
   if (spec.dims === 'none') notes.push('Размеры на этом эскизе не выдерживать — см. чертёж детали.');
   return notes.slice(0, 8);

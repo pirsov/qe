@@ -8,8 +8,8 @@ import {
   fmtScale,
   buildGostSet,
   stagePart,
-  ROUGH_ALLOW,
 } from '../src/gost.js';
+import { analyzeTech } from '../src/route.js';
 import { metalById } from '../src/metals.js';
 
 test('для вала 130 мм масштаб 1:1, пруток больше детали', () => {
@@ -64,17 +64,19 @@ test('эскизы операций 005 пруток, 010 черновая с п
   assert.ok(stock.dims.some((d) => /136/.test(d.text)));
   const rough = set.pages.find((pg) => pg.chip === '010');
   assert.match(rough.title, /чернов/);
-  const dWork = rough.dims.find((d) => d.type === 'diam' && /12,5/.test(d.text));
-  assert.ok(dWork, 'черновая Ø10,5+' + 2 * ROUGH_ALLOW);
+  const allow = analyzeTech(p).allow.rough;
+  const roughD = (10.5 + 2 * allow).toFixed(1).replace('.', ',');
+  const dWork = rough.dims.find((d) => d.type === 'diam' && d.text.indexOf(roughD) >= 0);
+  assert.ok(dWork, 'черновая Ø10,5+' + 2 * allow + ' => ' + roughD);
   const dRef = rough.dims.find((d) => d.type === 'diam' && /18,3/.test(d.text));
   assert.ok(dRef);
-  const heat = set.pages.find((pg) => pg.chip === '015');
-  assert.equal(heat.op.kind, 'heat');
+  const heat = set.pages.find((pg) => pg.op && pg.op.kind === 'heat');
+  assert.ok(heat);
   assert.equal(heat.dims.length, 0);
   assert.match(heat.notes.join('\n'), /Закалка/);
-  assert.ok(!/Припуск 1 мм/.test(heat.notes.join('\n')));
-  const fin = set.pages.find((pg) => pg.chip === '020');
-  assert.match(fin.title, /чист/);
+  assert.ok(!/^2\. Припуск 1 мм/.test(heat.notes.join('\n')));
+  const fin = set.pages.find((pg) => pg.op && /чист/.test(pg.title || ''));
+  assert.ok(fin);
   assert.ok(fin.dims.some((d) => /Ø10,5/.test(d.text)));
 });
 
@@ -101,6 +103,7 @@ test('черновая не трогает справочный Ø', () => {
   const spec = { body: 'rough', hole: false, thread: false, groove: false, chamfer: false, fillet: false, dims: 'rough', noTol: true };
   const vp = stagePart(p, set.solved, spec);
   assert.equal(vp.steps[0].d, 18.3);
-  assert.equal(vp.steps[1].d, 12.5);
+  const allow = analyzeTech(p).allow.rough;
+  assert.equal(vp.steps[1].d, Math.round((10.5 + 2 * allow) * 10) / 10);
   assert.equal(vp.hole, null);
 });

@@ -328,6 +328,8 @@
     margin: 0 0 8px;
     line-height: 1.35;
   }
+  .cutread.hint { color: var(--warn); }
+  .cutread.bad { color: var(--err); }
   #cutPanel .tools { margin-top: 0; }
   #cutManual.tools { margin-top: 8px; }
   #cutPanel [hidden] { display: none !important; }
@@ -4059,6 +4061,11 @@ function solve(part) {
 
 
 
+function fmtLd(n) {
+  if (!(n > 0) || !Number.isFinite(n)) return '—';
+  return smartFmt(Math.round(n * 10) / 10);
+}
+
 const OP_KINDS = [
   { id: 'stock', name: 'Заготовка' },
   { id: 'turn', name: 'Токарная' },
@@ -4128,14 +4135,6 @@ function heatKindName(id) {
   return row ? row.name : '';
 }
 
-function maxD(part) {
-  let m = 0;
-  for (const s of (part && part.steps) || []) {
-    if (s && s.d > m) m = s.d;
-  }
-  return m;
-}
-
 function partLen(part) {
   if (part && part.overall && part.overall.len > 0) return part.overall.len;
   let sum = 0;
@@ -4151,6 +4150,43 @@ function partLen(part) {
 
 function hasThread(part) {
   return ((part && part.steps) || []).some((s) => s && s.thread && s.thread.d > 0);
+}
+
+function hasTightTol(part) {
+  for (const s of (part && part.steps) || []) {
+    if (!s || s.ref || !s.tol) continue;
+    if (s.tol.es == null || s.tol.ei == null) continue;
+    if (Math.abs(s.tol.es - s.tol.ei) <= 0.05) return true;
+  }
+  return false;
+}
+
+function partGeom(part) {
+  const steps = (part && part.steps) || [];
+  let Dmax = 0;
+  let Dmin = Infinity;
+  for (const s of steps) {
+    if (s && s.d > 0) {
+      if (s.d > Dmax) Dmax = s.d;
+      if (s.d < Dmin) Dmin = s.d;
+    }
+  }
+  if (Dmin === Infinity) Dmin = 0;
+  const L = partLen(part);
+  const slender = Dmax > 0 ? L / Dmax : 0;
+  const neck = Dmax > 0 && Dmin > 0 ? Dmin / Dmax : 1;
+  return {
+    L,
+    Dmax,
+    Dmin,
+    slender,
+    neck,
+    tight: hasTightTol(part),
+    hole: !!(part && part.hole && part.hole.d > 0),
+    thread: hasThread(part),
+    n: steps.length,
+    center: !!(part && part.settings && part.settings.backCenter),
+  };
 }
 
 function defaultHeatKind(metal) {
@@ -4221,6 +4257,118 @@ function heatTitle(heat) {
   return n ? 'Термическая, ' + n.toLowerCase() : 'Термическая';
 }
 
+function quenchOf(metal, heat) {
+  if (!heat) return null;
+  if (heat === 'anneal' || heat === 'normalize' || heat === 'temper' || heat === 'age' || heat === 'nitride') return 'air';
+  if (heat === 'improve' || heat === 'quench' || heat === 'carburize') {
+    if (metal && (metal.group === 'alloy' || metal.group === 'tool')) return 'oil';
+    if (metal && metal.group === 'carbon') return 'water';
+    return 'oil';
+  }
+  return null;
+}
+
+function warpForecast(geom, metal, heat) {
+  const g = geom || {};
+  const media = quenchOf(metal, heat);
+  const reasons = [];
+  if (!heat || !media) return { level: 'none', mm: 0, media: null, reasons: [] };
+  let k = 0.04;
+  if (media === 'water') {
+    k = 0.28;
+    reasons.push('закалка в воде');
+  } else if (media === 'oil') {
+    k = 0.14;
+    reasons.push('закалка в масле');
+  } else {
+    k = 0.04;
+    reasons.push('охлаждение на воздухе');
+  }
+  const sl = g.slender || 0;
+  if (sl >= 15) {
+    k *= 2.2;
+    reasons.push('L/D ' + fmtLd(sl) + ' — длинный тонкий, поведёт сильно');
+  } else if (sl >= 10) {
+    k *= 1.6;
+    reasons.push('L/D ' + fmtLd(sl));
+  } else if (sl >= 6) {
+    k *= 1.2;
+    reasons.push('L/D ' + fmtLd(sl));
+  }
+  if (g.neck > 0 && g.neck < 0.5) {
+    k *= 1.5;
+    reasons.push('тонкая шейка Ø' + smartFmt(g.Dmin));
+  } else if (g.neck > 0 && g.neck < 0.72) {
+    k *= 1.2;
+    reasons.push('перепад Ø' + smartFmt(g.Dmax) + '/' + smartFmt(g.Dmin));
+  }
+  if (g.hole) {
+    k *= 1.08;
+    reasons.push('отверстие');
+  }
+  const mm = Math.round(k * 100) / 100;
+  let level = 'low';
+  if (mm >= 0.5) level = 'high';
+  else if (mm >= 0.18) level = 'mid';
+  return { level, mm, media, reasons };
+}
+
+function techAllows(warp, metal, heat) {
+  const w = warp && warp.level ? warp.level : 'none';
+  let rough = 0.8;
+  let finish = 0.4;
+  let grind = 0;
+  if (w === 'mid') {
+    rough = 1.2;
+    finish = 0.6;
+  } else if (w === 'high') {
+    rough = 1.6;
+    finish = 0.8;
+    grind = 0.25;
+  } else if (heat) {
+    rough = 1;
+    finish = 0.5;
+  }
+  if (heat === 'carburize') grind = Math.max(grind, 0.3);
+  if (metal && metal.group === 'tool' && (heat === 'quench' || heat === 'improve')) grind = Math.max(grind, 0.3);
+  return { rough, finish, grind };
+}
+
+function heatPlace(heat) {
+  if (!heat) return null;
+  if (heat === 'anneal') return 'before';
+  if (heat === 'nitride' || heat === 'age') return 'after';
+  return 'mid';
+}
+
+function warpAdvice(warp, geom, allow) {
+  if (!warp || warp.level === 'none') return '';
+  const bits = [];
+  if (warp.level === 'high') bits.push('Деталь поведёт сильно, биение ~' + smartFmt(warp.mm) + ' мм.');
+  else if (warp.level === 'mid') bits.push('Деталь поведёт, биение ~' + smartFmt(warp.mm) + ' мм.');
+  else bits.push('Поводка небольшая, ~' + smartFmt(warp.mm) + ' мм.');
+  if (warp.reasons && warp.reasons.length) {
+    const r = warp.reasons.join('; ');
+    bits.push((r.charAt(0).toUpperCase() + r.slice(1)) + '.');
+  }
+  if (warp.media === 'water' && (warp.level === 'mid' || warp.level === 'high')) {
+    bits.push('Калить лучше в масле — вода коробит тонкий вал.');
+  }
+  if (geom && geom.slender >= 6) bits.push('Вешать вертикально, равномерный нагрев, не бросать в бак плашмя.');
+  if (warp.level === 'mid' || warp.level === 'high') {
+    bits.push('После термо — правка в центрах, потом чистовая.');
+    if (allow) bits.push('Припуск на поводку ' + smartFmt(allow.rough) + ' мм на сторону до термо, после правки ' + smartFmt(allow.finish) + ' мм.');
+  }
+  return bits.join(' ');
+}
+
+function heatText(metal, heat, warp, geom, allow) {
+  let t = heatRecipe(metal, heat);
+  const extra = warpAdvice(warp, geom, allow);
+  if (extra) t += ' ' + extra;
+  return t;
+}
+
 function nextTechId(part) {
   if (!part.techSeq) part.techSeq = 1;
   return 't' + part.techSeq++;
@@ -4243,83 +4391,139 @@ function newOp(part, kind, extra) {
 
 function makeHeatOp(part, metal, heat) {
   const h = heat || defaultHeatKind(metal) || 'improve';
+  const geom = partGeom(part);
+  const warp = warpForecast(geom, metal, h);
+  const allow = techAllows(warp, metal, h);
   return newOp(part, 'heat', {
     heat: h,
     title: heatTitle(h),
     shop: 'термический',
-    text: heatRecipe(metal, h),
+    text: heatText(metal, h, warp, geom, allow),
     textAuto: true,
   });
 }
 
-function stockText(part, metal) {
-  const d = maxD(part);
-  const L = partLen(part);
+function stockD(geom, allow) {
+  if (!(geom.Dmax > 0)) return 0;
+  const extra = 2 * (allow && allow.rough ? allow.rough : 1) + 1;
+  return Math.ceil(geom.Dmax + Math.max(3, extra));
+}
+
+function stockL(geom) {
+  if (!(geom.L > 0)) return 0;
+  return Math.ceil(geom.L + 6);
+}
+
+function stockText(plan) {
+  const { metal, geom, allow, warp } = plan;
   const mark = metal && metal.name ? metal.name : 'сталь';
-  const sd = d > 0 ? Math.ceil(d + 3) : 0;
-  const sL = L > 0 ? Math.ceil(L + 6) : 0;
+  const sd = stockD(geom, allow);
+  const sL = stockL(geom);
   let t = 'Пруток ' + mark;
   if (sd) t += ' Ø' + smartFmt(sd);
   if (sL) t += ', L=' + smartFmt(sL);
   t += '. Отрезать, торцевать';
-  if (part && part.settings && part.settings.backCenter) t += ', засверлить центр';
+  if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
+    t += ', засверлить центры — после термо править и точить в центрах';
+  }
   t += '.';
+  if (warp && (warp.level === 'mid' || warp.level === 'high')) {
+    t += ' На Ø заложен припуск под поводку ' + smartFmt(allow.rough) + ' мм на сторону.';
+  }
   return t;
 }
 
-function roughText(part, metal) {
-  const d = maxD(part);
-  let t = 'Точить начерно по контуру, припуск 0,8–1,2 мм на сторону.';
-  if (d) t += ' С прутка Ø' + smartFmt(Math.ceil((d || 0) + 3)) + '.';
+function roughText(plan) {
+  const { metal, geom, allow, warp, heat } = plan;
+  let t = 'Точить начерно по контуру, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
+  const sd = stockD(geom, allow);
+  if (sd) t += ' С прутка Ø' + smartFmt(sd) + '.';
+  if (heat && (warp.level === 'mid' || warp.level === 'high')) {
+    t += ' Не точить в чистовой размер — после термо поведёт, останется ' + smartFmt(allow.finish) + ' мм на чистовую.';
+  }
   if (metal && metal.shop) t += ' ' + metal.shop;
-  if (part && part.settings && part.settings.backCenter) t += ' Задний центр.';
+  if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Задний центр.';
   return t;
 }
 
-function finishText(part, metal) {
-  const heat = defaultHeatKind(metal);
+function finishText(plan) {
+  const { allow, warp, heat } = plan;
   let t = 'Точить начисто в размер чертежа, середина поля допуска.';
-  if (heat) t += ' После термо, припуск с черновой 0,4–0,6 мм на сторону.';
-  if (part && part.chamferLeft) t += ' Фаска слева.';
-  if (part && part.chamferRight) t += ' Фаска справа.';
+  if (heat && warp && warp.level !== 'none') {
+    t += ' После термо и правки, снять ' + smartFmt(allow.finish) + ' мм на сторону — компенсация поводки.';
+  } else if (heat) {
+    t += ' После термо, припуск ' + smartFmt(allow.finish) + ' мм на сторону.';
+  }
   return t;
 }
 
-function suggestRoute(part) {
+function straightenText(plan) {
+  const { warp, geom } = plan;
+  let t = 'Правка после термо. Биение ориентир ~' + smartFmt(warp.mm) + ' мм.';
+  if (geom.slender >= 6) t += ' В центрах, не гибать по тонкой шейке.';
+  t += ' Допуск на правку: пока чистовая берёт припуск. Потом контрольный прогон индикатором.';
+  return t;
+}
+
+function grindText(plan) {
+  let t = 'Шлифовать шейки в размер чертежа.';
+  if (plan.allow.grind) t += ' С припуска ' + smartFmt(plan.allow.grind) + ' мм на сторону.';
+  if (plan.heat === 'carburize') t += ' Цементованный слой, резцом не брать.';
+  if (plan.warp && plan.warp.level === 'high') t += ' После правки, если чистовая не вывела биение.';
+  return t;
+}
+
+function inspectText(plan) {
+  let t = 'Проверить Ø, длины, фаски';
+  if (plan.geom.thread) t += ', резьбу';
+  t += '. Сверить с полем допуска.';
+  if (plan.warp && (plan.warp.level === 'mid' || plan.warp.level === 'high')) {
+    t += ' Биение после термо и правки, особенно шейка Ø' + smartFmt(plan.geom.Dmin) + '.';
+  }
+  return t;
+}
+
+function analyzeTech(part) {
   const metal = metalById(part && part.settings && part.settings.metal) || metalById('st45');
+  const geom = partGeom(part);
   const heat = defaultHeatKind(metal);
-  const ops = [];
-  ops.push(
-    newOp(part, 'stock', {
-      title: 'Заготовительная',
-      text: stockText(part, metal),
-    })
-  );
-  ops.push(
-    newOp(part, 'turn', {
-      title: 'Токарная черновая',
-      text: roughText(part, metal),
-    })
-  );
-  if (heat) ops.push(makeHeatOp(part, metal, heat));
-  ops.push(
-    newOp(part, 'turn', {
-      title: 'Токарная чистовая',
-      text: finishText(part, metal),
-    })
-  );
-  if (part && part.hole && part.hole.d > 0) {
+  const warp = warpForecast(geom, metal, heat);
+  const allow = techAllows(warp, metal, heat);
+  const needStraight = !!(heat && (warp.level === 'mid' || warp.level === 'high'));
+  const needGrind = allow.grind > 0;
+  return { metal, geom, heat, warp, allow, needStraight, needGrind };
+}
+
+function techSummary(plan) {
+  if (!plan) return '';
+  const metal = plan.metal && plan.metal.name ? plan.metal.name : 'марка';
+  const g = plan.geom || {};
+  let t = metal;
+  if (g.Dmax > 0 && g.L > 0) t += ' · Ø' + smartFmt(g.Dmax) + '×' + smartFmt(g.L);
+  if (g.slender >= 3) t += ' · L/D ' + fmtLd(g.slender);
+  if (plan.warp && plan.warp.level !== 'none') {
+    if (plan.warp.level === 'high') t += ' · поведёт сильно ~' + smartFmt(plan.warp.mm) + ' мм';
+    else if (plan.warp.level === 'mid') t += ' · поведёт ~' + smartFmt(plan.warp.mm) + ' мм';
+    else t += ' · поводка ~' + smartFmt(plan.warp.mm) + ' мм';
+  }
+  if (plan.allow && plan.allow.rough) t += ' · припуск ' + smartFmt(plan.allow.rough);
+  return t;
+}
+
+function pushDrillThread(part, ops, plan) {
+  if (plan.geom.hole) {
+    const h = part.hole;
     ops.push(
       newOp(part, 'drill', {
         title: 'Сверлильная',
         text:
           'Сверлить Ø' +
-          smartFmt(part.hole.d) +
-          (part.hole.through ? ', сквозное.' : part.hole.depth > 0 ? ', глубина ' + smartFmt(part.hole.depth) + '.' : '.'),
+          smartFmt(h.d) +
+          (h.through ? ', сквозное.' : h.depth > 0 ? ', глубина ' + smartFmt(h.depth) + '.' : '.'),
       })
     );
   }
-  if (hasThread(part)) {
+  if (plan.geom.thread) {
     ops.push(
       newOp(part, 'thread', {
         title: 'Нарезание резьбы',
@@ -4327,13 +4531,78 @@ function suggestRoute(part) {
       })
     );
   }
+}
+
+function planTech(part) {
+  const plan = analyzeTech(part);
+  const { metal, heat, warp, allow, needStraight, needGrind } = plan;
+  const place = heatPlace(heat);
+  const afterHard = heat === 'carburize' || (metal && metal.group === 'tool' && (heat === 'quench' || heat === 'improve'));
+  const ops = [];
+
+  ops.push(
+    newOp(part, 'stock', {
+      title: 'Заготовительная',
+      text: stockText(plan),
+    })
+  );
+
+  if (place === 'before') ops.push(makeHeatOp(part, metal, heat));
+
+  ops.push(
+    newOp(part, 'turn', {
+      title: 'Токарная черновая',
+      text: roughText(plan),
+    })
+  );
+
+  if (place === 'mid') ops.push(makeHeatOp(part, metal, heat));
+
+  if (needStraight) {
+    ops.push(
+      newOp(part, 'bench', {
+        title: 'Правка',
+        shop: 'слесарный',
+        text: straightenText(plan),
+      })
+    );
+  }
+
+  if (!afterHard) {
+    ops.push(
+      newOp(part, 'turn', {
+        title: 'Токарная чистовая',
+        text: finishText(plan),
+      })
+    );
+  }
+
+  if (needGrind) {
+    ops.push(
+      newOp(part, 'grind', {
+        title: 'Шлифовальная',
+        text: grindText(plan),
+      })
+    );
+  }
+
+  if (place === 'after') ops.push(makeHeatOp(part, metal, heat));
+
+  pushDrillThread(part, ops, plan);
+
   ops.push(
     newOp(part, 'inspect', {
       title: 'Контроль',
-      text: 'Проверить Ø, длины, фаски' + (hasThread(part) ? ', резьбу' : '') + '. Сверить с полем допуска.',
+      text: inspectText(plan),
     })
   );
-  return ops;
+
+  plan.ops = ops;
+  return plan;
+}
+
+function suggestRoute(part) {
+  return planTech(part).ops;
 }
 
 function emptyTech() {
@@ -4375,13 +4644,18 @@ function removeOp(ops, index) {
   return next;
 }
 
-function applyHeatKind(op, metal, heat) {
+function applyHeatKind(op, metal, heat, part) {
   const h = heat || 'improve';
   op.kind = 'heat';
   op.heat = h;
   op.title = heatTitle(h);
   op.shop = 'термический';
-  if (op.textAuto !== false) op.text = heatRecipe(metal, h);
+  if (op.textAuto !== false) {
+    const geom = partGeom(part);
+    const warp = warpForecast(geom, metal, h);
+    const allow = techAllows(warp, metal, h);
+    op.text = heatText(metal, h, warp, geom, allow);
+  }
   return op;
 }
 
@@ -4999,7 +5273,10 @@ function stagePart(part, solved, spec) {
   if (spec.body === 'stock') return stockPart(part, solved);
   let p = freezeLens(part, solved);
   p = stripFinish(p, spec);
-  if (spec.body === 'rough') p = inflateRough(p, ROUGH_ALLOW);
+  if (spec.body === 'rough') {
+    const a = (part && analyzeTech(part).allow.rough) || ROUGH_ALLOW;
+    p = inflateRough(p, a);
+  }
   return p;
 }
 
@@ -5008,7 +5285,8 @@ function pageNotes(op, spec, part, solved, metal, ops) {
   const notes = [];
   if (op.text) notes.push(op.text);
   if (spec.body === 'rough' && op.kind === 'turn') {
-    notes.push('Припуск ' + smartFmt(ROUGH_ALLOW) + ' мм на сторону. Допуски на чистовую.');
+    const a = analyzeTech(part).allow.rough || ROUGH_ALLOW;
+    notes.push('Припуск ' + smartFmt(a) + ' мм на сторону. Допуски на чистовую.');
   }
   if (spec.dims === 'none') notes.push('Размеры на этом эскизе не выдерживать — см. чертёж детали.');
   return notes.slice(0, 8);
@@ -10041,6 +10319,15 @@ function pickMetal(id) {
     part.settings.sigmaUnit = 'mpa';
   }
   applyCutRefresh();
+  if (!part.tech || part.tech.auto) {
+    rebuildTech(part);
+    if (sheet === 'route') paintTech();
+    if (sheet === 'gost') {
+      rebuildGost();
+      paintGostChrome();
+      paintGost();
+    }
+  }
 }
 
 function renderMetalCardHtml() {
@@ -10259,9 +10546,11 @@ function paintTech() {
   if (busy) return;
   const sum = root.querySelector('#techSum');
   if (sum) {
-    const metal = techMetal();
+    const plan = analyzeTech(part);
+    const warp = plan.warp && plan.warp.level;
+    sum.className = 'cutread' + (warp === 'high' ? ' bad' : warp === 'mid' ? ' hint' : '');
     sum.textContent =
-      (metal ? metal.name : 'марка') +
+      techSummary(plan) +
       ' · ' +
       ops.length +
       ' опер. · 005…' +
@@ -10444,7 +10733,7 @@ function mountTech(parent) {
     if (act === 'heathow') {
       touchTech();
       const op = part.tech.ops[i];
-      if (op) applyHeatKind(op, techMetal(), b.dataset.heat);
+      if (op) applyHeatKind(op, techMetal(), b.dataset.heat, part);
       paintTech();
       return;
     }
