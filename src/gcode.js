@@ -283,6 +283,7 @@ export function buildGcode(part) {
   lines.push(
     '(металл ' +
       cut.name +
+      (cut.gost ? ' ГОСТ ' + cut.gost : '') +
       ', σв ' +
       Math.round(cut.sigma) +
       ' МПа ≈ ' +
@@ -291,6 +292,17 @@ export function buildGcode(part) {
       (cut.auto ? 'авто' : 'вручную') +
       ')'
   );
+  if (cut.decode) lines.push('(расшифровка: ' + cut.decode + ')');
+  if (cut.chem) lines.push('(' + cut.chem + ')');
+  if (cut.hb || cut.shop) {
+    lines.push(
+      '(' +
+        (cut.hb ? 'HB ' + cut.hb : '').trim() +
+        (cut.hb && cut.shop ? '; ' : '') +
+        (cut.shop || '') +
+        ')'
+    );
+  }
   lines.push(
     '(Vc ' +
       cut.vc +

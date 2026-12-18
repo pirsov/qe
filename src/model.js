@@ -2,6 +2,7 @@
 // Недостающая длина — один остаток. Допуски не выдумываются.
 
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
+import { metalById } from './metals.js';
 
 const UM = 1000;
 
@@ -300,24 +301,6 @@ function pos(v, fallback) {
   return v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback;
 }
 
-export const METALS = [
-  { id: 'st3', name: 'Ст3', sigma: 380, k: 1.15 },
-  { id: 'st20', name: 'Сталь 20', sigma: 410, k: 1.1 },
-  { id: 'st45', name: 'Сталь 45', sigma: 600, k: 1 },
-  { id: '40x', name: '40Х', sigma: 800, k: 0.85 },
-  { id: '12x18', name: '12Х18Н10Т', sigma: 550, k: 0.55 },
-  { id: 'gray', name: 'Чугун', sigma: 250, k: 0.75 },
-  { id: 'al', name: 'Алюминий', sigma: 180, k: 2.2 },
-  { id: 'brass', name: 'Латунь', sigma: 320, k: 1.8 },
-  { id: 'bronze', name: 'Бронза', sigma: 400, k: 1.05 },
-  { id: 'ti', name: 'Титан', sigma: 900, k: 0.35 },
-  { id: 'custom', name: 'Своё', sigma: 600, k: 1 },
-];
-
-export function metalById(id) {
-  return METALS.find((m) => m.id === id) || null;
-}
-
 export function sigmaFromInput(n, unit) {
   if (!(n > 0)) return null;
   // В цехе 1 кгс/мм² считают как 10 МПа (60 кгс ≈ сталь 45).
@@ -356,15 +339,28 @@ export function optimalCut(sigma, k, noseR) {
 export function resolveCut(part) {
   const st = (part && part.settings) || {};
   const auto = st.cutMode !== 'manual';
-  const metal = metalById(st.metal);
+  const metal = metalById(st.metal) || metalById('st45');
   let sigma = Number(st.sigma);
   if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
   const k = metal ? metal.k : 1;
   const opt = optimalCut(sigma, k, st.noseR);
   const smax = k >= 1.6 ? 6000 : k <= 0.4 ? 2500 : 3500;
   const name = metal ? metal.name : 'своё';
+  const extra = {
+    mark: metal ? metal.mark : '',
+    gost: metal ? metal.gost : '',
+    hb: metal ? metal.hb : '',
+    decode: metal ? metal.decode : '',
+    chem: metal ? metal.chem : '',
+    shop: metal ? metal.shop : '',
+    analog: metal ? metal.analog : '',
+    sigmaT: metal ? metal.sigmaT : null,
+    state: metal ? metal.state : '',
+    use: metal ? metal.use : '',
+    rho: metal ? metal.rho : null,
+  };
   if (auto) {
-    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...opt };
+    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...extra, ...opt };
   }
   return {
     auto: false,
@@ -373,6 +369,7 @@ export function resolveCut(part) {
     sigma,
     k,
     smax,
+    ...extra,
     vc: pos(st.vc, opt.vc),
     doc: pos(st.doc, opt.doc),
     feedRough: pos(st.feedRough, opt.feedRough),
@@ -1146,7 +1143,9 @@ export function solve(part) {
         cut.name +
         ', σв ' +
         Math.round(cut.sigma) +
-        ' МПа: Vc ' +
+        ' МПа' +
+        (cut.hb ? ', HB ' + cut.hb : '') +
+        ': Vc ' +
         cut.vc +
         ' м/мин, t ' +
         smartFmt(cut.doc) +

@@ -14,12 +14,18 @@ import {
   holeForStep,
   holeDepthFrom,
   turnDown,
-  METALS,
-  metalById,
   resolveCut,
   sigmaFromInput,
   sigmaToInput,
 } from './model.js';
+import {
+  METAL_GROUPS,
+  metalById,
+  findMetal,
+  searchMetals,
+  decodeMetal,
+  cardFields,
+} from './metals.js';
 import {
   THREAD_FAMILIES,
   newThread,
@@ -39,6 +45,7 @@ import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
 
 const STORAGE = 'tokar.part.v1';
+const metalUi = { group: 'hot', q: '' };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -1526,6 +1533,99 @@ function applyCutRefresh() {
   renderChrome(last);
 }
 
+function escHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
+}
+
+function metalsToShow() {
+  let list = searchMetals(metalUi.q, metalUi.group);
+  const cur = metalById(part.settings.metal);
+  if (cur && !list.some((m) => m.id === cur.id)) {
+    const same = metalUi.group === 'hot' || cur.group === metalUi.group;
+    if (metalUi.q || same) list = [cur, ...list];
+  }
+  if (list.length > 36) list = list.slice(0, 36);
+  return list;
+}
+
+function pickMetal(id) {
+  const m = metalById(id);
+  part.settings.metal = id;
+  if (m && m.id !== 'custom') {
+    part.settings.sigma = m.sigma;
+    part.settings.sigmaUnit = 'mpa';
+  }
+  applyCutRefresh();
+}
+
+function renderMetalCardHtml() {
+  const q = metalUi.q;
+  const exact = q ? findMetal(q) : null;
+  const dec = q && q.length >= 3 && !exact ? decodeMetal(q) : null;
+  if (dec && !dec.ok && dec.parsed && dec.parsed.kind && dec.parsed.kind !== 'unknown') {
+    return (
+      '<div class="mc-h">Расшифровка <span>нет в базе</span></div>' +
+      '<div class="mc-d">' +
+      escHtml(dec.parsed.text) +
+      '</div>' +
+      (dec.parsed.chem ? '<div class="mc-c">' + escHtml(dec.parsed.chem) + '</div>' : '') +
+      (dec.near && dec.near.length
+        ? '<div class="mc-g">Ближе в базе: ' + dec.near.map((m) => escHtml(m.name)).join(', ') + '</div>'
+        : '')
+    );
+  }
+  const metal = exact || metalById(part.settings.metal);
+  const f = cardFields(metal);
+  if (!f) return '<div class="mc-g">Введите марку — состав, σв, твёрдость и как режется</div>';
+  const nums = [
+    'σв ' + f.sigma + ' МПа',
+    f.sigmaT ? 'σт ' + f.sigmaT : '',
+    f.hb ? 'HB ' + f.hb : '',
+    f.rho ? smartFmt(f.rho) + ' г/см³' : '',
+    f.k != null ? 'k ' + smartFmt(f.k) : '',
+  ].filter(Boolean);
+  return (
+    '<div class="mc-h">' +
+    escHtml(f.name) +
+    (f.gost ? ' <span>ГОСТ ' + escHtml(f.gost) + '</span>' : '') +
+    '</div>' +
+    '<div class="mc-g">' +
+    escHtml(f.group) +
+    (f.state ? ' · ' + escHtml(f.state) : '') +
+    '</div>' +
+    (f.decode ? '<div class="mc-d">' + escHtml(f.decode) + '</div>' : '') +
+    (f.chem ? '<div class="mc-c">' + escHtml(f.chem) + '</div>' : '') +
+    '<div class="mc-n">' +
+    nums.map((n) => '<span>' + escHtml(n) + '</span>').join('') +
+    '</div>' +
+    (f.use ? '<div class="mc-u">' + escHtml(f.use) + '</div>' : '') +
+    (f.shop ? '<div class="mc-s">' + escHtml(f.shop) + '</div>' : '') +
+    (f.analog ? '<div class="mc-a">Аналог ' + escHtml(f.analog) + '</div>' : '')
+  );
+}
+
+function fillMetalChips(wrap) {
+  const box = wrap.querySelector('#cutMetals');
+  if (!box) return;
+  const list = metalsToShow();
+  const ids = list.map((m) => m.id).join(',') + '|' + (part.settings.metal || '');
+  if (box.dataset.ids !== ids) {
+    box.dataset.ids = ids;
+    box.innerHTML = list
+      .map((m) => '<button type="button" data-metal="' + m.id + '">' + escHtml(m.mark) + '</button>')
+      .join('');
+  }
+  box.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.metal === (part.settings.metal || 'st45'));
+  });
+}
+
 function paintCutPanel() {
   const wrap = document.getElementById('cutPanel');
   if (!wrap) return;
@@ -1535,9 +1635,12 @@ function paintCutPanel() {
   wrap.querySelectorAll('#cutModeBar button').forEach((b) => {
     b.classList.toggle('on', b.dataset.cut === (auto ? 'auto' : 'manual'));
   });
-  wrap.querySelectorAll('#cutMetals button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.metal === (st.metal || 'st45'));
+  wrap.querySelectorAll('#metalGroups button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.group === metalUi.group);
   });
+  fillMetalChips(wrap);
+  const card = wrap.querySelector('#metalCard');
+  if (card) card.innerHTML = renderMetalCardHtml();
   wrap.querySelectorAll('#cutUnits button').forEach((b) => {
     b.classList.toggle('on', b.dataset.unit === (st.sigmaUnit || 'mpa'));
   });
@@ -1555,7 +1658,8 @@ function paintCutPanel() {
   if (read) {
     read.textContent =
       (auto ? 'Оптимально под резание: ' : 'Вручную: ') +
-      'Vc ' +
+      cut.name +
+      ' — Vc ' +
       cut.vc +
       ' м/мин, t ' +
       smartFmt(cut.doc) +
@@ -1576,9 +1680,12 @@ function mountCutPanel(parent) {
     '<button type="button" data-cut="auto">Авто</button>' +
     '<button type="button" data-cut="manual">Ручной</button>' +
     '</div>' +
-    '<div class="metals" id="cutMetals">' +
-    METALS.map((m) => '<button type="button" data-metal="' + m.id + '">' + m.name + '</button>').join('') +
+    '<input id="metalSearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Марка: 45, 40Х, 12Х18Н10Т">' +
+    '<div class="metals" id="metalGroups">' +
+    METAL_GROUPS.map((g) => '<button type="button" data-group="' + g.id + '">' + g.name + '</button>').join('') +
     '</div>' +
+    '<div class="metals wrap" id="cutMetals"></div>' +
+    '<div class="metalcard" id="metalCard"></div>' +
     '<div class="tools">' +
     '<label>σв, сопротивление <input id="sigmaIn" inputmode="decimal"></label>' +
     '</div>' +
@@ -1600,16 +1707,26 @@ function mountCutPanel(parent) {
     part.settings.cutMode = b.dataset.cut;
     applyCutRefresh();
   });
+  wrap.querySelector('#metalGroups').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-group]');
+    if (!b) return;
+    metalUi.group = b.dataset.group;
+    paintCutPanel();
+  });
   wrap.querySelector('#cutMetals').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-metal]');
     if (!b) return;
-    const m = metalById(b.dataset.metal);
-    part.settings.metal = b.dataset.metal;
-    if (m && m.id !== 'custom') {
-      part.settings.sigma = m.sigma;
-      part.settings.sigmaUnit = 'mpa';
+    pickMetal(b.dataset.metal);
+  });
+  const search = wrap.querySelector('#metalSearch');
+  search.addEventListener('input', () => {
+    metalUi.q = search.value;
+    const exact = findMetal(search.value);
+    if (exact && exact.id !== part.settings.metal) {
+      pickMetal(exact.id);
+      return;
     }
-    applyCutRefresh();
+    paintCutPanel();
   });
   wrap.querySelector('#cutUnits').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-unit]');
