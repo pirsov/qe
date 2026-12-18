@@ -2239,7 +2239,15 @@ function paintShop() {
     escHtml(card.title) +
     '</div>' +
     (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
-    (card.mode ? '<div class="shopmode">' + escHtml(card.mode) + '</div>' : '') +
+    (card.mode
+      ? '<div class="shopmode">' +
+        card.mode
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => '<div>' + escHtml(line) + '</div>')
+          .join('') +
+        '</div>'
+      : '') +
     (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
     (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
     '</div>' +

@@ -117,24 +117,28 @@ export function izhModeText(cut, d, kind) {
     sWant = cut.feedRough || 0.16;
   }
   const bits = [];
-  bits.push('n ' + izhFmt(nPick.n) + (nPick.maxed ? ' макс' : ''));
-  if (t > 0) bits.push('t ' + izhFmt(t));
+  bits.push('скорость ' + izhFmt(nPick.n) + (nPick.maxed ? ' макс' : ''));
   if (thread) {
     const p = cut.pitch > 0 ? cut.pitch : 0;
     if (p > 0) bits.push('шаг ' + izhFmt(p) + ' с винта');
   } else if (sWant > 0) {
     const sPick = izhPickS(sWant, axis, cap);
-    if (sPick) bits.push((face ? 'Sпоп ' : 'S ') + izhFmt(sPick.s));
+    if (sPick) {
+      bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(sPick.s));
+    }
   }
-  const hintBits = [IZH_NAME, 'Vc ' + nPick.vc];
-  if (nPick.maxed) hintBits.push('коробка до 2000, табличный Vc не набрать');
+  if (t > 0 && !thread && !drill && !center) bits.push('глубина ' + izhFmt(t));
+  const hintBits = [IZH_NAME];
+  hintBits.push('скорость с коробки, подача из таблицы');
+  if (nPick.vc > 0) hintBits.push('выйдет ' + nPick.vc + ' м/мин');
+  if (nPick.maxed) hintBits.push('коробка до 2000, больше не набрать');
   if (finish && cut.ra > 0) hintBits.push('получится Ra ' + izhFmt(cut.ra));
   if (cut.flex && cut.flex.center && cut.flex.chatter) hintBits.push('люнет на шейке');
   else if (cut.flex && !cut.flex.center && (cut.flex.level === 'high' || cut.flex.level === 'mid')) {
     hintBits.push('поставь задний центр');
   }
-  if (thread) hintBits.push('не с коробки подач');
+  if (thread) hintBits.push('шаг не с коробки подач');
   if (center) hintBits.push('центровочное А3, HSS, СОЖ');
   if (drill) hintBits.push('свёрла HSS, СОЖ');
-  return { mode: bits.join(' · '), hint: hintBits.join(' · ') };
+  return { mode: bits.join('\n'), hint: hintBits.join(' · ') };
 }

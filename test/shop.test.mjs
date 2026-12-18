@@ -31,18 +31,19 @@ test('Иж 1И611П: обороты из коробки, подача из та�
   const cards = shopTurnPlan(exampleFromPhoto());
   const face = cards.find((c) => c.kind === 'face');
   assert.ok(face);
-  assert.match(face.mode, /n /);
-  assert.match(face.mode, /Sпоп |S /);
+  assert.match(face.mode, /скорость /);
+  assert.match(face.mode, /подача Иж поперёк /);
   assert.match(face.hint, /Иж/);
   const ctr = cards.find((c) => /Центровочное/.test(c.title));
   assert.ok(ctr);
-  assert.match(ctr.mode, /n /);
-  assert.match(ctr.mode, /S /);
+  assert.match(ctr.mode, /скорость /);
+  assert.match(ctr.mode, /подача Иж /);
+  assert.doesNotMatch(ctr.mode, /\bn |\bS /);
   const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line));
   assert.ok(fin);
-  assert.match(fin.mode, /n 2000/);
-  assert.match(fin.mode, /t 0,3/);
-  assert.match(fin.mode, /S /);
+  assert.match(fin.mode, /скорость 2000/);
+  assert.match(fin.mode, /глубина 0,3/);
+  assert.match(fin.mode, /подача Иж /);
   assert.match(fin.hint, /коробка до 2000|Иж/);
 });
 
@@ -60,8 +61,8 @@ test('на Ø40 Иж ставит 1250, не 2000', () => {
   const cards = shopTurnPlan(p);
   const turn = cards.find((c) => c.kind === 'turn');
   assert.ok(turn);
-  assert.match(turn.mode, /n 1250/);
-  assert.match(turn.mode, /S /);
+  assert.match(turn.mode, /скорость 1250/);
+  assert.match(turn.mode, /подача Иж /);
   assert.doesNotMatch(turn.mode, /макс/);
 });
 
@@ -99,9 +100,9 @@ test('Ст3 пруток: зажим 3Ø, вытяжка на 5 мм, бабка
   const d10 = cards.find((c) => c.kind === 'turn' && /Ø10\b/.test(c.size) && /держи/.test(c.line));
   assert.ok(d19);
   assert.ok(d10);
-  assert.match(d19.mode, /n 2000/);
-  assert.match(d19.mode, /S /);
-  assert.match(d10.mode, /n 2000/);
+  assert.match(d19.mode, /скорость 2000/);
+  assert.match(d19.mode, /подача Иж /);
+  assert.match(d10.mode, /скорость 2000/);
   assert.match(d10.hint, /Иж/);
   assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
 });
