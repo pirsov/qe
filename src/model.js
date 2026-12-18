@@ -124,6 +124,7 @@ export function newStep(part) {
     lenTech: false,
     fillet: null,
     filletDec: 1,
+    chamfer: null,
   };
 }
 
@@ -545,7 +546,18 @@ export function solve(part) {
     if (a.d == null || b.d == null) continue;
     if (Math.abs(toUm(a.d) - toUm(b.d)) < 20) continue;
     const f = a.fillet;
+    const ch = a.chamfer && a.chamfer.c > 0 ? a.chamfer : null;
     const radial = Math.abs(a.d - b.d) / 2;
+    if (ch) {
+      if (ch.c > radial + 1e-6) {
+        issues.push({
+          level: 'warn',
+          code: 'chamfer-fit',
+          text: 'Фаска ' + smartFmt(ch.c) + ' больше перепада ' + smartFmt(radial) + ' на сторону — в угол она не встанет.',
+        });
+      }
+      continue;
+    }
     if (f == null || !(f > 0)) {
       sharp = true;
       continue;
@@ -709,6 +721,20 @@ export function solve(part) {
         level: 'warn',
         code: 'chamfer',
         text: 'Фаска ' + smartFmt(c.c) + ' больше половины Ø' + smartFmt(s.d) + '.',
+      });
+    }
+  }
+  for (let i = 0; i < n - 1; i++) {
+    const c = steps[i].chamfer;
+    if (!c || !(c.c > 0)) continue;
+    const da = steps[i].d;
+    const db = steps[i + 1].d;
+    const dMin = da != null && db != null ? Math.min(da, db) : da != null ? da : db;
+    if (dMin != null && c.c * 2 >= dMin) {
+      issues.push({
+        level: 'warn',
+        code: 'chamfer',
+        text: 'Фаска ' + smartFmt(c.c) + ' больше половины Ø' + smartFmt(dMin) + ' у уступа.',
       });
     }
   }

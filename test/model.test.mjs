@@ -142,6 +142,20 @@ test('задний центр садится на свободный торец 
   assert.doesNotMatch(g, /X-0\.800/);
 });
 
+test('фаска на уступе выбранной ступени снимает острый угол и идёт в контур', () => {
+  const part = exampleFromPhoto();
+  part.steps[0].fillet = null;
+  part.steps[0].chamfer = { c: 1, cDec: 0, ang: 45, angDec: 0 };
+  const solved = solve(part);
+  assert.ok(!solved.issues.some((i) => i.code === 'sharp'));
+  const { moves, comments } = finishMoves(part, solved);
+  assert.ok(comments.some((c) => /Фаска 1×45/.test(c)));
+  assert.ok(moves.some((m) => m.t === 'line' && m.x === 12.5 && m.z === -44.8));
+  const g = buildGcode(part).text;
+  assert.match(g, /Фаска 1×45/);
+  assert.doesNotMatch(g, /G02 X11\.100/);
+});
+
 test('патрон на тонком конце — цикл не строится', () => {
   const part = exampleFromPhoto();
   part.settings.chuck = 'right';

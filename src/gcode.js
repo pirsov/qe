@@ -102,6 +102,8 @@ export function finishMoves(part, solved) {
     const R = filletOf(part, cur.idx, next.idx);
     const zShoulder = cur.zFar;
     const rising = toUm(next.d) > toUm(cur.d) + 2;
+    const left = Math.min(cur.idx, next.idx);
+    const shoulderCh = Math.abs(cur.idx - next.idx) === 1 ? legs(steps[left].chamfer) : null;
 
     if (Math.abs(toUm(next.d) - toUm(cur.d)) <= 2) {
       if (!stopAlong) moves.push({ t: 'line', x: cur.d, z: zShoulder });
@@ -109,7 +111,14 @@ export function finishMoves(part, solved) {
       continue;
     }
 
-    if (rising && R > 0.02 && toUm(R) * 2 < toUm(Math.abs(next.d - cur.d))) {
+    if (rising && shoulderCh && shoulderCh.radial * 2 < Math.abs(next.d - cur.d) - 0.2) {
+      const zCh = zShoulder + shoulderCh.axial;
+      if (toUm(zCh) < toUm(zCursor) - 2) moves.push({ t: 'line', x: cur.d, z: zCh });
+      const xCh = cur.d + 2 * shoulderCh.radial;
+      moves.push({ t: 'line', x: xCh, z: zShoulder });
+      if (toUm(next.d) > toUm(xCh) + 2) moves.push({ t: 'line', x: next.d, z: zShoulder });
+      comments.push('Фаска ' + smartFmt(shoulderCh.axial) + '×' + smartFmt(shoulderCh.ang) + '° у уступа Z' + g(zShoulder) + '.');
+    } else if (rising && R > 0.02 && toUm(R) * 2 < toUm(Math.abs(next.d - cur.d))) {
       const zTan = zShoulder + R;
       if (toUm(zTan) < toUm(zCursor) - 2) {
         moves.push({ t: 'line', x: cur.d, z: zTan });

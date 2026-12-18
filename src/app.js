@@ -56,6 +56,42 @@ function step() {
   return entry.kind === 'step' ? part.steps[entry.index] : null;
 }
 
+function chamferTarget(index, side) {
+  const n = part.steps.length;
+  if (!n) return { kind: 'part', key: side === 'left' ? 'chamferLeft' : 'chamferRight' };
+  const i = Math.max(0, Math.min(index | 0, n - 1));
+  if (side === 'left') {
+    if (i <= 0) return { kind: 'part', key: 'chamferLeft' };
+    return { kind: 'step', index: i - 1 };
+  }
+  if (i >= n - 1) return { kind: 'part', key: 'chamferRight' };
+  return { kind: 'step', index: i };
+}
+
+function chamferOf(target) {
+  if (!target) return null;
+  if (target.kind === 'part') return part[target.key] || null;
+  const s = part.steps[target.index];
+  return s && s.chamfer ? s.chamfer : null;
+}
+
+function setChamferOf(target, val) {
+  if (!target) return;
+  if (target.kind === 'part') {
+    part[target.key] = val;
+    return;
+  }
+  const s = part.steps[target.index];
+  if (!s) return;
+  s.chamfer = val;
+  if (val) s.fillet = null;
+}
+
+function activeChamfer() {
+  if (entry.kind !== 'chamfer') return null;
+  return chamferOf(chamferTarget(entry.index, entry.side));
+}
+
 function storedString() {
   const s = step();
   const f = entry.field;
@@ -75,7 +111,7 @@ function storedString() {
     if (f === 'ei') return o.tol ? fmtDev(o.tol.ei, o.tol.dec) : '';
   }
   if (entry.kind === 'chamfer') {
-    const c = entry.side === 'left' ? part.chamferLeft : part.chamferRight;
+    const c = activeChamfer();
     if (!c) return '';
     if (f === 'ang') return c.ang == null ? '' : fmtDec(c.ang, c.angDec || 0);
     return c.c == null ? '' : fmtDec(c.c, c.cDec || 0);
@@ -174,7 +210,10 @@ function applyBuf() {
       }
     } else if (f === 'fillet') {
       s.fillet = value;
-      if (value != null) s.filletDec = dec;
+      if (value != null) {
+        s.filletDec = dec;
+        s.chamfer = null;
+      }
     }
   } else if (entry.kind === 'overall') {
     if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
@@ -189,8 +228,7 @@ function applyBuf() {
       }
     }
   } else if (entry.kind === 'chamfer') {
-    const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
-    const c = part[key];
+    const c = activeChamfer();
     if (!c) return;
     if (entry.field === 'ang') {
       c.ang = value == null ? 45 : value;
@@ -279,7 +317,13 @@ function titleOf() {
   };
   if (entry.kind === 'none') return 'Деталь';
   if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
-  if (entry.kind === 'chamfer') return (entry.side === 'left' ? 'Фаска слева' : 'Фаска справа') + ' · ' + (names[entry.field] || '');
+  if (entry.kind === 'chamfer') {
+    const t = chamferTarget(entry.index, entry.side);
+    const where = t.kind === 'part'
+      ? (entry.side === 'left' ? 'слева, торец' : 'справа, торец')
+      : 'уступа, ступень ' + (t.index + 1);
+    return 'Фаска ' + where + ' · ' + (names[entry.field] || '');
+  }
   if (entry.kind === 'hole') return 'Отверстие · ' + (names[entry.field] || 'диаметр');
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
   return n + (names[entry.field] || '');
@@ -378,6 +422,8 @@ function renderChrome(solved) {
   };
   const s = step();
   if (s) {
+    addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
+    addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
     addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
     addBtn('ref', 'справ. *', s.ref);
     const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
@@ -408,6 +454,8 @@ function renderChrome(solved) {
     addBtn('cleartol', 'убрать допуск', false);
     addBtn('delhole', 'убрать отверстие', false);
   } else if (entry.kind === 'chamfer') {
+    addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
+    addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
     addBtn('delchamfer', 'убрать фаску', false);
   }
 
@@ -422,8 +470,10 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
-  extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
-  extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+  if (entry.kind !== 'step' && entry.kind !== 'chamfer') {
+    extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
+    extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+  }
   extra('hole', 'отверстие', !!part.hole);
   extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
   extra('center', 'задний центр', !!part.settings.backCenter);
@@ -659,18 +709,22 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'chamfer') {
-    const side = btn.dataset.side;
-    const key = side === 'left' ? 'chamferLeft' : 'chamferRight';
+    const side = btn.dataset.side === 'left' ? 'left' : 'right';
+    const idx = entry.kind === 'step' || entry.kind === 'chamfer' ? entry.index : side === 'left' ? 0 : Math.max(0, part.steps.length - 1);
+    const target = entry.kind === 'step' || entry.kind === 'chamfer'
+      ? chamferTarget(idx, side)
+      : { kind: 'part', key: side === 'left' ? 'chamferLeft' : 'chamferRight' };
     remember('tap');
-    if (part[key]) {
-      part[key] = null;
+    if (chamferOf(target)) {
+      setChamferOf(target, null);
       if (entry.kind === 'chamfer' && entry.side === side) {
         entry.kind = part.steps.length ? 'step' : 'none';
         entry.field = 'd';
       }
     } else {
-      part[key] = { c: 1, cDec: 0, ang: 45, angDec: 0 };
+      setChamferOf(target, { c: 1, cDec: 0, ang: 45, angDec: 0 });
       entry.kind = 'chamfer';
+      entry.index = idx;
       entry.side = side;
       entry.field = 'c';
     }
@@ -679,9 +733,8 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'delchamfer') {
-    const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
     remember('tap');
-    part[key] = null;
+    setChamferOf(chamferTarget(entry.index, entry.side), null);
     entry.kind = part.steps.length ? 'step' : 'none';
     entry.field = 'd';
     syncBuf();
@@ -1009,7 +1062,7 @@ function init() {
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
-        focus(h.kind, h.index, h.field);
+        focus(h.kind, h.index, h.field, h.side);
         return;
       }
     }

@@ -38,6 +38,16 @@ function pushFillet(pts, xFace, yHigh, yLow, rad) {
   }
 }
 
+function chamferLegs(ch, maxAxial, maxRadial) {
+  if (!ch || !(ch.c > 0)) return null;
+  let ang = ch.ang == null ? 45 : Number(ch.ang);
+  if (!Number.isFinite(ang) || ang <= 1 || ang >= 89) ang = 45;
+  const radial = Math.min(maxRadial, ch.c * Math.tan((ang * Math.PI) / 180));
+  const axial = Math.min(maxAxial, ch.c);
+  if (!(axial > 0.05) || !(radial > 0.05)) return null;
+  return { axial, radial, ang };
+}
+
 function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
   const pts = [];
   const n = part.steps.length;
@@ -58,6 +68,26 @@ function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
     const r = rs[i];
     if (i < n - 1) {
       const r2 = rs[i + 1];
+      const drop = Math.abs(r - r2);
+      const ch = chamferLegs(part.steps[i].chamfer, Math.min(lens[i], lens[i + 1]) * 0.45, Math.max(0.05, drop - 0.15));
+      if (ch && drop >= 0.02) {
+        const faceX = X(zNext);
+        const y1 = Y(r);
+        const y2 = Y(r2);
+        const room = Math.abs(y2 - y1);
+        const axMax = Math.min(lens[i], lens[i + 1]) * 0.4 * scaleZ;
+        const axPx = Math.min(axMax, Math.max(ch.axial * scaleZ, Math.min(10, axMax)));
+        const radPx = Math.min(room * 0.88, Math.max(ch.radial * scaleR, Math.min(10, room * 0.88)));
+        if (r > r2) {
+          pts.push({ x: faceX - axPx, y: y1 });
+          pts.push({ x: faceX, y: y1 + radPx });
+          if (y1 + radPx < y2 - 0.6) pts.push({ x: faceX, y: y2 });
+        } else {
+          pts.push({ x: faceX, y: y1 });
+          pts.push({ x: faceX, y: y1 - radPx });
+          pts.push({ x: faceX + axPx, y: y2 });
+        }
+      } else {
       const f = part.steps[i].fillet > 0 ? part.steps[i].fillet : 0;
       const vis = f > 0 ? Math.max(5, Math.min(f * Math.min(scaleZ, scaleR) * 4, 14)) : 0;
       if (Math.abs(r2 - r) < 0.02 || vis < 1.5) {
@@ -86,6 +116,7 @@ function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
           }
           pts.push({ x: xArc, y: yHigh });
         }
+      }
       }
     } else {
       const cR = part.chamferRight;
@@ -493,6 +524,28 @@ export function drawPart(canvas, part, solved, sel) {
   });
 
   for (let i = 0; i < n - 1; i++) {
+    const ch = part.steps[i].chamfer;
+    if (ch && ch.c > 0) {
+      const z = z0s[i] + lens[i];
+      const rSmall = Math.min(rs[i], rs[i + 1]);
+      const px = X(z);
+      const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px, Y(rSmall));
+      ctx.lineTo(px + 12, yLabel);
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = '600 12px ' + FONT;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const ang = ch.ang == null ? 45 : ch.ang;
+      const cText = fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°';
+      ctx.fillText(cText, px + 14, yLabel);
+      hits.push({ kind: 'chamfer', index: i, field: 'c', side: 'right', x: px + 8, y: yLabel - 12, w: 72, h: 24 });
+      continue;
+    }
     const f = part.steps[i].fillet;
     if (!(f > 0)) continue;
     const z = z0s[i] + lens[i];
