@@ -227,9 +227,27 @@ test('проточить остаток не требует переписыва
   assert.equal(part.steps[0].lenMode, 'rest');
   assert.equal(part.steps[1].d, 10.5);
   assert.equal(part.steps[1].len, 45);
+  assert.equal(part.steps[1].lenComputed, true);
   const solved = solve(part);
   assert.equal(solved.steps[0].len, 85);
   assert.equal(solved.overall.len, 130);
+});
+
+test('проточить из остатка показывает неуказанную длину 21', () => {
+  const part = emptyPart();
+  part.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, ref: true, lenMode: 'rest' }));
+  part.steps.push(Object.assign(newStep(part), { d: 8, dDec: 0, len: 64, lenMode: 'draw', lenTol: { es: 0.2, ei: -0.2, dec: 1 } }));
+  const r = turnDown(part, 0, { d: 10.5, dDec: 1, len: 21, lenDec: 0, from: 'right' }, solve(part));
+  assert.equal(r.index, 1);
+  assert.equal(part.steps.length, 3);
+  assert.equal(part.steps[1].d, 10.5);
+  assert.equal(part.steps[1].lenComputed, true);
+  const solved = solve(part);
+  assert.equal(solved.steps[0].len, 45);
+  assert.equal(solved.steps[0].lenSource, 'rest');
+  assert.equal(solved.steps[1].len, 21);
+  assert.equal(solved.steps[2].len, 64);
 });
 
 test('проточить слева вставляет новую ступень слева', () => {

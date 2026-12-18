@@ -208,6 +208,7 @@ export function turnDown(part, index, spec, solved) {
   child.len = len;
   child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
   child.lenMode = 'draw';
+  child.lenComputed = true;
   if (parent.lenMode === 'rest') {
     parent.len = null;
   } else if (parent.len != null && parent.len > 0) {
@@ -322,6 +323,7 @@ export function newStep(part) {
     lenDec: 0,
     lenTol: null,
     lenTech: false,
+    lenComputed: false,
     fillet: null,
     filletDec: 1,
     chamfer: null,

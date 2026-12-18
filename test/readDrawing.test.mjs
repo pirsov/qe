@@ -45,12 +45,13 @@ test('подписи с фото разбираются в диаметры, д�
   assert.equal(plain.ref, true);
   const small = parseLabel('98C5-02', 0.86);
   assert.equal(small.kind, 'd');
-  assert.equal(small.n, 8.5);
+  assert.equal(small.n, 8);
   assert.equal(small.tol.ei, -0.2);
   const mid = parseLabel('10,5C4 *', 0.8);
   assert.equal(mid.kind, 'd');
   assert.equal(mid.n, 10.5);
   assert.equal(mid.ref, true);
+  assert.equal(mid.tol, null);
   const band = parseLabel('64±0.2', 0.95);
   assert.equal(band.kind, 'len');
   assert.equal(band.n, 64);
@@ -61,8 +62,17 @@ test('подписи с фото разбираются в диаметры, д�
   assert.equal(parseLabel('910,5C4 *', 0.83).kind, 'd');
   assert.equal(parseLabel('918,3[4 *', 0.82).n, 18.3);
   assert.equal(parseLabel('918,3[4 *', 0.82).ref, true);
-  assert.equal(parseLabel('p8C5-0.2', 0.81).n, 8.5);
+  assert.equal(parseLabel('p8C5-0.2', 0.81).n, 8);
   assert.equal(parseLabel('p8C5-0.2', 0.81).tol.ei, -0.2);
+  assert.equal(parseLabel('Ø8C5-0,2', 0.9).n, 8);
+  assert.equal(parseLabel('Ø8C5-0,2', 0.9).kind, 'd');
+  assert.equal(parseLabel('8C5', 0.8).n, 8.5);
+  assert.equal(parseLabel('8C5', 0.8).kind, 'd');
+  assert.equal(parseLabel('105C4 *', 0.85).n, 10.5);
+  assert.equal(parseLabel('105C4 *', 0.85).kind, 'd');
+  assert.equal(parseLabel('183C4 *', 0.85).n, 18.3);
+  assert.equal(parseLabel('Ø105,4', 0.86).n, 10.5);
+  assert.equal(parseLabel('Ø105,4', 0.86).kind, 'd');
 
   const ang = parseLabel('45°', 0.9);
   assert.equal(ang.kind, 'ang');
@@ -87,11 +97,11 @@ test('цепочка 64, 85 и 130 раскладывается на три ст
   ]);
   assert.equal(built.steps.length, 3);
   assert.equal(built.steps[0].d, 18.3);
-  assert.equal(built.steps[0].len, 45);
-  assert.equal(built.steps[0].lenTol.ei, -0.4);
+  assert.equal(built.steps[0].lenMode, 'rest');
   assert.equal(built.steps[1].d, 10.5);
   assert.equal(built.steps[1].len, 21);
-  assert.equal(built.steps[2].d, 8.5);
+  assert.equal(built.steps[1].lenComputed, true);
+  assert.equal(built.steps[2].d, 8);
   assert.equal(built.steps[2].len, 64);
   assert.equal(built.steps[2].lenTol.es, 0.2);
   assert.equal(built.overall.len, 130);
@@ -111,10 +121,12 @@ test('Ø как 9 и оторванный допуск 85 всё равно со
   ]);
   assert.equal(built.steps.length, 3);
   assert.equal(built.steps[0].d, 18.3);
+  assert.equal(built.steps[0].lenMode, 'rest');
   assert.equal(built.steps[1].d, 10.5);
-  assert.equal(built.steps[2].d, 8.5);
+  assert.equal(built.steps[1].len, 21);
+  assert.equal(built.steps[1].lenComputed, true);
+  assert.equal(built.steps[2].d, 8);
   assert.equal(built.steps[2].len, 64);
-  assert.equal(built.steps[0].len, 45);
   assert.equal(built.overall.len, 130);
   assert.equal(built.overall.tech, true);
 });
@@ -154,10 +166,10 @@ test('45° на уступе даёт катет по перепаду диам�
     { text: 'R0,5', score: 0.86, x: 360, y: 20 },
     { text: '45°', score: 0.9, x: 300, y: 50 },
   ]);
-  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
   assert.equal(built.steps[1].chamfer.ang, 45);
-  assert.equal(built.steps[1].fillet, null);
-  assert.equal(built.steps[0].len, 45);
+  assert.equal(built.steps[1].fillet, 0.5);
+  assert.equal(built.steps[0].lenMode, 'rest');
 });
 
 test('единица между диаметрами — фаска, катет из перепада', () => {
@@ -171,7 +183,7 @@ test('единица между диаметрами — фаска, катет 
     { text: '1', score: 0.57, x: 300, y: 50 },
     { text: '1', score: 0.9, x: 110, y: 12 },
   ]);
-  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
   assert.equal(built.steps[1].chamfer.ang, 45);
   assert.equal(built.steps[0].chamfer, null);
 });
@@ -188,8 +200,83 @@ test('45 без градуса не ломает цепочку 64-85-130 и в�
     { text: '45', score: 0.9, x: 290, y: 50 },
   ]);
   assert.equal(built.steps.length, 3);
-  assert.equal(built.steps[0].len, 45);
+  assert.equal(built.steps[0].lenMode, 'rest');
+  assert.equal(built.steps[1].len, 21);
+  assert.equal(built.steps[1].lenComputed, true);
   assert.equal(built.overall.len, 130);
-  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
   assert.equal(built.steps[1].chamfer.ang, 45);
+});
+
+test('105C4 с камеры — это Ø10,5, не Ø105,4', () => {
+  const built = labelsToPart([
+    { text: 'Ø18,3C4 *', score: 0.9, x: 90, y: 200 },
+    { text: 'Ø105,4', score: 0.86, x: 210, y: 170 },
+    { text: 'Ø8C5-0,2', score: 0.9, x: 410, y: 140 },
+    { text: '64±0,2', score: 0.95, x: 400, y: 80 },
+    { text: '85+0,2 (техн.)', score: 0.9, x: 260, y: 40 },
+    { text: '130-0,2 (техн.)*', score: 0.9, x: 250, y: 8 },
+  ]);
+  assert.equal(built.steps[1].d, 10.5);
+  assert.equal(built.steps[1].len, 21);
+  assert.equal(built.steps[0].lenMode, 'rest');
+});
+
+test('45° ставится на уступ с галтелью, даже если ближе к другому', () => {
+  const built = labelsToPart([
+    { text: 'Ø18,3C4 *', score: 0.9, x: 100, y: 10 },
+    { text: 'Ø10,5C4 *', score: 0.88, x: 220, y: 10 },
+    { text: 'Ø8C5-0,2', score: 0.9, x: 400, y: 10 },
+    { text: '64±0,2', score: 0.95, x: 400, y: 40 },
+    { text: '85+0,2 (техн.)', score: 0.9, x: 250, y: 60 },
+    { text: '130-0,2 (техн.)*', score: 0.9, x: 250, y: 80 },
+    { text: 'R0,5', score: 0.86, x: 360, y: 20 },
+    { text: '45°', score: 0.9, x: 150, y: 50 },
+  ]);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
+  assert.equal(built.steps[1].chamfer.ang, 45);
+  assert.equal(built.steps[0].chamfer, null);
+  assert.equal(built.steps[1].fillet, 0.5);
+});
+
+test('единица на большом уступе всё равно фаска на меньшем перепаде', () => {
+  const built = labelsToPart([
+    { text: 'Ø18,3C4 *', score: 0.9, x: 100, y: 10 },
+    { text: 'Ø10,5C4 *', score: 0.88, x: 220, y: 10 },
+    { text: 'Ø8C5-0,2', score: 0.9, x: 400, y: 10 },
+    { text: '64±0,2', score: 0.95, x: 400, y: 40 },
+    { text: '85+0,2 (техн.)', score: 0.9, x: 250, y: 60 },
+    { text: '130-0,2 (техн.)*', score: 0.9, x: 250, y: 80 },
+    { text: '1', score: 0.57, x: 160, y: 20 },
+  ]);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
+  assert.equal(built.steps[0].chamfer, null);
+});
+
+test('карта эскизов: 64-85-130, Ø8 C5 −0,2, 45° и R0,5', () => {
+  const built = labelsToPart([
+    { text: 'Ø18,3C4 *', score: 0.9, x: 90, y: 200 },
+    { text: 'Ø10,5C4 *', score: 0.88, x: 210, y: 170 },
+    { text: 'Ø8C5-0,2', score: 0.9, x: 410, y: 140 },
+    { text: '64±0,2', score: 0.95, x: 400, y: 80 },
+    { text: '85+0,2 (техн.)', score: 0.9, x: 260, y: 40 },
+    { text: '130-0,2 (техн.)*', score: 0.9, x: 250, y: 8 },
+    { text: 'R0,5', score: 0.86, x: 340, y: 150 },
+    { text: '45°', score: 0.9, x: 300, y: 90 },
+  ]);
+  assert.equal(built.steps.length, 3);
+  assert.equal(built.steps[0].d, 18.3);
+  assert.equal(built.steps[0].ref, true);
+  assert.equal(built.steps[0].lenMode, 'rest');
+  assert.equal(built.steps[1].d, 10.5);
+  assert.equal(built.steps[1].len, 21);
+  assert.equal(built.steps[1].lenComputed, true);
+  assert.equal(built.steps[1].fillet, 0.5);
+  assert.equal(built.steps[1].chamfer.ang, 45);
+  assert.equal(built.steps[1].chamfer.c, 1.3);
+  assert.equal(built.steps[2].d, 8);
+  assert.equal(built.steps[2].len, 64);
+  assert.equal(built.steps[2].lenTol.es, 0.2);
+  assert.equal(built.steps[2].lenTol.ei, -0.2);
+  assert.equal(built.overall.len, 130);
 });

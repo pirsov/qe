@@ -57,8 +57,8 @@
     font-size: 13px;
   }
   #paper {
-    flex: 1 1 150px;
-    min-height: 108px;
+    flex: 1 1 168px;
+    min-height: 128px;
     margin: 0 8px;
     border-radius: 14px;
     position: relative;
@@ -536,6 +536,7 @@ function turnDown(part, index, spec, solved) {
   child.len = len;
   child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
   child.lenMode = 'draw';
+  child.lenComputed = true;
   if (parent.lenMode === 'rest') {
     parent.len = null;
   } else if (parent.len != null && parent.len > 0) {
@@ -650,6 +651,7 @@ function newStep(part) {
     lenDec: 0,
     lenTol: null,
     lenTech: false,
+    lenComputed: false,
     fillet: null,
     filletDec: 1,
     chamfer: null,
@@ -2306,8 +2308,8 @@ function drawPart(canvas, part, solved, sel) {
   const zSum = lens.reduce((a, b) => a + b, 0);
   const rMax = Math.max(...rs, 4);
   const foot = 18;
-  const topRoom = 70;
-  const botRoom = 36;
+  const topRoom = 72;
+  const botRoom = 58;
   const chuckRight = part.settings && part.settings.chuck === 'right';
   const centerOn = !!(part.settings && part.settings.backCenter);
   const chuckPad = 28;
@@ -2469,29 +2471,44 @@ function drawPart(canvas, part, solved, sel) {
   }
 
   function drawDim(x1, x2, y, o, hit) {
-    if (x2 - x1 < 8) return;
     const m = blockMetrics(ctx, o);
     ctx.strokeStyle = o.color || INK;
     ctx.fillStyle = o.color || INK;
     ctx.lineWidth = o.hot ? 1.6 : 1;
-    const mid = (x1 + x2) / 2;
-    const gap = x2 - x1 > m.w + 18;
+    const xL = Math.min(x1, x2);
+    const xR = Math.max(x1, x2);
+    const mid = (xL + xR) / 2;
+    const span = xR - xL;
+    const gap = span > m.w + 18;
     ctx.beginPath();
     if (gap) {
-      ctx.moveTo(x1, y);
+      ctx.moveTo(xL, y);
       ctx.lineTo(mid - m.w / 2 - 3, y);
       ctx.moveTo(mid + m.w / 2 + 3, y);
-      ctx.lineTo(x2, y);
+      ctx.lineTo(xR, y);
     } else {
-      ctx.moveTo(x1, y);
-      ctx.lineTo(x2, y);
+      ctx.moveTo(xL, y);
+      ctx.lineTo(xR, y);
     }
     ctx.stroke();
-    arrow(ctx, x1, y, 1);
-    arrow(ctx, x2, y, -1);
-    const yText = gap ? y : y - 12;
-    paintBlock(ctx, mid - m.w / 2, yText, o, m);
-    hits.push({ ...hit, x: mid - m.w / 2 - 6, y: yText - 14, w: m.w + 12, h: 28 });
+    if (span >= 6) {
+      arrow(ctx, xL, y, 1);
+      arrow(ctx, xR, y, -1);
+    }
+    let textX = mid - m.w / 2;
+    let textY = y;
+    if (!gap) {
+      const right = xR + 5;
+      const left = xL - m.w - 5;
+      if (right + m.w <= w - 3) textX = right;
+      else if (left >= 3) textX = left;
+      else {
+        textX = Math.max(3, Math.min(mid - m.w / 2, w - 3 - m.w));
+        textY = y + 11;
+      }
+    }
+    paintBlock(ctx, textX, textY, o, m);
+    hits.push({ ...hit, x: textX - 4, y: textY - 14, w: m.w + 8, h: 28 });
   }
 
   const partTop = cy - rMax * scaleR;
@@ -2514,14 +2531,15 @@ function drawPart(canvas, part, solved, sel) {
       };
     }
     if (st.lenSource === 'draw') {
+      const computed = !!s.lenComputed;
       return {
-        text: fmtDec(s.len, s.lenDec),
-        es: s.lenTol ? s.lenTol.es : null,
-        ei: s.lenTol ? s.lenTol.ei : null,
+        text: computed ? smartFmt(st.len) : fmtDec(s.len, s.lenDec),
+        es: computed ? null : s.lenTol ? s.lenTol.es : null,
+        ei: computed ? null : s.lenTol ? s.lenTol.ei : null,
         dec: s.lenTol ? s.lenTol.dec : 1,
-        ref: false,
-        tech: !!s.lenTech,
-        color: INK,
+        ref: computed,
+        tech: !computed && !!s.lenTech,
+        color: computed ? REST : INK,
         px: 13,
         hot,
       };
@@ -2584,6 +2602,8 @@ function drawPart(canvas, part, solved, sel) {
     drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
   }
 
+  const diamPlaced = [];
+  const diamBase = Y(-rMax) + 16;
   part.steps.forEach((s, i) => {
     const block = {
       text: 'Ø' + (s.d == null ? '?' : fmtDec(s.d, s.dDec == null ? 1 : s.dDec)),
@@ -2597,64 +2617,96 @@ function drawPart(canvas, part, solved, sel) {
       hot: sel && sel.kind === 'step' && sel.index === i && (sel.field === 'd' || sel.field === 'es' || sel.field === 'ei'),
     };
     const m = blockMetrics(ctx, block);
-    const mid = X(z0s[i] + lens[i] / 2);
-    const y = Y(-rs[i]) + 15;
-    paintBlock(ctx, mid - m.w / 2, y, block, m);
-    hits.push({ kind: 'step', index: i, field: 'd', x: mid - m.w / 2 - 4, y: y - 12, w: m.w + 8, h: 24 });
+    const x0 = X(z0s[i]);
+    const x1 = X(z0s[i] + lens[i]);
+    const mid = (x0 + x1) / 2;
+    let left = mid - m.w / 2;
+    if (left < 3) left = 3;
+    if (left + m.w > w - 3) left = Math.max(3, w - 3 - m.w);
+    let y = diamBase;
+    let guard = 0;
+    while (
+      diamPlaced.some((p) => Math.abs(p.y - y) < 15 && !(left + m.w + 2 < p.x0 || left > p.x1 + 2)) &&
+      guard < 3
+    ) {
+      y += 13;
+      guard++;
+    }
+    if (y > h - 14) y = h - 14;
+    const labelMid = left + m.w / 2;
+    const stepBot = Y(-rs[i]);
+    if (Math.abs(labelMid - mid) > 6 || y - stepBot > 20) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(mid, stepBot + 2);
+      ctx.lineTo(labelMid, y - 8);
+      ctx.stroke();
+    }
+    paintBlock(ctx, left, y, block, m);
+    diamPlaced.push({ y, x0: left, x1: left + m.w });
+    hits.push({ kind: 'step', index: i, field: 'd', x: left - 4, y: y - 12, w: m.w + 8, h: 24 });
     hits.push({
       kind: 'step',
       index: i,
       field: 'd',
-      x: X(z0s[i]),
+      x: x0,
       y: Y(rs[i]),
-      w: Math.max(8, X(z0s[i] + lens[i]) - X(z0s[i])),
+      w: Math.max(8, x1 - x0),
       h: rs[i] * scaleR * 2,
     });
   });
 
   for (let i = 0; i < n - 1; i++) {
     const ch = part.steps[i].chamfer;
+    const f = part.steps[i].fillet;
+    const z = z0s[i] + lens[i];
+    const rSmall = Math.min(rs[i], rs[i + 1]);
+    const px = X(z);
+    const py = Y(rSmall);
+    let yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+    const labels = [];
     if (ch && ch.c > 0) {
-      const z = z0s[i] + lens[i];
-      const rSmall = Math.min(rs[i], rs[i + 1]);
-      const px = X(z);
-      const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+      const ang = ch.ang == null ? 45 : ch.ang;
+      labels.push({
+        text: fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°',
+        kind: 'chamfer',
+        field: 'c',
+      });
+    }
+    if (f > 0) {
+      labels.push({
+        text: 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec),
+        kind: 'step',
+        field: 'fillet',
+      });
+    }
+    if (labels.length > 1) yLabel -= 8;
+    labels.forEach((lab, k) => {
+      const ly = yLabel + k * 14;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(px, Y(rSmall));
-      ctx.lineTo(px + 12, yLabel);
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + 10, ly);
       ctx.stroke();
       ctx.fillStyle = INK;
       ctx.font = '600 12px ' + FONT;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const ang = ch.ang == null ? 45 : ch.ang;
-      const cText = fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°';
-      ctx.fillText(cText, px + 14, yLabel);
-      hits.push({ kind: 'chamfer', index: i, field: 'c', side: 'right', x: px + 8, y: yLabel - 12, w: 72, h: 24 });
-      continue;
-    }
-    const f = part.steps[i].fillet;
-    if (!(f > 0)) continue;
-    const z = z0s[i] + lens[i];
-    const rSmall = Math.min(rs[i], rs[i + 1]);
-    const px = X(z);
-    const py = Y(rSmall);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1;
-    const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + 12, yLabel);
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = '600 12px ' + FONT;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    const rText = 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec);
-    ctx.fillText(rText, px + 14, yLabel);
-    hits.push({ kind: 'step', index: i, field: 'fillet', x: px + 8, y: yLabel - 12, w: 46, h: 24 });
+      const tx = Math.min(w - 8, px + 12);
+      ctx.fillText(lab.text, tx, ly);
+      hits.push({
+        kind: lab.kind,
+        index: i,
+        field: lab.field,
+        side: 'right',
+        x: tx - 4,
+        y: ly - 10,
+        w: 72,
+        h: 20,
+      });
+    });
   }
 
   for (let i = 0; i < n; i++) {
@@ -2707,7 +2759,10 @@ function drawPart(canvas, part, solved, sel) {
     drawTailstock(ctx, xFace, cy, outward, endR * scaleR);
   }
 
-  const anyRef = part.steps.some((s) => s.ref) || solved.steps.some((s) => s.lenSource === 'rest') || (solved.overall && solved.overall.source === 'sum');
+  const anyRef =
+    part.steps.some((s) => s.ref || s.lenComputed) ||
+    solved.steps.some((s) => s.lenSource === 'rest') ||
+    (solved.overall && solved.overall.source === 'sum');
   if (anyRef) {
     ctx.fillStyle = '#3e3a34';
     ctx.font = '11px ' + FONT;
@@ -3019,12 +3074,25 @@ function pullDevs(text) {
   return { rest, devs };
 }
 
+const FIT = /(?<=\d)\s*[hHcCсСkKfFeEdDgGjsSnNpP]\s*\d{1,2}/i;
+
 function tidy(text) {
   let s = String(text);
-  s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d)/g, ',');
+  // 105C4 → 10,5C4: посадка прилипла к числу без запятой.
+  s = s.replace(/(\d{2})(\d)\s*([cCсС])\s*(\d)(?=\D|$)/g, (full, a, b, letter, grade) => {
+    const n = Number(a + '.' + b);
+    if (n >= 3 && n <= 80) return a + ',' + b + letter + grade;
+    return full;
+  });
+  // 8C5 в конце — запятая (Ø8,5). 8C5-0,2 — посадка C5, запятую не ставить.
+  s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d(?:[.,]\d+)?(?:\s*\*?\s*$))/g, ',');
   s = s.replace(/^[9pqoOdDgGфΦ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
-  if (/^9\d/.test(s) && /[,.*]|\[\d/.test(s)) s = s.replace(/^9/, 'Ø');
+  if (/^9\d/.test(s) && (FIT.test(s) || /[,.*]|\[\d/.test(s))) s = s.replace(/^9/, 'Ø');
   return s;
+}
+
+function stripFit(text) {
+  return String(text).replace(/(?<=\d)\s*[hHcCсСkKfFeEdDgGjsSnNpP]\s*\d{1,2}(?=\D|$)/gi, ' ');
 }
 
 function tolOf(devs) {
@@ -3069,7 +3137,7 @@ function parseChamferLabel(raw) {
     const cDec = String(c).includes('.') ? String(c).split('.')[1].length : 0;
     return { kind: 'chamfer', n: c, c, ang, dec: Math.min(1, cDec) };
   }
-  if (!/[°º]|град|[oо]\s*$/i.test(t) && !/^\d{2}\s*[°ºoоград]/i.test(t)) return null;
+  if (!/[°º'"′″]|град|[oо]\s*$/i.test(t) && !/^\d{2}\s*[°ºoоград'"′″]/.test(t)) return null;
   const m = t.match(/(\d{1,2})(?:[.,](\d))?/);
   if (!m) return null;
   let n = Number(m[1]);
@@ -3083,16 +3151,20 @@ function parseChamferLabel(raw) {
 }
 
 function parseLabel(text, score) {
-  const raw = tidy(String(text || '')).trim();
+  const src = String(text || '');
+  const raw = tidy(src).trim();
   if (!raw || isFootnote(raw)) return null;
   const chamfer = parseChamferLabel(raw);
   if (chamfer) return chamfer;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   let body = rest.replace(/\s+/g, ' ').trim();
+  const hadFit = FIT.test(src) || FIT.test(body);
+  const commaWasC = /(?<=\d)\s*[cCсС]\s*\d/.test(src) && !/[+\-±]\s*\d/.test(src);
+  body = stripFit(body).replace(/\s+/g, ' ').trim();
   const fillet = /^r(?:o|0|\s)*[,.]?\s*\d/i.test(body);
   const prefix = /^(?:[pрфφø⌀$Ø]|g(?=\d))/i.test(body);
-  const star = /\*/.test(body);
+  const star = /\*/.test(raw);
   let found = null;
   if (fillet) {
     const fm = body.match(/^r\s*(?:([o0])\s*[,.]\s*(\d+)|([o0])|(\d+)\s*[,.]\s*(\d+)|\s*(\d+))/i);
@@ -3111,7 +3183,12 @@ function parseLabel(text, score) {
       body = 'Ø' + body.replace(/^9/, '');
     }
   }
-  const diameter = prefix || /^Ø/.test(body) || (found.dec > 0 && star && !tech);
+  const diameter = prefix || /^Ø/.test(body) || hadFit || commaWasC || (found.dec > 0 && star && !tech);
+  if (diameter && found.n >= 100 && found.n < 200 && found.dec === 1) {
+    const packed = found.n.toFixed(1).replace('.', '');
+    const cut = Number(packed.slice(0, 2) + '.' + packed.slice(2, 3));
+    if (cut >= 3 && cut <= 80) found = { n: cut, dec: 1 };
+  }
   if (!fillet && !diameter && !devs.length && !tech && !star && found.n >= 0.4 && found.n <= 6) {
     return { kind: 'chamferc', n: found.n, c: found.n, dec: found.dec };
   }
@@ -3140,8 +3217,15 @@ function lenDiff(a, b, direct) {
   const n = Math.round((a.n - b.n) * 1000) / 1000;
   const es = Math.round((A.max - B.min - n) * 1000) / 1000;
   const ei = Math.round((A.min - B.max - n) * 1000) / 1000;
-  const tol = Math.abs(es) > 0.0005 || Math.abs(ei) > 0.0005 ? { es, ei, dec: 1 } : null;
-  return { n, dec: tol ? 1 : a.dec || 0, tol, tech: direct ? !!a.tech : false, x: a.x };
+  const tol = direct && a.tol ? a.tol : null;
+  return {
+    n,
+    dec: direct ? a.dec || 0 : n % 1 === 0 ? 0 : 1,
+    tol: direct ? tol : null,
+    tech: direct ? !!a.tech : false,
+    x: a.x,
+    direct: !!direct,
+  };
 }
 
 function nestedMarks(lengths) {
@@ -3161,7 +3245,12 @@ function chainLayout(lengths, diams) {
   if (!sorted) return null;
   const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: sorted[0].x }, ...sorted];
   const segs = [];
-  for (let i = 1; i < marks.length; i++) segs.push(lenDiff(marks[i], marks[i - 1], i === 1));
+  for (let i = 1; i < marks.length; i++) {
+    const seg = lenDiff(marks[i], marks[i - 1], i === 1);
+    seg.direct = i === 1;
+    seg.outer = i === marks.length - 1;
+    segs.push(seg);
+  }
   if (segs.some((s) => !(s.n > 0.05))) return null;
   const small = sorted[0];
   const fromRight =
@@ -3318,7 +3407,16 @@ function labelsToPart(labels) {
     return step;
   });
   if (chained) {
-    steps.forEach((step, i) => applySection(step, sections[i]));
+    steps.forEach((step, i) => {
+      const sec = sections[i];
+      if (!sec) return;
+      if (sec.outer && steps.length > 1) {
+        step.lenMode = 'rest';
+        return;
+      }
+      applySection(step, sec);
+      if (!sec.direct) step.lenComputed = true;
+    });
   } else if (chain && !chain.match) {
     const small = chain.sections.reduce((a, b) => (a.n <= b.n ? a : b));
     let idx = 0;
@@ -3364,12 +3462,28 @@ function labelsToPart(labels) {
 
   let chamferLeft = null;
   let chamferRight = null;
+  const filletShoulder = steps.findIndex((s, i) => i < steps.length - 1 && s.fillet > 0);
   for (const mark of chamfers) {
     let slot = nearestChamferSlot(mark.x, diams);
     if (mark.kind === 'chamferc') {
       const idx = shoulderBetween(mark.x, diams);
       if (idx == null) continue;
       slot = { kind: 'shoulder', index: idx };
+    }
+    if ((mark.kind === 'ang' || mark.kind === 'chamferc') && slot && slot.kind === 'shoulder') {
+      if (filletShoulder >= 0) slot = { kind: 'shoulder', index: filletShoulder };
+      else {
+        let idx = slot.index;
+        let drop = Math.abs((steps[idx].d || 0) - (steps[idx + 1].d || 0));
+        for (let i = 0; i < steps.length - 1; i++) {
+          const d = Math.abs((steps[i].d || 0) - (steps[i + 1].d || 0));
+          if (d >= 0.2 && d < drop - 0.15) {
+            idx = i;
+            drop = d;
+          }
+        }
+        slot = { kind: 'shoulder', index: idx };
+      }
     }
     if (!slot) continue;
     const ang = mark.kind === 'chamferc' ? 45 : mark.ang != null ? mark.ang : mark.n;
@@ -3386,18 +3500,6 @@ function labelsToPart(labels) {
     }
     if (slot.kind === 'shoulder') {
       steps[slot.index].chamfer = sized;
-      if (steps[slot.index].fillet) {
-        notes.push(
-          'На уступе Ø' +
-            String(steps[slot.index].d).replace('.', ',') +
-            ' и галтель, и ' +
-            String(sized.c).replace('.', ',') +
-            '×' +
-            String(sized.ang) +
-            '°. Поставил фаску по перепаду диаметров.'
-        );
-        steps[slot.index].fillet = null;
-      }
     } else if (slot.side === 'left') chamferLeft = sized;
     else chamferRight = sized;
   }
@@ -3601,11 +3703,10 @@ async function recBox(ink, w, part) {
   const upright = lineCanvas(ink, w, part, false);
   const turned = lineCanvas(ink, w, part, true);
   let got = await recCanvas(tall ? turned : upright);
-  if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-    got = better(got, await recCanvas(tall ? upright : turned));
-  }
-  const small = part.x1 - part.x0 < 90 && part.y1 - part.y0 < 90;
-  if (small && !(got && got.score >= 0.85 && /[34]5|30|60/.test(got.text))) {
+  got = better(got, await recCanvas(tall ? upright : turned));
+  const small = part.x1 - part.x0 < 110 && part.y1 - part.y0 < 110;
+  const weak = !(got && got.score >= 0.88 && digitCount(got.text) >= 2);
+  if (small || weak) {
     got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
     got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
   }
@@ -3629,7 +3730,7 @@ async function readOrientation(ink, w, h) {
   const boxes = glyphs(ink, w, h);
   const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 32);
+    .slice(0, 48);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
@@ -3642,9 +3743,9 @@ async function readOrientation(ink, w, h) {
 
 async function addSmallLabels(ink, w, h, labels) {
   const extras = glyphs(ink, w, h)
-    .filter((b) => b.area >= 18 && b.area <= 160 && b.x1 - b.x0 < 70 && b.y1 - b.y0 < 70 && !nearLabel(labels, b))
+    .filter((b) => b.area >= 12 && b.area <= 220 && b.x1 - b.x0 < 90 && b.y1 - b.y0 < 90 && !nearLabel(labels, b))
     .sort((a, b) => b.area - a.area)
-    .slice(0, 16);
+    .slice(0, 24);
   for (const box of extras) {
     const got = await recBox(ink, w, box);
     if (got) labels.push(got);
@@ -3653,10 +3754,16 @@ async function addSmallLabels(ink, w, h, labels) {
 
 function orientScore(labels) {
   let score = 0;
+  const diams = [];
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
     score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
+    if (item.kind === 'd') diams.push(label.x);
+  }
+  if (diams.length >= 2) {
+    const xs = diams.slice().sort((a, b) => a - b);
+    score += Math.min(24, (xs[xs.length - 1] - xs[0]) / 30);
   }
   return score;
 }
@@ -4068,6 +4175,8 @@ function subtitle(solved) {
     if (st.stockSide > 0) bits.push('снять ' + smartFmt(st.stockSide) + ' на сторону — вводить не нужно');
     if (st.lenSource === 'rest' && st.lenLimits) {
       bits.push('остаток ' + smartFmt(st.len) + ', держать ' + smartFmt(st.lenLimits.mid));
+    } else if (s.lenComputed && st.len != null) {
+      bits.push('длины нет на чертеже: ' + smartFmt(st.len));
     } else     if (st.lenSource === 'missing') {
       bits.push('если этой длины нет на чертеже — «остаток»');
     } else if (entry.field === 'fillet' && entry.index === part.steps.length - 1) {
@@ -4147,6 +4256,7 @@ function titleOf() {
     return 'Проточить ступень ' + (entry.index + 1) + ' ' + from + ' · ' + (names[entry.field] || 'диаметр');
   }
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
+  if (entry.field === 'len' && s && s.lenComputed) return n + 'длина, на чертеже нет';
   return n + (names[entry.field] || '');
 }
 
@@ -4184,6 +4294,9 @@ function renderChrome(solved) {
       rest = true;
     } else if (s.lenMode === 'rest') {
       l = 'остаток';
+      rest = true;
+    } else if (s.lenComputed && st.len != null) {
+      l = 'не указан ' + smartFmt(st.len);
       rest = true;
     } else if (s.len != null) l = 'L ' + fmtDec(s.len, s.lenDec || 0);
     b.innerHTML = '<span class="d">' + d + '</span><span class="l' + (rest ? ' rest' : '') + '">' + l + '</span>';

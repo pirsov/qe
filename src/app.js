@@ -396,6 +396,8 @@ function subtitle(solved) {
     if (st.stockSide > 0) bits.push('снять ' + smartFmt(st.stockSide) + ' на сторону — вводить не нужно');
     if (st.lenSource === 'rest' && st.lenLimits) {
       bits.push('остаток ' + smartFmt(st.len) + ', держать ' + smartFmt(st.lenLimits.mid));
+    } else if (s.lenComputed && st.len != null) {
+      bits.push('длины нет на чертеже: ' + smartFmt(st.len));
     } else     if (st.lenSource === 'missing') {
       bits.push('если этой длины нет на чертеже — «остаток»');
     } else if (entry.field === 'fillet' && entry.index === part.steps.length - 1) {
@@ -475,6 +477,7 @@ function titleOf() {
     return 'Проточить ступень ' + (entry.index + 1) + ' ' + from + ' · ' + (names[entry.field] || 'диаметр');
   }
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
+  if (entry.field === 'len' && s && s.lenComputed) return n + 'длина, на чертеже нет';
   return n + (names[entry.field] || '');
 }
 
@@ -512,6 +515,9 @@ function renderChrome(solved) {
       rest = true;
     } else if (s.lenMode === 'rest') {
       l = 'остаток';
+      rest = true;
+    } else if (s.lenComputed && st.len != null) {
+      l = 'не указан ' + smartFmt(st.len);
       rest = true;
     } else if (s.len != null) l = 'L ' + fmtDec(s.len, s.lenDec || 0);
     b.innerHTML = '<span class="d">' + d + '</span><span class="l' + (rest ? ' rest' : '') + '">' + l + '</span>';

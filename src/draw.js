@@ -279,8 +279,8 @@ export function drawPart(canvas, part, solved, sel) {
   const zSum = lens.reduce((a, b) => a + b, 0);
   const rMax = Math.max(...rs, 4);
   const foot = 18;
-  const topRoom = 70;
-  const botRoom = 36;
+  const topRoom = 72;
+  const botRoom = 58;
   const chuckRight = part.settings && part.settings.chuck === 'right';
   const centerOn = !!(part.settings && part.settings.backCenter);
   const chuckPad = 28;
@@ -442,29 +442,44 @@ export function drawPart(canvas, part, solved, sel) {
   }
 
   function drawDim(x1, x2, y, o, hit) {
-    if (x2 - x1 < 8) return;
     const m = blockMetrics(ctx, o);
     ctx.strokeStyle = o.color || INK;
     ctx.fillStyle = o.color || INK;
     ctx.lineWidth = o.hot ? 1.6 : 1;
-    const mid = (x1 + x2) / 2;
-    const gap = x2 - x1 > m.w + 18;
+    const xL = Math.min(x1, x2);
+    const xR = Math.max(x1, x2);
+    const mid = (xL + xR) / 2;
+    const span = xR - xL;
+    const gap = span > m.w + 18;
     ctx.beginPath();
     if (gap) {
-      ctx.moveTo(x1, y);
+      ctx.moveTo(xL, y);
       ctx.lineTo(mid - m.w / 2 - 3, y);
       ctx.moveTo(mid + m.w / 2 + 3, y);
-      ctx.lineTo(x2, y);
+      ctx.lineTo(xR, y);
     } else {
-      ctx.moveTo(x1, y);
-      ctx.lineTo(x2, y);
+      ctx.moveTo(xL, y);
+      ctx.lineTo(xR, y);
     }
     ctx.stroke();
-    arrow(ctx, x1, y, 1);
-    arrow(ctx, x2, y, -1);
-    const yText = gap ? y : y - 12;
-    paintBlock(ctx, mid - m.w / 2, yText, o, m);
-    hits.push({ ...hit, x: mid - m.w / 2 - 6, y: yText - 14, w: m.w + 12, h: 28 });
+    if (span >= 6) {
+      arrow(ctx, xL, y, 1);
+      arrow(ctx, xR, y, -1);
+    }
+    let textX = mid - m.w / 2;
+    let textY = y;
+    if (!gap) {
+      const right = xR + 5;
+      const left = xL - m.w - 5;
+      if (right + m.w <= w - 3) textX = right;
+      else if (left >= 3) textX = left;
+      else {
+        textX = Math.max(3, Math.min(mid - m.w / 2, w - 3 - m.w));
+        textY = y + 11;
+      }
+    }
+    paintBlock(ctx, textX, textY, o, m);
+    hits.push({ ...hit, x: textX - 4, y: textY - 14, w: m.w + 8, h: 28 });
   }
 
   const partTop = cy - rMax * scaleR;
@@ -487,14 +502,15 @@ export function drawPart(canvas, part, solved, sel) {
       };
     }
     if (st.lenSource === 'draw') {
+      const computed = !!s.lenComputed;
       return {
-        text: fmtDec(s.len, s.lenDec),
-        es: s.lenTol ? s.lenTol.es : null,
-        ei: s.lenTol ? s.lenTol.ei : null,
+        text: computed ? smartFmt(st.len) : fmtDec(s.len, s.lenDec),
+        es: computed ? null : s.lenTol ? s.lenTol.es : null,
+        ei: computed ? null : s.lenTol ? s.lenTol.ei : null,
         dec: s.lenTol ? s.lenTol.dec : 1,
-        ref: false,
-        tech: !!s.lenTech,
-        color: INK,
+        ref: computed,
+        tech: !computed && !!s.lenTech,
+        color: computed ? REST : INK,
         px: 13,
         hot,
       };
@@ -557,6 +573,8 @@ export function drawPart(canvas, part, solved, sel) {
     drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
   }
 
+  const diamPlaced = [];
+  const diamBase = Y(-rMax) + 16;
   part.steps.forEach((s, i) => {
     const block = {
       text: 'Ø' + (s.d == null ? '?' : fmtDec(s.d, s.dDec == null ? 1 : s.dDec)),
@@ -570,64 +588,96 @@ export function drawPart(canvas, part, solved, sel) {
       hot: sel && sel.kind === 'step' && sel.index === i && (sel.field === 'd' || sel.field === 'es' || sel.field === 'ei'),
     };
     const m = blockMetrics(ctx, block);
-    const mid = X(z0s[i] + lens[i] / 2);
-    const y = Y(-rs[i]) + 15;
-    paintBlock(ctx, mid - m.w / 2, y, block, m);
-    hits.push({ kind: 'step', index: i, field: 'd', x: mid - m.w / 2 - 4, y: y - 12, w: m.w + 8, h: 24 });
+    const x0 = X(z0s[i]);
+    const x1 = X(z0s[i] + lens[i]);
+    const mid = (x0 + x1) / 2;
+    let left = mid - m.w / 2;
+    if (left < 3) left = 3;
+    if (left + m.w > w - 3) left = Math.max(3, w - 3 - m.w);
+    let y = diamBase;
+    let guard = 0;
+    while (
+      diamPlaced.some((p) => Math.abs(p.y - y) < 15 && !(left + m.w + 2 < p.x0 || left > p.x1 + 2)) &&
+      guard < 3
+    ) {
+      y += 13;
+      guard++;
+    }
+    if (y > h - 14) y = h - 14;
+    const labelMid = left + m.w / 2;
+    const stepBot = Y(-rs[i]);
+    if (Math.abs(labelMid - mid) > 6 || y - stepBot > 20) {
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(mid, stepBot + 2);
+      ctx.lineTo(labelMid, y - 8);
+      ctx.stroke();
+    }
+    paintBlock(ctx, left, y, block, m);
+    diamPlaced.push({ y, x0: left, x1: left + m.w });
+    hits.push({ kind: 'step', index: i, field: 'd', x: left - 4, y: y - 12, w: m.w + 8, h: 24 });
     hits.push({
       kind: 'step',
       index: i,
       field: 'd',
-      x: X(z0s[i]),
+      x: x0,
       y: Y(rs[i]),
-      w: Math.max(8, X(z0s[i] + lens[i]) - X(z0s[i])),
+      w: Math.max(8, x1 - x0),
       h: rs[i] * scaleR * 2,
     });
   });
 
   for (let i = 0; i < n - 1; i++) {
     const ch = part.steps[i].chamfer;
+    const f = part.steps[i].fillet;
+    const z = z0s[i] + lens[i];
+    const rSmall = Math.min(rs[i], rs[i + 1]);
+    const px = X(z);
+    const py = Y(rSmall);
+    let yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+    const labels = [];
     if (ch && ch.c > 0) {
-      const z = z0s[i] + lens[i];
-      const rSmall = Math.min(rs[i], rs[i + 1]);
-      const px = X(z);
-      const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+      const ang = ch.ang == null ? 45 : ch.ang;
+      labels.push({
+        text: fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°',
+        kind: 'chamfer',
+        field: 'c',
+      });
+    }
+    if (f > 0) {
+      labels.push({
+        text: 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec),
+        kind: 'step',
+        field: 'fillet',
+      });
+    }
+    if (labels.length > 1) yLabel -= 8;
+    labels.forEach((lab, k) => {
+      const ly = yLabel + k * 14;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(px, Y(rSmall));
-      ctx.lineTo(px + 12, yLabel);
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + 10, ly);
       ctx.stroke();
       ctx.fillStyle = INK;
       ctx.font = '600 12px ' + FONT;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      const ang = ch.ang == null ? 45 : ch.ang;
-      const cText = fmtDec(ch.c, ch.cDec == null ? 0 : ch.cDec) + '×' + fmtDec(ang, ch.angDec == null ? 0 : ch.angDec) + '°';
-      ctx.fillText(cText, px + 14, yLabel);
-      hits.push({ kind: 'chamfer', index: i, field: 'c', side: 'right', x: px + 8, y: yLabel - 12, w: 72, h: 24 });
-      continue;
-    }
-    const f = part.steps[i].fillet;
-    if (!(f > 0)) continue;
-    const z = z0s[i] + lens[i];
-    const rSmall = Math.min(rs[i], rs[i + 1]);
-    const px = X(z);
-    const py = Y(rSmall);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1;
-    const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
-    ctx.beginPath();
-    ctx.moveTo(px, py);
-    ctx.lineTo(px + 12, yLabel);
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = '600 12px ' + FONT;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    const rText = 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec);
-    ctx.fillText(rText, px + 14, yLabel);
-    hits.push({ kind: 'step', index: i, field: 'fillet', x: px + 8, y: yLabel - 12, w: 46, h: 24 });
+      const tx = Math.min(w - 8, px + 12);
+      ctx.fillText(lab.text, tx, ly);
+      hits.push({
+        kind: lab.kind,
+        index: i,
+        field: lab.field,
+        side: 'right',
+        x: tx - 4,
+        y: ly - 10,
+        w: 72,
+        h: 20,
+      });
+    });
   }
 
   for (let i = 0; i < n; i++) {
@@ -680,7 +730,10 @@ export function drawPart(canvas, part, solved, sel) {
     drawTailstock(ctx, xFace, cy, outward, endR * scaleR);
   }
 
-  const anyRef = part.steps.some((s) => s.ref) || solved.steps.some((s) => s.lenSource === 'rest') || (solved.overall && solved.overall.source === 'sum');
+  const anyRef =
+    part.steps.some((s) => s.ref || s.lenComputed) ||
+    solved.steps.some((s) => s.lenSource === 'rest') ||
+    (solved.overall && solved.overall.source === 'sum');
   if (anyRef) {
     ctx.fillStyle = '#3e3a34';
     ctx.font = '11px ' + FONT;

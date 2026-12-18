@@ -181,11 +181,10 @@ async function recBox(ink, w, part) {
   const upright = lineCanvas(ink, w, part, false);
   const turned = lineCanvas(ink, w, part, true);
   let got = await recCanvas(tall ? turned : upright);
-  if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-    got = better(got, await recCanvas(tall ? upright : turned));
-  }
-  const small = part.x1 - part.x0 < 90 && part.y1 - part.y0 < 90;
-  if (small && !(got && got.score >= 0.85 && /[34]5|30|60/.test(got.text))) {
+  got = better(got, await recCanvas(tall ? upright : turned));
+  const small = part.x1 - part.x0 < 110 && part.y1 - part.y0 < 110;
+  const weak = !(got && got.score >= 0.88 && digitCount(got.text) >= 2);
+  if (small || weak) {
     got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
     got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
   }
@@ -209,7 +208,7 @@ async function readOrientation(ink, w, h) {
   const boxes = glyphs(ink, w, h);
   const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 32);
+    .slice(0, 48);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
@@ -222,9 +221,9 @@ async function readOrientation(ink, w, h) {
 
 async function addSmallLabels(ink, w, h, labels) {
   const extras = glyphs(ink, w, h)
-    .filter((b) => b.area >= 18 && b.area <= 160 && b.x1 - b.x0 < 70 && b.y1 - b.y0 < 70 && !nearLabel(labels, b))
+    .filter((b) => b.area >= 12 && b.area <= 220 && b.x1 - b.x0 < 90 && b.y1 - b.y0 < 90 && !nearLabel(labels, b))
     .sort((a, b) => b.area - a.area)
-    .slice(0, 16);
+    .slice(0, 24);
   for (const box of extras) {
     const got = await recBox(ink, w, box);
     if (got) labels.push(got);
@@ -233,10 +232,16 @@ async function addSmallLabels(ink, w, h, labels) {
 
 function orientScore(labels) {
   let score = 0;
+  const diams = [];
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
     score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
+    if (item.kind === 'd') diams.push(label.x);
+  }
+  if (diams.length >= 2) {
+    const xs = diams.slice().sort((a, b) => a - b);
+    score += Math.min(24, (xs[xs.length - 1] - xs[0]) / 30);
   }
   return score;
 }
