@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
+import { buildCutPlan, freshStock, runAll } from '../src/sim.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
   assert.equal(itMm(10.5, 7), 0.018);
@@ -265,6 +266,20 @@ test('паз на ступени с фасками идёт в контур', ()
   const { moves, comments } = finishMoves(part, solved);
   assert.ok(comments.some((c) => /Паз Ø8/.test(c)));
   assert.ok(moves.some((m) => m.t === 'line' && m.x === 8));
+});
+
+test('обработка с заготовки снимает до контура, заготовку не увеличивает', () => {
+  const part = exampleFromPhoto();
+  const plan = buildCutPlan(part);
+  assert.equal(plan.ok, true);
+  assert.ok(plan.path.some((s) => s.label && /черновой/.test(s.label)));
+  assert.ok(plan.path.some((s) => s.label && /чистовой/.test(s.label)));
+  const stock = freshStock(plan);
+  assert.equal(stock.od[0], plan.stockD);
+  runAll(plan, stock);
+  assert.ok(Math.abs(stock.od[0] - 10.5) < 0.35, 'free end ' + stock.od[0]);
+  assert.ok(Math.abs(stock.od[stock.od.length - 1] - 18.3) < 0.35, 'chuck ' + stock.od[stock.od.length - 1]);
+  assert.ok(stock.od[0] <= plan.stockD);
 });
 
 test('патрон на тонком конце — цикл не строится', () => {

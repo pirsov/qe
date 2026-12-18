@@ -15,6 +15,7 @@ import {
   turnDown,
 } from './model.js';
 import { buildGcode } from './gcode.js';
+import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
@@ -30,6 +31,9 @@ let scanHint = '';
 let sheet = null;
 let sheetBuilt = null;
 let last = null;
+let simPlayer = null;
+let simRaf = 0;
+let simLastTs = 0;
 
 function loadPart() {
   try {
@@ -1161,9 +1165,77 @@ function onAct(act, btn) {
     openSheet('gcode');
     return;
   }
+  if (act === 'simstart') {
+    toggleSim();
+    return;
+  }
+  if (act === 'simreset') {
+    resetSim();
+    return;
+  }
+}
+
+function stopSim() {
+  if (simRaf) cancelAnimationFrame(simRaf);
+  simRaf = 0;
+  simLastTs = 0;
+  if (simPlayer) simPlayer.playing = false;
+}
+
+function paintSim() {
+  const canvas = document.getElementById('simView');
+  if (!canvas || !simPlayer) return;
+  drawSim(canvas, simPlayer.plan, simPlayer.stock, { playing: simPlayer.playing, spin: simPlayer.spin });
+  const st = document.getElementById('simStatus');
+  if (st) st.textContent = simPlayer.label || '';
+  const go = document.getElementById('simGo');
+  if (go) go.textContent = simPlayer.playing ? 'Стоп' : simPlayer.done ? 'Ещё раз' : 'Запуск';
+}
+
+function loopSim(ts) {
+  simRaf = 0;
+  if (!simPlayer || !simPlayer.playing) {
+    paintSim();
+    return;
+  }
+  const dt = simLastTs ? Math.min(48, ts - simLastTs) : 16;
+  simLastTs = ts;
+  playerTick(simPlayer, dt);
+  paintSim();
+  if (simPlayer.playing) simRaf = requestAnimationFrame(loopSim);
+}
+
+function resetSim() {
+  stopSim();
+  const plan = buildCutPlan(part);
+  simPlayer = createPlayer(plan);
+  const note = document.getElementById('gcodeNote');
+  if (note) {
+    note.textContent = plan.ok ? '' : plan.note || '';
+    note.hidden = plan.ok;
+  }
+  paintSim();
+}
+
+function toggleSim() {
+  if (!simPlayer || !simPlayer.plan.ok) {
+    resetSim();
+    if (!simPlayer || !simPlayer.plan.ok) return;
+  }
+  if (simPlayer.playing) {
+    stopSim();
+    paintSim();
+    return;
+  }
+  if (simPlayer.done) resetSim();
+  simPlayer.playing = true;
+  simLastTs = 0;
+  simRaf = requestAnimationFrame(loopSim);
 }
 
 function closeSheet() {
+  stopSim();
+  simPlayer = null;
   sheet = null;
   sheetBuilt = null;
   document.getElementById('sheet').hidden = true;
@@ -1200,7 +1272,7 @@ function fillGcode() {
 function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
-  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'Программа';
+  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'УП';
   const action = document.getElementById('sheetAction');
   action.textContent = sheet === 'gcode' ? 'Копировать' : '';
   action.hidden = sheet !== 'gcode';
@@ -1241,6 +1313,16 @@ function showSheet() {
     bind(doc, 'doc');
     fillNotes();
   } else {
+    const box = document.createElement('div');
+    box.id = 'simBox';
+    const canvas = document.createElement('canvas');
+    canvas.id = 'simView';
+    box.appendChild(canvas);
+    body.appendChild(box);
+    const bar = document.createElement('div');
+    bar.id = 'simBar';
+    bar.innerHTML = '<button type="button" class="go" id="simGo" data-act="simstart">Запуск</button><button type="button" data-act="simreset">Сначала</button><span id="simStatus"></span>';
+    body.appendChild(bar);
     const note = document.createElement('div');
     note.id = 'gcodeNote';
     note.className = 'note warn';
@@ -1249,6 +1331,7 @@ function showSheet() {
     pre.id = 'gcodePre';
     body.appendChild(pre);
     fillGcode();
+    resetSim();
   }
 }
 
@@ -1412,6 +1495,7 @@ function init() {
     if (!last) return;
     const canvas = document.getElementById('sketch');
     canvas._hits = drawPart(canvas, part, last, entry);
+    if (sheet === 'gcode') paintSim();
   });
   render();
 }

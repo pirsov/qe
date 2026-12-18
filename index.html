@@ -219,6 +219,40 @@
     -webkit-user-select: text;
     margin: 8px 0 0;
   }
+  #simBox {
+    background: #f3efe4;
+    border-radius: 14px;
+    overflow: hidden;
+    height: min(220px, 32vh);
+    min-height: 140px;
+    margin: 4px 0 8px;
+  }
+  #simView { width: 100%; height: 100%; display: block; }
+  #simBar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin: 0 0 10px;
+  }
+  #simBar button {
+    background: var(--panel2);
+    color: var(--txt);
+    border: none;
+    border-radius: 8px;
+    height: 34px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  #simBar button.go { background: var(--accent); color: #1a1204; font-weight: 700; }
+  #simStatus {
+    flex: 1;
+    font-size: 13px;
+    color: var(--muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 </style>
 </head>
 <body>
@@ -1574,6 +1608,423 @@ function buildGcode(part) {
   lines.push('M30');
   lines.push('%');
   return { text: lines.join('\n'), note: '', solved };
+}
+
+// Визуальная обработка: заготовка → черновые проходы G71 → чистовой контур.
+
+
+
+const NZ = 240;
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function profileD(moves, z, stockD) {
+  if (!moves || !moves.length) return stockD;
+  if (z > moves[0].z + 1e-6) return moves[0].x;
+  for (let i = 1; i < moves.length; i++) {
+    const a = moves[i - 1];
+    const b = moves[i];
+    const z0 = a.z;
+    const z1 = b.z;
+    const lo = Math.min(z0, z1);
+    const hi = Math.max(z0, z1);
+    if (z + 1e-6 < lo || z - 1e-6 > hi) continue;
+    const span = z1 - z0;
+    const t = Math.abs(span) < 1e-9 ? 1 : (z - z0) / span;
+    return lerp(a.x, b.x, t);
+  }
+  return moves[moves.length - 1].x;
+}
+
+function fillEnvelope(target) {
+  const env = target.slice();
+  const n = env.length;
+  for (let i = 1; i < n; i++) {
+    if (env[i] >= env[i - 1] - 0.15) continue;
+    const roof = env[i - 1];
+    let j = i;
+    while (j < n && env[j] < roof - 0.05) j++;
+    if (j < n) {
+      for (let k = i; k < j; k++) env[k] = roof;
+    }
+  }
+  return env;
+}
+
+function zIndex(z, L, n) {
+  if (!(L > 0)) return 0;
+  const i = Math.round((-z / L) * (n - 1));
+  if (i < 0) return 0;
+  if (i >= n) return n - 1;
+  return i;
+}
+
+function cutOd(od, L, x, z) {
+  if (!(x >= 0)) return;
+  const i = zIndex(z, L, od.length);
+  if (od[i] > x) od[i] = x;
+}
+
+function cutId(id, L, x, z) {
+  if (!(x > 0)) return;
+  const i = zIndex(z, L, id.length);
+  if (id[i] < x) id[i] = x;
+}
+
+function sweep(od, id, L, a, b, mode) {
+  const dist = Math.hypot((b.x - a.x) / 2, b.z - a.z);
+  const steps = Math.max(2, Math.ceil(dist / Math.max(L / od.length, 0.15) * 1.4));
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const x = lerp(a.x, b.x, t);
+    const z = lerp(a.z, b.z, t);
+    if (mode === 'bore') cutId(id, L, x, z);
+    else cutOd(od, L, x, z);
+  }
+}
+
+function freshStock(plan) {
+  const od = new Float64Array(plan.nZ);
+  const id = new Float64Array(plan.nZ);
+  for (let i = 0; i < plan.nZ; i++) od[i] = plan.stockD;
+  return { od, id, tool: { x: plan.stockD + 4, z: 2 } };
+}
+
+function applySegment(stock, plan, from, to) {
+  if (!to) return;
+  if (to.x != null) stock.tool = { x: to.x, z: to.z };
+  if (to.kind === 'mark' || to.kind === 'rapid' || to.kind === 'face' || to.x == null) return;
+  const a = from && from.x != null ? from : stock.tool;
+  const b = { x: to.x, z: to.z };
+  if (to.kind === 'cut') sweep(stock.od, stock.id, plan.length, a, b, 'cut');
+  else if (to.kind === 'bore') sweep(stock.od, stock.id, plan.length, a, b, 'bore');
+}
+
+function runAll(plan, stock) {
+  let prev = { x: stock.tool.x, z: stock.tool.z, kind: 'rapid' };
+  for (const seg of plan.path) {
+    applySegment(stock, plan, prev, seg);
+    if (seg.x != null) prev = seg;
+  }
+}
+
+function buildCutPlan(part) {
+  const solved = solve(part);
+  const prof = finishMoves(part, solved);
+  if (!prof.moves.length) {
+    return { ok: false, note: prof.note || 'Контур не собран.', path: [], nZ: NZ, length: 0, stockD: 0, target: new Float64Array(0) };
+  }
+  const L = solved.overall && solved.overall.hold != null ? solved.overall.hold : 0;
+  if (!(L > 0.5)) {
+    return { ok: false, note: 'Нет общей длины — не из чего крутить заготовку.', path: [], nZ: NZ, length: 0, stockD: 0, target: new Float64Array(0) };
+  }
+  const stockD = solved.stockD || Math.max(...prof.moves.map((m) => m.x));
+  const target = new Float64Array(NZ);
+  for (let i = 0; i < NZ; i++) {
+    const z = -L * (i / (NZ - 1));
+    target[i] = profileD(prof.moves, z, stockD);
+  }
+  const env = fillEnvelope(target);
+  const u = solved.cycle && solved.cycle.u != null ? solved.cycle.u : 0.25;
+  const doc = solved.cycle && solved.cycle.doc != null ? solved.cycle.doc : 1.2;
+  let minEnv = env[0];
+  for (let i = 1; i < NZ; i++) if (env[i] < minEnv) minEnv = env[i];
+  const floor = minEnv + u;
+  const approach = stockD + 4;
+  const dMin = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d), minEnv);
+  const faceTo = part.settings && part.settings.backCenter ? Math.max(4, (dMin || 10) * 0.3) : 0;
+  const path = [];
+  const push = (kind, x, z, label) => {
+    const seg = { kind, x, z };
+    if (label) seg.label = label;
+    path.push(seg);
+  };
+
+  push('rapid', approach, 2, 'подвод');
+  push('rapid', approach, 0);
+  push('face', faceTo, 0, 'торец');
+  push('rapid', approach, 2);
+
+  let xCut = stockD - 2 * doc;
+  if (!(xCut < stockD - 0.05)) xCut = stockD - 0.4;
+  let pass = 0;
+  const maxPass = 24;
+  while (pass < maxPass && xCut + 0.02 >= floor) {
+    pass += 1;
+    if (xCut < floor) xCut = floor;
+    let zEnd = 0;
+    for (let i = 0; i < NZ; i++) {
+      const z = -L * (i / (NZ - 1));
+      if (xCut + 0.05 >= env[i] + u) zEnd = z;
+      else break;
+    }
+    if (zEnd > -0.2) {
+      if (xCut <= floor + 0.02) break;
+      xCut -= 2 * doc;
+      continue;
+    }
+    push('rapid', xCut, 2);
+    push('cut', xCut, 0, 'черновой ' + pass + ' · Ø' + smartFmt(xCut));
+    push('cut', xCut, zEnd);
+    push('rapid', Math.min(approach, xCut + 4), zEnd);
+    push('rapid', approach, 2);
+    if (xCut <= floor + 0.02) break;
+    xCut -= 2 * doc;
+    if (xCut < floor) xCut = floor;
+  }
+
+  push('rapid', prof.moves[0].x, 2, 'чистовой');
+  push('rapid', prof.moves[0].x, prof.moves[0].z);
+  for (let i = 0; i < prof.moves.length; i++) {
+    const m = prof.moves[i];
+    push('cut', m.x, m.z, i === 0 ? 'чистовой' : null);
+  }
+  push('rapid', approach, 2);
+
+  if (part.hole && part.hole.d > 0) {
+    let depth = part.hole.through && solved.overall ? solved.overall.hold : part.hole.depth;
+    if (depth != null && depth > 0) {
+      const hd = part.hole.d;
+      const fromFree = !(part.settings && part.settings.chuck === 'right')
+        ? part.hole.from !== 'left'
+        : part.hole.from !== 'right';
+      if (fromFree) {
+        push('rapid', Math.max(0.8, hd * 0.2), 2, 'отверстие Ø' + smartFmt(hd));
+        push('bore', Math.max(0.8, hd * 0.2), -Math.min(depth, L), 'сверление');
+        push('rapid', Math.max(0.8, hd * 0.2), 2);
+        push('rapid', hd, 2, 'расточка');
+        push('bore', hd, -Math.min(depth, L));
+        push('rapid', hd, 2);
+      }
+    }
+  }
+  push('rapid', Math.max(80, approach + 20), 80, 'отвод');
+  push('mark', null, null, 'готово');
+
+  return {
+    ok: true,
+    note: '',
+    length: L,
+    stockD,
+    nZ: NZ,
+    target,
+    env,
+    path,
+    chuckRight: !!(part.settings && part.settings.chuck === 'right'),
+    backCenter: !!(part.settings && part.settings.backCenter),
+    u,
+    doc,
+  };
+}
+
+function durations(plan) {
+  const out = [];
+  let prev = { x: plan.stockD + 4, z: 2 };
+  for (const seg of plan.path) {
+    if (seg.kind === 'mark' || seg.x == null) {
+      out.push(220);
+      continue;
+    }
+    const dist = Math.hypot((seg.x - prev.x) / 2, (seg.z - prev.z) || 0);
+    const ms = seg.kind === 'rapid' || seg.kind === 'face' ? 28 + dist * 1.1 : 55 + dist * 7;
+    out.push(Math.max(24, Math.min(900, ms)));
+    prev = seg;
+  }
+  let sum = 0;
+  for (const d of out) sum += d;
+  const cap = 9000;
+  if (sum > cap) {
+    const k = cap / sum;
+    for (let i = 0; i < out.length; i++) out[i] = Math.max(16, out[i] * k);
+  }
+  return out;
+}
+
+function planDurations(plan) {
+  return durations(plan);
+}
+
+function drawSim(canvas, plan, stock, opt) {
+  const dpr = window.devicePixelRatio || 1;
+  const wrap = canvas.parentElement;
+  const w = Math.max(240, wrap.clientWidth || 320);
+  const h = Math.max(140, wrap.clientHeight || 180);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#f3efe4';
+  ctx.fillRect(0, 0, w, h);
+  if (!plan || !plan.ok || !(plan.length > 0)) {
+    ctx.fillStyle = '#6a645b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 14px Arial, sans-serif';
+    ctx.fillText(plan && plan.note ? plan.note : 'Нет контура', w / 2, h / 2);
+    return;
+  }
+  const L = plan.length;
+  const rMax = plan.stockD / 2;
+  const chuckRight = plan.chuckRight;
+  const leftPad = chuckRight ? 22 : 48;
+  const rightPad = chuckRight ? 48 : 22;
+  const scaleZ = (w - leftPad - rightPad) / L;
+  const scaleR = Math.min((h - 36) / (2 * rMax + 4), scaleZ * 2.2);
+  const ox = leftPad;
+  const cy = h / 2 + 4;
+  const Xz = (z) => (chuckRight ? ox + (-z) * scaleZ : ox + (L + z) * scaleZ);
+  const Yr = (r) => cy - r * scaleR;
+  const n = stock.od.length;
+  const zAt = (i) => -L * (i / (n - 1));
+
+  ctx.beginPath();
+  ctx.moveTo(Xz(0), Yr(stock.od[0] / 2));
+  for (let i = 1; i < n; i++) ctx.lineTo(Xz(zAt(i)), Yr(stock.od[i] / 2));
+  for (let i = n - 1; i >= 0; i--) ctx.lineTo(Xz(zAt(i)), cy + (stock.od[i] / 2) * scaleR);
+  ctx.closePath();
+  ctx.fillStyle = '#cfc6b1';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = '#3a3a38';
+  ctx.stroke();
+
+  let hole = false;
+  for (let i = 0; i < n; i++) if (stock.id[i] > 0.2) { hole = true; break; }
+  if (hole) {
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i++) {
+      if (stock.id[i] <= 0.2) {
+        if (started) break;
+        continue;
+      }
+      const x = Xz(zAt(i));
+      const y = Yr(stock.id[i] / 2);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else ctx.lineTo(x, y);
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      if (stock.id[i] <= 0.2) continue;
+      ctx.lineTo(Xz(zAt(i)), cy + (stock.id[i] / 2) * scaleR);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#f3efe4';
+    ctx.fill();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = '#4d6274';
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.save();
+  ctx.setLineDash([10, 4, 2, 4]);
+  ctx.strokeStyle = '#8a8478';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ox - 6, cy);
+  ctx.lineTo(w - (chuckRight ? leftPad : rightPad) + 6, cy);
+  ctx.stroke();
+  ctx.restore();
+
+  const jawZ = chuckRight ? 0 : -L;
+  const jawX = Xz(jawZ);
+  const jawDir = chuckRight ? 1 : -1;
+  ctx.fillStyle = '#6d675e';
+  const jawW = 14;
+  const jawH = Math.max(16, rMax * scaleR + 8);
+  ctx.fillRect(jawX + (jawDir < 0 ? -jawW : 0), cy - jawH, jawW, 7);
+  ctx.fillRect(jawX + (jawDir < 0 ? -jawW : 0), cy + jawH - 7, jawW, 7);
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '600 11px Arial, sans-serif';
+  ctx.textAlign = chuckRight ? 'right' : 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('патрон', chuckRight ? w - 8 : 8, cy - jawH - 2);
+
+  const tool = stock.tool;
+  if (tool && tool.x != null) {
+    const tx = Xz(tool.z);
+    const ty = Yr(Math.max(0, tool.x / 2));
+    const towardChuck = chuckRight ? 1 : -1;
+    ctx.fillStyle = '#ff9f0a';
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - towardChuck * 16, ty - 8);
+    ctx.lineTo(tx - towardChuck * 16, ty + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#1a1204';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  }
+
+  const spin = (opt && opt.spin) || 0;
+  if (opt && opt.playing) {
+    ctx.strokeStyle = 'rgba(60,55,48,0.18)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(Xz(-L / 2), cy, 6, rMax * scaleR * 0.32, spin, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '11px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Ø' + smartFmt(plan.stockD) + ' заготовка', 8, 6);
+}
+
+function createPlayer(plan) {
+  const stock = freshStock(plan);
+  const durs = plan.ok ? durations(plan) : [];
+  return {
+    plan,
+    stock,
+    durs,
+    i: 0,
+    t: 0,
+    playing: false,
+    done: false,
+    spin: 0,
+    label: plan.ok ? 'Заготовка' : plan.note,
+  };
+}
+
+function prevSeg(player) {
+  return player.i === 0 ? { x: player.plan.stockD + 4, z: 2, kind: 'rapid' } : player.plan.path[player.i - 1];
+}
+
+function playerTick(player, dt) {
+  if (!player.playing || !player.plan.ok) return;
+  player.spin += dt * 0.008;
+  player.t += dt;
+  while (player.i < player.plan.path.length && player.t >= player.durs[player.i]) {
+    player.t -= player.durs[player.i];
+    const next = player.plan.path[player.i];
+    applySegment(player.stock, player.plan, prevSeg(player), next);
+    if (next.label) player.label = next.label;
+    player.i += 1;
+  }
+  if (player.i >= player.plan.path.length) {
+    player.playing = false;
+    player.done = true;
+    player.label = 'Готово';
+    return;
+  }
+  const prev = prevSeg(player);
+  const next = player.plan.path[player.i];
+  const dur = player.durs[player.i] || 1;
+  const u = Math.min(1, player.t / dur);
+  if (next.x != null && prev.x != null) {
+    const mid = { x: lerp(prev.x, next.x, u), z: lerp(prev.z, next.z, u), kind: next.kind };
+    applySegment(player.stock, player.plan, prev, mid);
+  }
+  if (next.label) player.label = next.label;
 }
 
 const INK = '#1c1e22';
@@ -3252,6 +3703,9 @@ let scanHint = '';
 let sheet = null;
 let sheetBuilt = null;
 let last = null;
+let simPlayer = null;
+let simRaf = 0;
+let simLastTs = 0;
 
 function loadPart() {
   try {
@@ -4383,9 +4837,77 @@ function onAct(act, btn) {
     openSheet('gcode');
     return;
   }
+  if (act === 'simstart') {
+    toggleSim();
+    return;
+  }
+  if (act === 'simreset') {
+    resetSim();
+    return;
+  }
+}
+
+function stopSim() {
+  if (simRaf) cancelAnimationFrame(simRaf);
+  simRaf = 0;
+  simLastTs = 0;
+  if (simPlayer) simPlayer.playing = false;
+}
+
+function paintSim() {
+  const canvas = document.getElementById('simView');
+  if (!canvas || !simPlayer) return;
+  drawSim(canvas, simPlayer.plan, simPlayer.stock, { playing: simPlayer.playing, spin: simPlayer.spin });
+  const st = document.getElementById('simStatus');
+  if (st) st.textContent = simPlayer.label || '';
+  const go = document.getElementById('simGo');
+  if (go) go.textContent = simPlayer.playing ? 'Стоп' : simPlayer.done ? 'Ещё раз' : 'Запуск';
+}
+
+function loopSim(ts) {
+  simRaf = 0;
+  if (!simPlayer || !simPlayer.playing) {
+    paintSim();
+    return;
+  }
+  const dt = simLastTs ? Math.min(48, ts - simLastTs) : 16;
+  simLastTs = ts;
+  playerTick(simPlayer, dt);
+  paintSim();
+  if (simPlayer.playing) simRaf = requestAnimationFrame(loopSim);
+}
+
+function resetSim() {
+  stopSim();
+  const plan = buildCutPlan(part);
+  simPlayer = createPlayer(plan);
+  const note = document.getElementById('gcodeNote');
+  if (note) {
+    note.textContent = plan.ok ? '' : plan.note || '';
+    note.hidden = plan.ok;
+  }
+  paintSim();
+}
+
+function toggleSim() {
+  if (!simPlayer || !simPlayer.plan.ok) {
+    resetSim();
+    if (!simPlayer || !simPlayer.plan.ok) return;
+  }
+  if (simPlayer.playing) {
+    stopSim();
+    paintSim();
+    return;
+  }
+  if (simPlayer.done) resetSim();
+  simPlayer.playing = true;
+  simLastTs = 0;
+  simRaf = requestAnimationFrame(loopSim);
 }
 
 function closeSheet() {
+  stopSim();
+  simPlayer = null;
   sheet = null;
   sheetBuilt = null;
   document.getElementById('sheet').hidden = true;
@@ -4422,7 +4944,7 @@ function fillGcode() {
 function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
-  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'Программа';
+  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'УП';
   const action = document.getElementById('sheetAction');
   action.textContent = sheet === 'gcode' ? 'Копировать' : '';
   action.hidden = sheet !== 'gcode';
@@ -4463,6 +4985,16 @@ function showSheet() {
     bind(doc, 'doc');
     fillNotes();
   } else {
+    const box = document.createElement('div');
+    box.id = 'simBox';
+    const canvas = document.createElement('canvas');
+    canvas.id = 'simView';
+    box.appendChild(canvas);
+    body.appendChild(box);
+    const bar = document.createElement('div');
+    bar.id = 'simBar';
+    bar.innerHTML = '<button type="button" class="go" id="simGo" data-act="simstart">Запуск</button><button type="button" data-act="simreset">Сначала</button><span id="simStatus"></span>';
+    body.appendChild(bar);
     const note = document.createElement('div');
     note.id = 'gcodeNote';
     note.className = 'note warn';
@@ -4471,6 +5003,7 @@ function showSheet() {
     pre.id = 'gcodePre';
     body.appendChild(pre);
     fillGcode();
+    resetSim();
   }
 }
 
@@ -4634,6 +5167,7 @@ function init() {
     if (!last) return;
     const canvas = document.getElementById('sketch');
     canvas._hits = drawPart(canvas, part, last, entry);
+    if (sheet === 'gcode') paintSim();
   });
   render();
 }
