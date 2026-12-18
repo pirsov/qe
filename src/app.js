@@ -1860,6 +1860,14 @@ function paintCutPanel() {
       ' / ' +
       smartFmt(cut.feedFinish);
   }
+  const fx = wrap.querySelector('#cutFlex');
+  if (fx) {
+    const notes = cut.flex && cut.flex.ok ? cut.flex.notes : '';
+    fx.hidden = !notes;
+    fx.textContent = notes;
+    fx.classList.toggle('hint', !!(cut.flex && (cut.flex.level === 'mid' || cut.flex.derated)));
+    fx.classList.toggle('bad', !!(cut.flex && cut.flex.level === 'high'));
+  }
   const man = wrap.querySelector('#cutManual');
   if (man) man.hidden = auto;
 }
@@ -1886,6 +1894,7 @@ function mountCutPanel(parent) {
     '<button type="button" data-unit="kgf">кгс/мм²</button>' +
     '</div>' +
     '<div class="cutread" id="cutRead"></div>' +
+    '<div class="cutread" id="cutFlex" hidden></div>' +
     '<div class="tools" id="cutManual">' +
     '<label>Vc, м/мин <input id="vcIn" inputmode="decimal"></label>' +
     '<label>t, мм <input id="cutDocIn" inputmode="decimal"></label>' +

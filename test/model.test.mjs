@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
-import { buildCutPlan, freshStock, runAll, planDurations, createPlayer } from '../src/sim.js';
+import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
   assert.equal(itMm(10.5, 7), 0.018);
@@ -31,7 +31,7 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   assert.equal(big.lenLimits.mid, 85.1);
   assert.equal(solved.overall.hold, 129.9);
   assert.equal(small.stockSide, 3.9);
-  assert.equal(small.passes, 4);
+  assert.ok(small.passes >= 4);
   assert.equal(big.stockSide, 0);
   assert.equal(big.machined, false);
   assert.equal(solved.cycle.u, 0.08);
@@ -290,7 +290,7 @@ test('обработка с заготовки снимает до контур�
   const part = exampleFromPhoto();
   const plan = buildCutPlan(part);
   assert.equal(plan.ok, true);
-  assert.equal(plan.vc, 150);
+  assert.ok(plan.vc > 0 && plan.vc <= 150);
   assert.ok(plan.path.some((s) => s.label && /черновой/.test(s.label)));
   assert.ok(plan.path.some((s) => s.label && /чистовой/.test(s.label)));
   const stock = freshStock(plan);
@@ -303,7 +303,7 @@ test('обработка с заготовки снимает до контур�
 
 test('запуск УП: алюминий быстрее стали 45, титан медленнее', () => {
   function timed(metal, sigma) {
-    const p = exampleFromPhoto();
+    const p = stubby45();
     p.settings.cutMode = 'auto';
     p.settings.metal = metal;
     p.settings.sigma = sigma;
@@ -340,8 +340,49 @@ test('кгс/мм² в цехе это ×10 к МПа', () => {
   assert.equal(sigmaFromInput(600, 'mpa'), 600);
 });
 
+function stubby45() {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = 'st45';
+  p.settings.sigma = 600;
+  const s = newStep(p);
+  s.d = 40;
+  s.len = 25;
+  s.lenMode = 'draw';
+  p.steps.push(s);
+  p.overall = { len: 25, lenDec: 0 };
+  return p;
+}
+
+function slenderShaft(center, metal, sigma) {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = metal || 'st45';
+  p.settings.sigma = sigma || 600;
+  p.settings.backCenter = !!center;
+  const a = newStep(p);
+  a.d = 20;
+  a.len = 50;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 13;
+  b.len = 20;
+  b.lenMode = 'draw';
+  const c = newStep(p);
+  c.d = 10;
+  c.len = 20;
+  c.lenMode = 'draw';
+  const d = newStep(p);
+  d.d = 8;
+  d.len = 40;
+  d.lenMode = 'draw';
+  p.steps.push(a, b, c, d);
+  p.overall = { len: 130, lenDec: 0 };
+  return p;
+}
+
 test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,08', () => {
-  const p = exampleFromPhoto();
+  const p = stubby45();
   const cut = resolveCut(p);
   assert.equal(cut.auto, true);
   assert.equal(cut.name, 'Сталь 45');
@@ -357,6 +398,33 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.match(g, /G70 P100 Q200 F0\.080/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
+});
+
+test('вылет тонкой шейки снижает t и подачу, центр слабее отгибает', () => {
+  const free = resolveCut(slenderShaft(false));
+  const ctr = resolveCut(slenderShaft(true));
+  const table = optimalCut(600, 1, 0.4);
+  assert.ok(free.doc < table.doc, 'без центра t ' + free.doc);
+  assert.ok(free.feedRough < table.feedRough, 'без центра F ' + free.feedRough);
+  assert.ok(free.flex && free.flex.kinds.some((k) => k.id === 'bend'));
+  assert.ok(ctr.flex.bend < free.flex.bend || ctr.doc > free.doc, 'центр ' + ctr.flex.bend + ' vs ' + free.flex.bend);
+  assert.match(free.flex.notes, /отгиб|центр/i);
+  const g = buildGcode(slenderShaft(true, '45x', 850)).text;
+  assert.match(g, /отгиб|вылет|кручен/i);
+});
+
+test('алюминий на том же вылете гнётся сильнее стали', () => {
+  const probe = { vc: 150, doc: 1.2, feedRough: 0.18, feedFinish: 0.08 };
+  const st = workFlex(slenderShaft(true, 'st45', 600), probe, { freeze: true });
+  const al = workFlex(slenderShaft(true, 'al', 180), probe, { freeze: true });
+  assert.ok(al.compliance > st.compliance * 1.8, 'al ' + al.compliance + ' vs 45 ' + st.compliance);
+});
+
+test('запуск УП: масштаб как на эскизе, не раздувает Ø', () => {
+  const lay = simLayout(360, 200, { length: 130, stockD: 20, backCenter: true, chuckRight: false });
+  assert.equal(lay.scaleZ, lay.scaleR);
+  assert.ok(lay.centerOn);
+  assert.ok(Math.abs(lay.scaleR / lay.scaleZ - 1) < 1e-9);
 });
 
 test('нержавейка медленнее, алюминий быстрее, титан ещё тише', () => {

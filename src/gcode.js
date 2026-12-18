@@ -322,6 +322,7 @@ export function buildGcode(part) {
       g(cut.feedFinish) +
       ')'
   );
+  if (cut.flex && cut.flex.notes) lines.push('(' + cut.flex.notes + ')');
 
   if (!prof.moves.length) {
     lines.push('(' + (prof.note || 'Контур не собран') + ')');

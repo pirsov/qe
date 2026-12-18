@@ -336,6 +336,253 @@ export function optimalCut(sigma, k, noseR) {
   };
 }
 
+function metalYoung(metal) {
+  const g = metal && metal.group;
+  if (g === 'al') return 71000;
+  if (g === 'cu') return 110000;
+  if (g === 'ti') return 114000;
+  if (g === 'cast') return 110000;
+  return 210000;
+}
+
+function Icyl(d) {
+  const x = Math.max(2, Number(d) || 2);
+  return (Math.PI * Math.pow(x, 4)) / 64;
+}
+
+function flexSpans(part) {
+  const steps = (part && part.steps) || [];
+  const n = steps.length;
+  if (!n) return [];
+  const lens = new Array(n).fill(null);
+  let known = 0;
+  let miss = 0;
+  for (let i = 0; i < n; i++) {
+    const s = steps[i];
+    if (s && s.len > 0 && s.lenMode !== 'rest') {
+      lens[i] = Number(s.len);
+      known += lens[i];
+    } else miss += 1;
+  }
+  const overall = part.overall && part.overall.len > 0 ? Number(part.overall.len) : null;
+  if (miss) {
+    const fill = overall != null && overall > known ? (overall - known) / miss : 20;
+    for (let i = 0; i < n; i++) if (!(lens[i] > 0)) lens[i] = Math.max(4, fill);
+  }
+  const chuckRight = !!(part.settings && part.settings.chuck === 'right');
+  const idx = [];
+  for (let i = 0; i < n; i++) idx.push(i);
+  const order = chuckRight ? idx.slice().reverse() : idx;
+  const out = [];
+  for (const i of order) {
+    const d = steps[i] && steps[i].d > 0 ? Number(steps[i].d) : 0;
+    if (!(d > 0) || !(lens[i] > 0)) continue;
+    out.push({ d, len: lens[i], i });
+  }
+  return out;
+}
+
+function spanAt(spans, x) {
+  let a = 0;
+  for (const s of spans) {
+    if (x <= a + s.len + 1e-6) return s;
+    a += s.len;
+  }
+  return spans[spans.length - 1];
+}
+
+function flexMoment(x, a, L, F, center) {
+  if (!center) return F * Math.max(0, L - x);
+  const b = L - a;
+  if (x <= a) return ((F * b) / L) * x;
+  return ((F * a) / L) * (L - x);
+}
+
+function cuttingForce(probe, metal, sigma) {
+  const t = Math.max(0.2, probe && probe.doc ? probe.doc : 1.2);
+  const f = Math.max(0.04, probe && probe.feedRough ? probe.feedRough : 0.18);
+  const kk = metal && metal.k > 0.05 ? metal.k : 1;
+  const kc = 2000 * Math.pow((sigma || 600) / 600, 0.7) / Math.pow(kk, 0.2);
+  const Ft = kc * t * f;
+  return { Ft, Fr: 0.42 * Ft, Fa: 0.22 * Ft, kc };
+}
+
+function flexReport(spans, center, metal, sigma, probe) {
+  const L = spans.reduce((a, s) => a + s.len, 0);
+  const Dmin = Math.min(...spans.map((s) => s.d));
+  const Dmax = Math.max(...spans.map((s) => s.d));
+  const E = metalYoung(metal);
+  const G = E / 2.6;
+  const force = cuttingForce(probe, metal, sigma);
+  const loadAt = center ? L * 0.58 : L;
+  const N = 40;
+  const dx = L / N;
+  let energy = 0;
+  let phi = 0;
+  const Mt = force.Ft * (spanAt(spans, loadAt).d / 2);
+  let Imin = Infinity;
+  for (let i = 0; i < N; i++) {
+    const x = (i + 0.5) * dx;
+    const s = spanAt(spans, x);
+    const I = Icyl(s.d);
+    if (I < Imin) Imin = I;
+    const M = flexMoment(x, loadAt, L, force.Fr, center);
+    const dM = flexMoment(x, loadAt, L, 1, center);
+    energy += ((M * dM) / I) * dx;
+    if (x <= loadAt) {
+      const Ip = I * 2;
+      phi += (Mt * dx) / (G * Ip);
+    }
+  }
+  const bend = energy / E;
+  const rCut = spanAt(spans, loadAt).d / 2;
+  const twist = phi * rCut;
+  const mu = center ? 0.8 : 2;
+  const Pcr = (Math.PI * Math.PI * E * Imin) / Math.pow(mu * L, 2);
+  const Pax = force.Fa + (center ? 70 : 0);
+  const buckle = Pcr > 1 ? Pax / Pcr : 0;
+  const compliance = force.Fr > 1 ? bend / force.Fr : 0;
+  const ld = Dmin > 0 ? L / Dmin : 0;
+  const chatter = compliance > 0.0008 || (!center && ld > 8) || (center && ld > 14);
+  const allowBend = center ? 0.05 : 0.03;
+  const allowTwist = 0.025;
+  let need = 1;
+  if (bend > allowBend) need = Math.min(need, allowBend / bend);
+  if (twist > allowTwist) need = Math.min(need, allowTwist / twist);
+  if (buckle > 0.4) need = Math.min(need, 0.4 / buckle);
+  let level = 'none';
+  const score = Math.max(bend / allowBend, twist / allowTwist, buckle / 0.4, chatter ? 1.15 : 0);
+  if (score >= 2) level = 'high';
+  else if (score >= 1.05) level = 'mid';
+  else if (score >= 0.45) level = 'low';
+  const kinds = [];
+  if (bend > 0.015) kinds.push({ id: 'bend', name: 'изгиб', mm: Math.round(bend * 1000) / 1000 });
+  if (twist > 0.008) kinds.push({ id: 'torsion', name: 'кручение', mm: Math.round(twist * 1000) / 1000 });
+  if (buckle >= 0.2) kinds.push({ id: 'buckle', name: 'продольный изгиб', ratio: Math.round(buckle * 100) / 100 });
+  if (chatter) kinds.push({ id: 'chatter', name: 'вибрация' });
+  return {
+    L,
+    Dmin,
+    Dmax,
+    ld,
+    center,
+    bend: Math.round(bend * 1000) / 1000,
+    twist: Math.round(twist * 1000) / 1000,
+    buckle: Math.round(buckle * 100) / 100,
+    chatter,
+    compliance,
+    forceScale: Math.max(0.2, Math.min(1, need)),
+    level,
+    kinds,
+    allowBend,
+  };
+}
+
+function flexNotes(rep, derated, base, cut) {
+  if (!rep) return '';
+  const bits = [];
+  bits.push(
+    'Вылет ' +
+      smartFmt(rep.L) +
+      ' мм на Ø' +
+      smartFmt(rep.Dmin) +
+      ', L/D ' +
+      smartFmt(Math.round(rep.ld * 10) / 10) +
+      (rep.center ? ', задний центр' : ', без центра') +
+      '.'
+  );
+  const ks = [];
+  if (rep.bend > 0.02) ks.push('отгиб ~' + smartFmt(rep.bend) + ' мм');
+  if (rep.twist > 0.01) ks.push('кручение ~' + smartFmt(rep.twist) + ' мм');
+  if (rep.buckle >= 0.25) ks.push('продольный изгиб');
+  if (rep.chatter) ks.push('вибрация');
+  if (ks.length) {
+    const s = ks.join(', ');
+    bits.push(s.charAt(0).toUpperCase() + s.slice(1) + '.');
+  }
+  const tChanged = cut.doc < base.doc - 0.04 || cut.feedRough < base.feedRough - 0.008;
+  const vChanged = cut.vc < base.vc - 4;
+  if (tChanged) {
+    bits.push(
+      't ' +
+        smartFmt(cut.doc) +
+        ' и F ' +
+        smartFmt(cut.feedRough) +
+        ' вместо ' +
+        smartFmt(base.doc) +
+        ' / ' +
+        smartFmt(base.feedRough) +
+        ' — иначе уведёт.'
+    );
+  } else if (vChanged) {
+    bits.push('Vc ' + cut.vc + ' вместо ' + base.vc + ' — иначе вибрация.');
+  } else if (rep.level === 'mid' || rep.level === 'high') {
+    bits.push('При этом режиме деталь отжимает — снизьте t или поставьте центр.');
+  }
+  if (!rep.center && (rep.level === 'mid' || rep.level === 'high')) bits.push('Поставьте задний центр.');
+  if (rep.center && rep.chatter && rep.ld > 12) bits.push('Люнет на тонкой шейке.');
+  return bits.join(' ');
+}
+
+export function workFlex(part, probe, opt) {
+  const base = {
+    vc: probe.vc,
+    doc: probe.doc,
+    feedRough: probe.feedRough,
+    feedFinish: probe.feedFinish,
+  };
+  const st = (part && part.settings) || {};
+  const metal = metalById(st.metal) || metalById('st45');
+  let sigma = Number(st.sigma);
+  if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
+  const spans = flexSpans(part);
+  const freeze = !!(opt && opt.freeze);
+  if (!spans.length) {
+    return { ok: false, level: 'none', derated: false, kinds: [], notes: '', cut: base, table: base, mm: 0 };
+  }
+  const L = spans.reduce((a, s) => a + s.len, 0);
+  if (!(L > 8)) {
+    return { ok: false, level: 'none', derated: false, kinds: [], notes: '', cut: base, table: base, mm: 0 };
+  }
+  const center = !!st.backCenter;
+  let cut = { ...base };
+  let rep = flexReport(spans, center, metal, sigma, cut);
+  if (!freeze) {
+    if (rep.chatter) cut.vc = Math.max(35, Math.round((cut.vc * (center ? 0.9 : 0.82)) / 5) * 5);
+    for (let pass = 0; pass < 4; pass++) {
+      if (rep.forceScale >= 0.97) break;
+      const s = Math.sqrt(rep.forceScale);
+      cut = {
+        vc: cut.vc,
+        doc: Math.max(0.3, Math.round(cut.doc * s * 10) / 10),
+        feedRough: Math.max(0.05, Math.round(cut.feedRough * s * 100) / 100),
+        feedFinish: Math.max(0.04, Math.round(cut.feedFinish * Math.min(1, s * 1.08) * 100) / 100),
+      };
+      const next = flexReport(spans, center, metal, sigma, cut);
+      if (Math.abs(next.forceScale - 1) <= 0.04) {
+        rep = next;
+        break;
+      }
+      if (next.forceScale >= rep.forceScale - 0.02 && pass > 0) {
+        rep = next;
+        break;
+      }
+      rep = next;
+    }
+  }
+  const derated =
+    cut.doc < base.doc - 0.04 || cut.feedRough < base.feedRough - 0.008 || cut.vc < base.vc - 4;
+  return {
+    ok: true,
+    ...rep,
+    mm: rep.bend,
+    derated,
+    notes: flexNotes(rep, derated, base, cut),
+    cut,
+    table: base,
+  };
+}
+
 export function resolveCut(part) {
   const st = (part && part.settings) || {};
   const auto = st.cutMode !== 'manual';
@@ -360,8 +607,16 @@ export function resolveCut(part) {
     rho: metal ? metal.rho : null,
   };
   if (auto) {
-    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...extra, ...opt };
+    const flexed = workFlex(part, opt);
+    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...extra, ...flexed.cut, flex: flexed };
   }
+  const used = {
+    vc: pos(st.vc, opt.vc),
+    doc: pos(st.doc, opt.doc),
+    feedRough: pos(st.feedRough, opt.feedRough),
+    feedFinish: pos(st.feedFinish, opt.feedFinish),
+  };
+  const flexed = workFlex(part, used, { freeze: true });
   return {
     auto: false,
     metal: metal ? metal.id : 'custom',
@@ -370,10 +625,8 @@ export function resolveCut(part) {
     k,
     smax,
     ...extra,
-    vc: pos(st.vc, opt.vc),
-    doc: pos(st.doc, opt.doc),
-    feedRough: pos(st.feedRough, opt.feedRough),
-    feedFinish: pos(st.feedFinish, opt.feedFinish),
+    ...used,
+    flex: flexed,
   };
 }
 
@@ -1158,6 +1411,13 @@ export function solve(part) {
         smartFmt(cut.feedFinish) +
         '.',
     });
+    if (cut.flex && cut.flex.ok && cut.flex.notes && (cut.flex.derated || cut.flex.level === 'mid' || cut.flex.level === 'high')) {
+      issues.push({
+        level: cut.flex.level === 'high' ? 'warn' : 'info',
+        code: 'flex',
+        text: cut.flex.notes,
+      });
+    }
   }
 
   const rank = { error: 0, warn: 1, info: 2 };

@@ -254,6 +254,7 @@ export function buildCutPlan(part) {
     feedRough: cut.feedRough,
     feedFinish: cut.feedFinish,
     cutName: cut.name,
+    flexNote: cut.flex && cut.flex.ok ? cut.flex.notes : '',
   };
 }
 
@@ -310,6 +311,62 @@ export function planDurations(plan) {
   return durations(plan);
 }
 
+export function simLayout(w, h, plan) {
+  const L = Math.max(1, plan && plan.length ? plan.length : 1);
+  const rMax = Math.max(2, (plan && plan.stockD ? plan.stockD : 10) / 2);
+  const chuckRight = !!(plan && plan.chuckRight);
+  const centerOn = !!(plan && plan.backCenter);
+  const chuckPad = 28;
+  const freePad = centerOn ? 52 : 18;
+  const leftPad = chuckRight ? freePad : chuckPad;
+  const rightPad = chuckRight ? chuckPad : freePad;
+  const topRoom = 22;
+  const botRoom = centerOn ? 28 : 18;
+  const scaleZfit = (w - leftPad - rightPad) / L;
+  const scaleRfit = (h - topRoom - botRoom) / (2 * rMax + 4);
+  const scale = Math.max(0.35, Math.min(scaleZfit, scaleRfit));
+  const partW = L * scale;
+  const ox = leftPad + Math.max(0, (w - leftPad - rightPad - partW) / 2);
+  const cy = topRoom + (h - topRoom - botRoom) / 2;
+  return { L, rMax, chuckRight, centerOn, leftPad, rightPad, scaleZ: scale, scaleR: scale, ox, cy };
+}
+
+function drawSimCenter(ctx, xFace, cy, outward, endRpx) {
+  const into = -outward;
+  const holeLen = Math.min(13, Math.max(7, endRpx * 0.5));
+  const holeR = Math.min(holeLen * Math.tan(Math.PI / 6), Math.max(3.5, endRpx * 0.62));
+  const tipX = xFace + into * holeLen * 0.72;
+  const baseX = xFace + outward * 15;
+  const coneR = Math.abs(baseX - tipX) * Math.tan(Math.PI / 6);
+  ctx.beginPath();
+  ctx.moveTo(tipX, cy);
+  ctx.lineTo(baseX, cy - coneR);
+  ctx.lineTo(baseX, cy + coneR);
+  ctx.closePath();
+  ctx.fillStyle = '#d9d3c4';
+  ctx.fill();
+  ctx.strokeStyle = '#1c1e22';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(xFace, cy - holeR);
+  ctx.lineTo(tipX, cy);
+  ctx.lineTo(xFace, cy + holeR);
+  ctx.stroke();
+  const bodyLen = 13;
+  const bodyR = Math.max(4.5, coneR * 0.55);
+  const endX = baseX + outward * bodyLen;
+  const x0 = Math.min(baseX, endX);
+  ctx.fillStyle = '#c9c3b4';
+  ctx.fillRect(x0, cy - bodyR, bodyLen, bodyR * 2);
+  ctx.strokeRect(x0, cy - bodyR, bodyLen, bodyR * 2);
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '600 11px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText('центр', (xFace + endX) / 2, cy + Math.max(coneR, holeR) + 3);
+}
+
 export function drawSim(canvas, plan, stock, opt) {
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement;
@@ -331,15 +388,8 @@ export function drawSim(canvas, plan, stock, opt) {
     ctx.fillText(plan && plan.note ? plan.note : 'Нет контура', w / 2, h / 2);
     return;
   }
-  const L = plan.length;
-  const rMax = plan.stockD / 2;
-  const chuckRight = plan.chuckRight;
-  const leftPad = chuckRight ? 22 : 48;
-  const rightPad = chuckRight ? 48 : 22;
-  const scaleZ = (w - leftPad - rightPad) / L;
-  const scaleR = Math.min((h - 36) / (2 * rMax + 4), scaleZ * 2.2);
-  const ox = leftPad;
-  const cy = h / 2 + 4;
+  const lay = simLayout(w, h, plan);
+  const { L, rMax, chuckRight, scaleZ, scaleR, ox, cy } = lay;
   const Xz = (z) => (chuckRight ? ox + (-z) * scaleZ : ox + (L + z) * scaleZ);
   const Yr = (r) => cy - r * scaleR;
   const n = stock.od.length;
@@ -392,7 +442,7 @@ export function drawSim(canvas, plan, stock, opt) {
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(ox - 6, cy);
-  ctx.lineTo(w - (chuckRight ? leftPad : rightPad) + 6, cy);
+  ctx.lineTo(ox + L * scaleZ + 6, cy);
   ctx.stroke();
   ctx.restore();
 
@@ -409,6 +459,12 @@ export function drawSim(canvas, plan, stock, opt) {
   ctx.textAlign = chuckRight ? 'right' : 'left';
   ctx.textBaseline = 'bottom';
   ctx.fillText('патрон', chuckRight ? w - 8 : 8, cy - jawH - 2);
+
+  if (lay.centerOn) {
+    const freeZ = chuckRight ? -L : 0;
+    const endR = (stock.od[chuckRight ? stock.od.length - 1 : 0] || plan.stockD) / 2;
+    drawSimCenter(ctx, Xz(freeZ), cy, chuckRight ? -1 : 1, Math.max(6, endR * scaleR));
+  }
 
   const tool = stock.tool;
   if (tool && tool.x != null) {
@@ -432,7 +488,7 @@ export function drawSim(canvas, plan, stock, opt) {
     ctx.strokeStyle = 'rgba(60,55,48,0.18)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.ellipse(Xz(-L / 2), cy, 6, rMax * scaleR * 0.32, spin, 0, Math.PI * 2);
+    ctx.ellipse(Xz(-L / 2), cy, 6, Math.max(6, rMax * scaleR * 0.4), spin, 0, Math.PI * 2);
     ctx.stroke();
   }
 
