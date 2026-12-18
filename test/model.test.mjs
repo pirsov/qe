@@ -385,6 +385,13 @@ test('каталог резьб: метр, дюйм, труба, трапеци�
   const geom = threadGeom(m10);
   assert.ok(Math.abs(geom.minor - 8.376) < 0.02, 'minor ' + geom.minor);
   assert.equal(parseThreadText('M10x1,5').id, 'M10x1.5');
+  assert.equal(parseThreadText('M10×1-6g').id, 'M10x1');
+  assert.equal(parseThreadText('М10x1-66').id, 'M10x1');
+  assert.equal(parseThreadText('M6-6e').id, 'M6x1');
+  assert.equal(parseThreadText('M2:1'), null);
+  assert.equal(parseThreadText('М2:1'), null);
+  assert.equal(parseThreadText('M2L'), null);
+  assert.equal(parseThreadText('M1O×1-6g').id, 'M10x1');
   assert.equal(parseThreadText('Tr20x4').id, 'Tr20x4');
   assert.ok(threadById('G1/2') || THREADS.some((t) => t.family === 'g' && t.chip === 'G1/2'));
 });

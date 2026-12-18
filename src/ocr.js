@@ -1,6 +1,7 @@
 import { REC_CHARS } from './charset.js';
-import { adaptiveInk, eraseRuns, rotCW, glyphs, groupLines, splitSparse } from './ink.js';
+import { stretchGray, adaptiveInk, eraseRuns, thickenInk, rotCW, glyphs, groupLines, splitSparse, shaftBand } from './ink.js';
 import { parseLabel } from './readDrawing.js';
+import { parseThreadText } from './threads.js';
 
 let sessionPromise = null;
 
@@ -188,7 +189,9 @@ async function recBox(ink, w, part) {
     got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
     got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
   }
-  if (!got || got.score < 0.5 || !digitCount(got.text)) return null;
+  const digits = got ? digitCount(got.text) : 0;
+  if (!got || !digits) return null;
+  if (got.score < (digits >= 2 ? 0.38 : 0.5)) return null;
   return {
     text: got.text,
     score: got.score,
@@ -208,7 +211,7 @@ async function readOrientation(ink, w, h) {
   const boxes = glyphs(ink, w, h);
   const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 48);
+    .slice(0, 96);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
@@ -221,9 +224,15 @@ async function readOrientation(ink, w, h) {
 
 async function addSmallLabels(ink, w, h, labels) {
   const extras = glyphs(ink, w, h)
-    .filter((b) => b.area >= 12 && b.area <= 220 && b.x1 - b.x0 < 90 && b.y1 - b.y0 < 90 && !nearLabel(labels, b))
+    .filter((b) => {
+      const bw = b.x1 - b.x0;
+      const bh = b.y1 - b.y0;
+      if (b.area < 12 || b.area > 240 || bw >= 90 || bh >= 90) return false;
+      if (b.area / (bw * bh) > 0.82 && bw > 24 && bh > 24) return false;
+      return !nearLabel(labels, b);
+    })
     .sort((a, b) => b.area - a.area)
-    .slice(0, 24);
+    .slice(0, 48);
   for (const box of extras) {
     const got = await recBox(ink, w, box);
     if (got) labels.push(got);
@@ -233,21 +242,31 @@ async function addSmallLabels(ink, w, h, labels) {
 function orientScore(labels) {
   let score = 0;
   const diams = [];
+  const lens = [];
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
+    const th = parseThreadText(label.text);
+    if (th && th.d >= 4) score += 10;
     if (!item) continue;
-    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
+    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : item.kind === 'hole' ? 2 : 4;
     if (item.kind === 'd') diams.push(label.x);
+    if (item.kind === 'len' && item.n >= 20 && item.n <= 400) lens.push(item.n);
   }
   if (diams.length >= 2) {
     const xs = diams.slice().sort((a, b) => a - b);
     score += Math.min(24, (xs[xs.length - 1] - xs[0]) / 30);
   }
+  if (lens.length >= 2) {
+    const ns = lens.slice().sort((a, b) => a - b);
+    let nested = 0;
+    for (let i = 1; i < ns.length; i++) if (ns[i] > ns[i - 1] + 4) nested++;
+    score += nested * 3;
+  }
   return score;
 }
 
 export async function readPhoto(bitmap, onStatus) {
-  const maxSide = 1400;
+  const maxSide = 1800;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const w0 = Math.max(1, Math.round(bitmap.width * scale));
   const h0 = Math.max(1, Math.round(bitmap.height * scale));
@@ -262,7 +281,8 @@ export async function readPhoto(bitmap, onStatus) {
     const p = i * 4;
     gray[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) | 0;
   }
-  let cur = { ink: eraseRuns(adaptiveInk(gray, w0, h0), w0, h0, 45), w: w0, h: h0 };
+  const ink0 = thickenInk(eraseRuns(adaptiveInk(stretchGray(gray), w0, h0), w0, h0, 40), w0, h0);
+  let cur = { ink: ink0, w: w0, h: h0 };
   let best = { labels: [], score: -1, ink: cur.ink, w: cur.w, h: cur.h };
   for (let turn = 0; turn < 4; turn++) {
     if (onStatus) onStatus('Читаю чертёж, сторона ' + (turn + 1) + ' из 4…');
@@ -273,6 +293,22 @@ export async function readPhoto(bitmap, onStatus) {
     cur = rotCW(cur.ink, cur.w, cur.h);
   }
   if (onStatus) onStatus('Ищу фаску на уступах…');
+  const band = shaftBand(best.ink, best.w, best.h);
+  const y0 = Math.max(0, band.y0 - 60);
+  const y1 = Math.min(best.h - 1, band.y1 + 140);
+  if (y1 - y0 + 1 < best.h * 0.92) {
+    const nh = y1 - y0 + 1;
+    const crop = new Uint8Array(best.w * nh);
+    for (let y = 0; y < nh; y++) {
+      const src = (y0 + y) * best.w;
+      crop.set(best.ink.subarray(src, src + best.w), y * best.w);
+    }
+    const extra = await readOrientation(crop, best.w, nh);
+    for (const label of extra) {
+      label.y += y0;
+      if (!nearLabel(best.labels, { x0: label.x, x1: label.x, y0: label.y, y1: label.y })) best.labels.push(label);
+    }
+  }
   await addSmallLabels(best.ink, best.w, best.h, best.labels);
   return best.labels;
 }

@@ -62,11 +62,13 @@ import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
+import { shopTurnPlan } from './shop.js';
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
+const shopUi = { i: 0 };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -1965,6 +1967,7 @@ function mountTech(parent) {
   wrap.id = 'techRoot';
   wrap.innerHTML =
     '<div class="techbar">' +
+    '<button type="button" class="go" data-tech="shop">Начать точить</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
     '</div>' +
@@ -1976,6 +1979,11 @@ function mountTech(parent) {
     if (!b) return;
     const act = b.dataset.tech;
     const i = Number(b.dataset.i);
+    if (act === 'shop') {
+      shopUi.i = 0;
+      openSheet('shop');
+      return;
+    }
     if (act === 'build') {
       if (part.tech && part.tech.ops.length && !part.tech.auto && !confirm('Собрать маршрут заново? Правки пропадут.')) return;
       rebuildTech(part);
@@ -2047,6 +2055,71 @@ function mountTech(parent) {
     }
   });
   paintTech();
+}
+
+function paintShop() {
+  const root = document.getElementById('shopRoot');
+  if (!root) return;
+  const cards = shopTurnPlan(part);
+  if (shopUi.i < 0) shopUi.i = 0;
+  if (shopUi.i >= cards.length) shopUi.i = Math.max(0, cards.length - 1);
+  const card = cards[shopUi.i];
+  const n = cards.length;
+  const i = shopUi.i;
+  if (!card) {
+    root.innerHTML = '<div class="shopempty">Нет что точить.</div>';
+    return;
+  }
+  root.innerHTML =
+    '<div class="shopprog">' +
+    (i + 1) +
+    ' / ' +
+    n +
+    '</div>' +
+    '<div class="shopcard shop-' +
+    card.kind +
+    '">' +
+    '<div class="shoptitle">' +
+    escHtml(card.title) +
+    '</div>' +
+    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+    (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
+    '</div>' +
+    '<div class="shopnav">' +
+    '<button type="button" data-shop="prev"' +
+    (i <= 0 ? ' disabled' : '') +
+    '>Назад</button>' +
+    '<button type="button" class="go" data-shop="next">' +
+    (i >= n - 1 ? 'Готово' : 'Сделано') +
+    '</button>' +
+    '</div>';
+}
+
+function mountShop(parent) {
+  shopUi.i = 0;
+  const wrap = document.createElement('div');
+  wrap.id = 'shopRoot';
+  parent.appendChild(wrap);
+  wrap.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-shop]');
+    if (!b) return;
+    const cards = shopTurnPlan(part);
+    if (b.dataset.shop === 'prev') {
+      shopUi.i = Math.max(0, shopUi.i - 1);
+      paintShop();
+      return;
+    }
+    if (b.dataset.shop === 'next') {
+      if (shopUi.i >= cards.length - 1) {
+        closeSheet();
+        return;
+      }
+      shopUi.i += 1;
+      paintShop();
+    }
+  });
+  paintShop();
 }
 
 function rebuildGost() {
@@ -2214,7 +2287,15 @@ function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
   document.getElementById('sheetTitle').textContent =
-    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : sheet === 'gost' ? 'Чертёж ГОСТ' : 'УП';
+    sheet === 'notes'
+      ? 'Замечания'
+      : sheet === 'route'
+        ? 'Технология'
+        : sheet === 'gost'
+          ? 'Чертёж ГОСТ'
+          : sheet === 'shop'
+            ? 'Точить'
+            : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';
   const canPng = sheet === 'gost';
@@ -2223,6 +2304,7 @@ function showSheet() {
   if (sheetBuilt === sheet) {
     if (sheet === 'notes') fillNotes();
     else if (sheet === 'route') paintTech();
+    else if (sheet === 'shop') paintShop();
     else if (sheet === 'gost') {
       rebuildGost();
       paintGostChrome();
@@ -2235,6 +2317,10 @@ function showSheet() {
   body.innerHTML = '';
   if (sheet === 'route') {
     mountTech(body);
+    return;
+  }
+  if (sheet === 'shop') {
+    mountShop(body);
     return;
   }
   if (sheet === 'gost') {
@@ -2359,6 +2445,12 @@ async function onPhoto(file) {
       scanHint = text;
       render();
     });
+    window.__tokarLastLabels = (labels || []).map((l) => ({
+      t: String(l.text || ''),
+      s: Math.round((l.score || 0) * 1000) / 1000,
+      x: Math.round(l.x || 0),
+      y: Math.round(l.y || 0),
+    }));
     const built = labelsToPart(labels);
     if (!built.steps.length) {
       scanHint = built.notes[0] || 'На снимке не разобрал диаметры.';
@@ -2370,6 +2462,7 @@ async function onPhoto(file) {
     next.overall = built.overall;
     next.chamferLeft = built.chamferLeft || null;
     next.chamferRight = built.chamferRight || null;
+    next.hole = built.hole || null;
     part = next;
     undo = [];
     typed = false;

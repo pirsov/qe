@@ -15,8 +15,37 @@ function integral(gray, w, h) {
   return ii;
 }
 
+export function stretchGray(gray) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const n = gray.length;
+  const loAt = n * 0.03;
+  const hiAt = n * 0.97;
+  let acc = 0;
+  let lo = 0;
+  let hi = 255;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= loAt && lo === 0) lo = i;
+    if (acc >= hiAt) {
+      hi = i;
+      break;
+    }
+  }
+  if (hi <= lo + 10) return gray;
+  const out = new Uint8Array(gray.length);
+  const k = 255 / (hi - lo);
+  for (let i = 0; i < gray.length; i++) {
+    let v = (gray[i] - lo) * k;
+    if (v < 0) v = 0;
+    else if (v > 255) v = 255;
+    out[i] = v;
+  }
+  return out;
+}
+
 export function adaptiveInk(gray, w, h) {
-  const r = 28;
+  const r = 32;
   const ii = integral(gray, w, h);
   const stride = w + 1;
   const out = new Uint8Array(w * h);
@@ -34,8 +63,21 @@ export function adaptiveInk(gray, w, h) {
   return out;
 }
 
+export function thickenInk(ink, w, h) {
+  const out = ink.slice();
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      if (ink[row + x]) continue;
+      if (ink[row + x - 1] || ink[row + x + 1] || ink[row - w + x] || ink[row + w + x]) out[row + x] = 1;
+    }
+  }
+  return out;
+}
+
 export function eraseRuns(ink, w, h, minLen) {
   const out = ink.slice();
+  const minV = Math.max(minLen * 2, 80);
   for (let y = 0; y < h; y++) {
     const row = y * w;
     let x = 0;
@@ -46,7 +88,15 @@ export function eraseRuns(ink, w, h, minLen) {
       }
       const x0 = x;
       while (x < w && out[row + x]) x++;
-      if (x - x0 >= minLen) out.fill(0, row + x0, row + x);
+      if (x - x0 < minLen) continue;
+      for (let xx = x0; xx < x; xx++) {
+        let t = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const yy = y + dy;
+          if (yy >= 0 && yy < h && ink[yy * w + xx]) t++;
+        }
+        if (t <= 2) out[row + xx] = 0;
+      }
     }
   }
   for (let x = 0; x < w; x++) {
@@ -58,8 +108,14 @@ export function eraseRuns(ink, w, h, minLen) {
       }
       const y0 = y;
       while (y < h && out[y * w + x]) y++;
-      if (y - y0 >= minLen) {
-        for (let yy = y0; yy < y; yy++) out[yy * w + x] = 0;
+      if (y - y0 < minV) continue;
+      for (let yy = y0; yy < y; yy++) {
+        let t = 0;
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < w && ink[yy * w + xx]) t++;
+        }
+        if (t <= 2) out[yy * w + x] = 0;
       }
     }
   }
@@ -74,6 +130,41 @@ export function rotCW(ink, w, h) {
     }
   }
   return { ink: out, w: h, h: w };
+}
+
+export function shaftBand(ink, w, h) {
+  const score = new Float64Array(h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let run = 0;
+    let long = 0;
+    let inkc = 0;
+    for (let x = 0; x < w; x++) {
+      if (ink[row + x]) {
+        run++;
+        inkc++;
+      } else {
+        if (run >= 36) long += run;
+        run = 0;
+      }
+    }
+    if (run >= 36) long += run;
+    score[y] = long * 2 + inkc * 0.04;
+  }
+  let best = -1;
+  let bestY = (h * 0.28) | 0;
+  for (let y = 8; y < h - 8; y++) {
+    const s = score[y - 3] + score[y] + score[y + 3];
+    if (s > best) {
+      best = s;
+      bestY = y;
+    }
+  }
+  return {
+    y0: Math.max(0, bestY - 240),
+    y1: Math.min(h - 1, bestY + 200),
+    y: bestY,
+  };
 }
 
 export function glyphs(ink, w, h) {
@@ -140,8 +231,12 @@ export function glyphs(ink, w, h) {
   for (const [x0, x1, y0, y1, area] of groups.values()) {
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (area < 18 || bw < 3 || bh < 5) continue;
+    if (area < 14 || bw < 3 || bh < 5) continue;
     if (bw > 450 || bh > 300) continue;
+    const fill = area / (bw * bh);
+    if (fill > 0.88 && bw > 36 && bh > 36) continue;
+    const ar = bw / bh;
+    if (ar > 14 || ar < 0.07) continue;
     boxes.push({ x0, y0, x1, y1, area });
   }
   return boxes;

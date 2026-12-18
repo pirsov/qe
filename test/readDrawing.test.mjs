@@ -281,6 +281,82 @@ test('карта эскизов: 64-85-130, Ø8 C5 −0,2, 45° и R0,5', () => 
   assert.equal(built.overall.len, 130);
 });
 
+test('чертёж вала: 40-64-85-130, M10×1 и M6, разрез не путает Ø', () => {
+  const built = labelsToPart([
+    { text: 'Φ18', score: 0.9, x: 80, y: 40 },
+    { text: 'Ø8', score: 0.9, x: 280, y: 30 },
+    { text: 'M10×1-6g', score: 0.88, x: 180, y: 18 },
+    { text: 'M6-6e', score: 0.86, x: 380, y: 18 },
+    { text: '3×45° 2 фаски', score: 0.85, x: 40, y: 16 },
+    { text: '34', score: 0.9, x: 70, y: 12 },
+    { text: '11', score: 0.8, x: 120, y: 12 },
+    { text: '20', score: 0.9, x: 80, y: 70 },
+    { text: '40', score: 0.92, x: 400, y: 50 },
+    { text: '64±0,2', score: 0.95, x: 360, y: 62 },
+    { text: '85', score: 0.9, x: 280, y: 76 },
+    { text: '130', score: 0.93, x: 250, y: 90 },
+    { text: 'R0,5', score: 0.86, x: 320, y: 28 },
+    { text: '45°', score: 0.9, x: 300, y: 46 },
+    { text: '25min', score: 0.84, x: 370, y: 14 },
+    { text: '2отв. Ф5', score: 0.8, x: 100, y: 400 },
+    { text: 'отв. Ф7А3', score: 0.8, x: 180, y: 420 },
+    { text: 'R3', score: 0.8, x: 200, y: 410 },
+    { text: '90°', score: 0.88, x: 420, y: 620 },
+    { text: '3,5+0,2-0,5', score: 0.8, x: 90, y: 650 },
+    { text: 'для разм.8А4', score: 0.7, x: 140, y: 88 },
+  ]);
+  assert.equal(built.steps.length, 4);
+  assert.equal(built.steps[0].d, 18);
+  assert.equal(built.steps[0].lenMode, 'rest');
+  assert.equal(built.steps[1].d, 10);
+  assert.ok(built.steps[1].thread);
+  assert.equal(built.steps[1].thread.d, 10);
+  assert.equal(built.steps[1].thread.pitch, 1);
+  assert.equal(built.steps[2].d, 8);
+  assert.equal(built.steps[3].d, 6);
+  assert.ok(built.steps[3].thread);
+  assert.equal(built.steps[3].thread.d, 6);
+  assert.equal(built.steps[3].thread.len, 25);
+  assert.equal(built.overall.len, 130);
+  assert.equal(built.steps[1].len, 21);
+  assert.equal(built.steps[2].len, 24);
+  assert.equal(built.steps[3].len, 40);
+  assert.ok(built.chamferLeft && built.chamferLeft.c === 3);
+  assert.ok(!built.steps.some((s) => s.d === 5 || s.d === 7));
+  assert.ok(built.hole && built.hole.d === 5);
+  assert.equal(parseLabel('90°', 0.9), null);
+  assert.equal(parseLabel('25min', 0.9).kind, 'tlen');
+  assert.equal(parseLabel('3×45° 2 фаски', 0.9).c, 3);
+  assert.equal(parseLabel('018', 0.9).kind, 'd');
+  assert.equal(parseLabel('018', 0.9).n, 18);
+  assert.equal(parseLabel('08', 0.9).kind, 'd');
+  assert.equal(parseLabel('08', 0.9).n, 8);
+  assert.equal(parseLabel('98', 0.99).kind, 'd');
+  assert.equal(parseLabel('98', 0.99).n, 8);
+  assert.equal(parseLabel('o06', 0.81).kind, 'd');
+  assert.equal(parseLabel('o06', 0.81).n, 6);
+  assert.equal(parseLabel('6422', 0.74).kind, 'len');
+  assert.equal(parseLabel('6422', 0.74).n, 64);
+  assert.equal(parseLabel('816', 0.86), null);
+});
+
+test('масштаб M2:1 на разрезе A-A не делает ступень Ø2', () => {
+  const built = labelsToPart([
+    { text: 'Φ18', score: 0.9, x: 80, y: 40 },
+    { text: 'Ø8', score: 0.9, x: 280, y: 30 },
+    { text: 'M10×1-6g', score: 0.88, x: 180, y: 18 },
+    { text: 'M6-6e', score: 0.86, x: 380, y: 18 },
+    { text: '40', score: 0.92, x: 400, y: 50 },
+    { text: '64', score: 0.95, x: 360, y: 62 },
+    { text: '85', score: 0.9, x: 280, y: 76 },
+    { text: '130', score: 0.93, x: 250, y: 90 },
+    { text: 'M2:1', score: 0.95, x: 420, y: 620 },
+    { text: 'A-A', score: 0.8, x: 400, y: 600 },
+  ]);
+  assert.ok(!built.steps.some((s) => s.d === 2));
+  assert.equal(built.steps.length, 4);
+});
+
 test('подпись M12 ставит резьбу на ближайшую ступень', () => {
   const built = labelsToPart([
     { text: 'Ø20', score: 0.9, x: 40, y: 40 },

@@ -333,9 +333,9 @@
   #cutPanel .tools { margin-top: 0; }
   #cutManual.tools { margin-top: 8px; }
   #cutPanel [hidden] { display: none !important; }
-  .techbar { display: flex; gap: 6px; margin: 0 0 8px; }
+  .techbar { display: flex; gap: 6px; margin: 0 0 8px; flex-wrap: wrap; }
   .techbar button {
-    height: 32px;
+    height: 36px;
     padding: 0 10px;
     border: none;
     border-radius: 8px;
@@ -343,6 +343,52 @@
     color: var(--txt);
     font-size: 13px;
   }
+  .techbar button.go {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 750;
+    font-size: 15px;
+    flex: 1 1 100%;
+    height: 44px;
+  }
+  #shopRoot { padding: 4px 0 16px; }
+  .shopprog { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .shopcard {
+    background: var(--panel2);
+    border-radius: 16px;
+    padding: 18px 14px 16px;
+    min-height: 180px;
+  }
+  .shopcard.shop-stop { box-shadow: inset 4px 0 0 var(--err); }
+  .shopcard.shop-wait { box-shadow: inset 4px 0 0 var(--warn); }
+  .shoptitle { font-size: 18px; font-weight: 700; }
+  .shopsize {
+    font-size: 48px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin: 10px 0 8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+  }
+  .shopline { font-size: 17px; line-height: 1.35; }
+  .shophint { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .shopnav {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .shopnav button {
+    height: 52px;
+    border: none;
+    border-radius: 12px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 17px;
+  }
+  .shopnav button.go { background: var(--accent); color: #1a1204; font-weight: 750; }
+  .shopnav button:disabled { opacity: 0.35; }
+  .shopempty { color: var(--muted); padding: 20px 8px; }
   .opgap {
     display: flex;
     justify-content: center;
@@ -1074,18 +1120,32 @@ function newThread(step) {
 function parseThreadText(text) {
   const s = String(text || '')
     .replace(/,/g, '.')
-    .replace(/х/gi, 'x')
-    .replace(/×/g, 'x')
+    .replace(/[хХ×*·]/g, 'x')
+    .replace(/[Мм](?=\s*\d)/g, 'M')
+    .replace(/M\s*(\d)[OoОо](?=\D|$)/g, 'M$10')
+    .replace(/\s+/g, ' ')
     .trim();
-  let m = s.match(/\bM\s*(\d+(?:\.\d+)?)\s*(?:x\s*(\d+(?:\.\d+)?))?/i);
+  if (/M\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(s)) return null;
+  let m = s.match(/(?:^|[^A-Za-zА-Яа-я])M\s*(\d+(?:\.\d+)?)\s*(?:x\s*(\d+(?:\.\d+)?))?/i);
   if (m) {
+    const tail = s.slice((m.index || 0) + m[0].length);
+    if (/^[A-Za-zА-Яа-я]/.test(tail)) return null;
     const d = Number(m[1]);
-    const p = m[2] ? Number(m[2]) : null;
+    let p = m[2] ? Number(m[2]) : null;
+    if (p && p >= 10 && p <= 99 && String(m[2]).length === 2) {
+      const maybe = Number(String(m[2])[0] + '.' + String(m[2])[1]);
+      if (maybe >= 0.25 && maybe <= 8) p = maybe;
+    }
+    const looksReal = p != null || /-\s*\d\s*[gGhHeE]/.test(s);
+    if (d < 1.6 || d > 80) return null;
+    if (d < 4 && !looksReal) return null;
     const pool = THREADS.filter((t) => t.family === 'metric' && Math.abs(t.d - d) < 0.05);
     if (!pool.length) return null;
     if (p) {
       const hit = pool.find((t) => Math.abs(t.pitch - p) < 0.02);
       if (hit) return hit;
+      const coarse = pool.find((t) => t.coarse) || pool[0];
+      if (Math.abs((coarse && coarse.pitch) - p) < 0.15) return coarse;
     }
     return pool.find((t) => t.coarse) || pool[0];
   }
@@ -4676,6 +4736,225 @@ function turningOpNos(ops) {
     .filter(Boolean);
 }
 
+// Карточки «Начать точить» для универсала: что точить сейчас, без маршрута и термо.
+
+
+
+
+
+function stepLen(solved, i) {
+  const st = solved.steps[i];
+  if (!st || st.len == null) return null;
+  return st.len;
+}
+
+function holdOf(solved, i) {
+  const st = solved.steps[i];
+  if (!st) return null;
+  return st.dHold != null ? st.dHold : null;
+}
+
+function fromTail(part) {
+  return !part.settings || part.settings.chuck !== 'right';
+}
+
+function stepOrder(n, tail) {
+  const idx = [];
+  if (tail) {
+    for (let i = n - 1; i >= 0; i--) idx.push(i);
+  } else {
+    for (let i = 0; i < n; i++) idx.push(i);
+  }
+  return idx;
+}
+
+function pushCard(cards, row) {
+  cards.push({
+    id: 'c' + (cards.length + 1),
+    kind: row.kind || 'turn',
+    title: row.title || 'Точи',
+    size: row.size || '',
+    line: row.line || '',
+    hint: row.hint || '',
+    stepIndex: row.stepIndex == null ? -1 : row.stepIndex,
+  });
+}
+
+function emitTurns(cards, part, solved, analysis, rough) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  if (!n) return;
+  const allow = rough ? analysis.allow.rough : 0;
+  const tail = fromTail(part);
+  const order = stepOrder(n, tail);
+  for (const i of order) {
+    const s = steps[i];
+    const st = solved.steps[i];
+    if (!st || !st.machined) continue;
+    const hold = holdOf(solved, i);
+    const len = stepLen(solved, i);
+    if (!(hold > 0) && !(s.d > 0)) continue;
+    const nom = hold != null ? hold : s.d;
+    const cut = rough && allow > 0 ? Math.round((nom + 2 * allow) * 10) / 10 : nom;
+    let line = '';
+    if (len > 0) line += 'длина ' + smartFmt(len);
+    if (rough && allow > 0) {
+      line += (line ? ' · ' : '') + 'начерно, оставь ' + smartFmt(allow) + ' на сторону';
+    } else {
+      line += (line ? ' · ' : '') + 'держи ' + smartFmt(nom);
+    }
+    const hint = tail ? 'с хвоста' : 'со стороны патрона';
+    pushCard(cards, {
+      kind: 'turn',
+      title: rough ? 'Точи начерно' : 'Точи в размер',
+      size: 'Ø' + smartFmt(cut),
+      line,
+      hint,
+      stepIndex: i,
+    });
+    if (s.chamfer && s.chamfer.c > 0 && !rough) {
+      pushCard(cards, {
+        kind: 'chamfer',
+        title: 'Фаска',
+        size: smartFmt(s.chamfer.c) + '×' + smartFmt(s.chamfer.ang || 45) + '°',
+        line: 'на уступе Ø' + smartFmt(nom),
+        hint: '',
+        stepIndex: i,
+      });
+    }
+    if (s.thread && s.thread.d > 0 && !rough) {
+      let tline = 'по шейке Ø' + smartFmt(nom);
+      if (s.thread.len > 0) tline += ', длина ' + smartFmt(s.thread.len);
+      pushCard(cards, {
+        kind: 'thread',
+        title: 'Резьба',
+        size: threadLabel(s.thread),
+        line: tline,
+        hint: 'плашка / резец, не с УП',
+        stepIndex: i,
+      });
+    }
+  }
+  if (part.chamferLeft && part.chamferLeft.c > 0 && !rough) {
+    pushCard(cards, {
+      kind: 'chamfer',
+      title: 'Фаска слева',
+      size: smartFmt(part.chamferLeft.c) + '×' + smartFmt(part.chamferLeft.ang || 45) + '°',
+      line: 'левый торец',
+      hint: '',
+    });
+  }
+  if (part.chamferRight && part.chamferRight.c > 0 && !rough) {
+    pushCard(cards, {
+      kind: 'chamfer',
+      title: 'Фаска справа',
+      size: smartFmt(part.chamferRight.c) + '×' + smartFmt(part.chamferRight.ang || 45) + '°',
+      line: 'правый торец',
+      hint: '',
+    });
+  }
+}
+
+function shopTurnPlan(part) {
+  const cards = [];
+  const steps = (part && part.steps) || [];
+  if (!steps.length) {
+    pushCard(cards, {
+      kind: 'wait',
+      title: 'Нет ступеней',
+      size: '',
+      line: 'Снимите чертёж или наберите Ø. Потом снова «Начать точить».',
+      hint: '',
+    });
+    return cards;
+  }
+  const solved = solve(part);
+  const analysis = analyzeTech(part);
+  const tech = ensureTech(part);
+  const ops = tech.ops || [];
+  const hasHeat = ops.some((o) => o.kind === 'heat');
+  const tail = fromTail(part);
+
+  const chuckD = analysis.geom && analysis.geom.Dmax;
+  pushCard(cards, {
+    kind: 'face',
+    title: tail ? 'Зажми, подрежь хвост' : 'Зажми, подрежь у патрона',
+    size: chuckD ? 'Ø' + smartFmt(chuckD) : '',
+    line: tail
+      ? 'Большой Ø в патроне. Подрежь торец с хвоста.'
+      : 'Тонкий в патроне. Подрежь торец у патрона.',
+    hint: analysis.geom && analysis.geom.slender >= 6 ? 'Задний центр' : '',
+  });
+
+  const turnOps = ops.filter((o) => o.kind === 'turn');
+  let emittedRough = false;
+  for (const op of ops) {
+    if (op.kind === 'stock') continue;
+    if (op.kind === 'turn') {
+      const rough = /черн/.test(op.title || '');
+      if (!hasHeat && turnOps.length > 1 && rough) continue;
+      if (rough) emittedRough = true;
+      emitTurns(cards, part, solved, analysis, !!(hasHeat && rough));
+      continue;
+    }
+    if (op.kind === 'heat') {
+      pushCard(cards, {
+        kind: 'stop',
+        title: 'Стой — термо',
+        size: op.title ? op.title.replace(/^Термическая,\s*/i, '') : 'термо',
+        line: 'Сдай на термо. Дальше не точи.',
+        hint: 'После термо — правка, потом чистовая',
+      });
+      continue;
+    }
+    if (op.kind === 'bench') {
+      pushCard(cards, {
+        kind: 'wait',
+        title: 'Правка',
+        size: '',
+        line: 'Слесарю. Сам не гни. Потом чистовая.',
+        hint: '',
+      });
+      continue;
+    }
+    if (op.kind === 'drill' && part.hole && part.hole.d > 0) {
+      pushCard(cards, {
+        kind: 'drill',
+        title: 'Сверли',
+        size: 'Ø' + smartFmt(part.hole.d),
+        line: part.hole.through ? 'сквозное' : part.hole.depth > 0 ? 'глубина ' + smartFmt(part.hole.depth) : '',
+        hint: '',
+      });
+      continue;
+    }
+    if (op.kind === 'inspect') {
+      pushCard(cards, {
+        kind: 'check',
+        title: 'Проверь',
+        size: 'готово',
+        line: 'Ø, длины, фаски' + (steps.some((s) => s.thread) ? ', резьбу' : '') + '. Середина поля.',
+        hint: '',
+      });
+    }
+  }
+
+  if (!turnOps.length) emitTurns(cards, part, solved, analysis, false);
+  if (!emittedRough && hasHeat && !cards.some((c) => c.kind === 'turn')) {
+    emitTurns(cards, part, solved, analysis, true);
+  }
+
+  if (!cards.some((c) => c.kind === 'check')) {
+    pushCard(cards, {
+      kind: 'check',
+      title: 'Проверь',
+      size: 'готово',
+      line: 'Сверь с чертежом. Середина поля.',
+      hint: '',
+    });
+  }
+  return cards;
+}
+
 // Чертёж ГОСТ 2.109 / 2.307: виды, размеры, надпись, эскизы операций.
 // Итоговый лист на бумаге рисует человек. Здесь — всё до этого.
 
@@ -7748,8 +8027,37 @@ function integral(gray, w, h) {
   return ii;
 }
 
+function stretchGray(gray) {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  const n = gray.length;
+  const loAt = n * 0.03;
+  const hiAt = n * 0.97;
+  let acc = 0;
+  let lo = 0;
+  let hi = 255;
+  for (let i = 0; i < 256; i++) {
+    acc += hist[i];
+    if (acc >= loAt && lo === 0) lo = i;
+    if (acc >= hiAt) {
+      hi = i;
+      break;
+    }
+  }
+  if (hi <= lo + 10) return gray;
+  const out = new Uint8Array(gray.length);
+  const k = 255 / (hi - lo);
+  for (let i = 0; i < gray.length; i++) {
+    let v = (gray[i] - lo) * k;
+    if (v < 0) v = 0;
+    else if (v > 255) v = 255;
+    out[i] = v;
+  }
+  return out;
+}
+
 function adaptiveInk(gray, w, h) {
-  const r = 28;
+  const r = 32;
   const ii = integral(gray, w, h);
   const stride = w + 1;
   const out = new Uint8Array(w * h);
@@ -7767,8 +8075,21 @@ function adaptiveInk(gray, w, h) {
   return out;
 }
 
+function thickenInk(ink, w, h) {
+  const out = ink.slice();
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      if (ink[row + x]) continue;
+      if (ink[row + x - 1] || ink[row + x + 1] || ink[row - w + x] || ink[row + w + x]) out[row + x] = 1;
+    }
+  }
+  return out;
+}
+
 function eraseRuns(ink, w, h, minLen) {
   const out = ink.slice();
+  const minV = Math.max(minLen * 2, 80);
   for (let y = 0; y < h; y++) {
     const row = y * w;
     let x = 0;
@@ -7779,7 +8100,15 @@ function eraseRuns(ink, w, h, minLen) {
       }
       const x0 = x;
       while (x < w && out[row + x]) x++;
-      if (x - x0 >= minLen) out.fill(0, row + x0, row + x);
+      if (x - x0 < minLen) continue;
+      for (let xx = x0; xx < x; xx++) {
+        let t = 0;
+        for (let dy = -2; dy <= 2; dy++) {
+          const yy = y + dy;
+          if (yy >= 0 && yy < h && ink[yy * w + xx]) t++;
+        }
+        if (t <= 2) out[row + xx] = 0;
+      }
     }
   }
   for (let x = 0; x < w; x++) {
@@ -7791,8 +8120,14 @@ function eraseRuns(ink, w, h, minLen) {
       }
       const y0 = y;
       while (y < h && out[y * w + x]) y++;
-      if (y - y0 >= minLen) {
-        for (let yy = y0; yy < y; yy++) out[yy * w + x] = 0;
+      if (y - y0 < minV) continue;
+      for (let yy = y0; yy < y; yy++) {
+        let t = 0;
+        for (let dx = -2; dx <= 2; dx++) {
+          const xx = x + dx;
+          if (xx >= 0 && xx < w && ink[yy * w + xx]) t++;
+        }
+        if (t <= 2) out[yy * w + x] = 0;
       }
     }
   }
@@ -7807,6 +8142,41 @@ function rotCW(ink, w, h) {
     }
   }
   return { ink: out, w: h, h: w };
+}
+
+function shaftBand(ink, w, h) {
+  const score = new Float64Array(h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    let run = 0;
+    let long = 0;
+    let inkc = 0;
+    for (let x = 0; x < w; x++) {
+      if (ink[row + x]) {
+        run++;
+        inkc++;
+      } else {
+        if (run >= 36) long += run;
+        run = 0;
+      }
+    }
+    if (run >= 36) long += run;
+    score[y] = long * 2 + inkc * 0.04;
+  }
+  let best = -1;
+  let bestY = (h * 0.28) | 0;
+  for (let y = 8; y < h - 8; y++) {
+    const s = score[y - 3] + score[y] + score[y + 3];
+    if (s > best) {
+      best = s;
+      bestY = y;
+    }
+  }
+  return {
+    y0: Math.max(0, bestY - 240),
+    y1: Math.min(h - 1, bestY + 200),
+    y: bestY,
+  };
 }
 
 function glyphs(ink, w, h) {
@@ -7873,8 +8243,12 @@ function glyphs(ink, w, h) {
   for (const [x0, x1, y0, y1, area] of groups.values()) {
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (area < 18 || bw < 3 || bh < 5) continue;
+    if (area < 14 || bw < 3 || bh < 5) continue;
     if (bw > 450 || bh > 300) continue;
+    const fill = area / (bw * bh);
+    if (fill > 0.88 && bw > 36 && bh > 36) continue;
+    const ar = bw / bh;
+    if (ar > 14 || ar < 0.07) continue;
     boxes.push({ x0, y0, x1, y1, area });
   }
   return boxes;
@@ -7999,7 +8373,11 @@ function stripTech(text) {
 }
 
 function isFootnote(text) {
-  return /справ|cnpab|размер|p03mep|pa3mep/i.test(text);
+  return /справ|cnpab|размер|p03mep|pa3mep|разм\./i.test(text);
+}
+
+function isHoleText(text) {
+  return /отв|otв|отв\.|2отв/i.test(text);
 }
 
 function num(raw) {
@@ -8041,8 +8419,13 @@ function tidy(text) {
   });
   // 8C5 в конце — запятая (Ø8,5). 8C5-0,2 — посадка C5, запятую не ставить.
   s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d(?:[.,]\d+)?(?:\s*\*?\s*$))/g, ',');
-  s = s.replace(/^[9pqoOdDgGфΦ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
+  s = s.replace(/^[фΦφø⌀]\s*(?=\d)/, 'Ø');
+  s = s.replace(/^[9pqoOdDgGфΦφ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
   if (/^9\d/.test(s) && (FIT.test(s) || /[,.*]|\[\d/.test(s))) s = s.replace(/^9/, 'Ø');
+  if (/^9[4-9](?:\s|$)/.test(s)) s = 'Ø' + s.slice(1);
+  if (/^0(?:[1-9]\d|[4-9])(?:[.,]\d)?(?:\s|$)/.test(s)) s = 'Ø' + s.slice(1);
+  s = s.replace(/^[oODсС]\s*(?=\d)/, 'Ø');
+  s = s.replace(/^[.\-–—]+\s*/, '');
   return s;
 }
 
@@ -8076,7 +8459,8 @@ const CHAMFER_ANGLES = [15, 20, 30, 45, 60, 75];
 
 function parseChamferLabel(raw) {
   const t = String(raw).replace(/,/g, '.').trim();
-  const pair = t.match(/^(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*$/i);
+  const hasDeg = /[°º]|град/.test(t);
+  const pair = t.match(/(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*/i);
   if (pair) {
     const a = Number(pair[1]);
     const b = Number(pair[2]);
@@ -8085,7 +8469,7 @@ function parseChamferLabel(raw) {
     if (b >= 10 && b <= 80 && a > 0 && a <= 12) {
       c = a;
       ang = b;
-    } else if (a >= 10 && a <= 80 && b > 0 && b <= 12) {
+    } else if (hasDeg && a >= 10 && a <= 80 && b > 0 && b <= 12) {
       c = b;
       ang = a;
     } else return null;
@@ -8109,8 +8493,20 @@ function parseLabel(text, score) {
   const src = String(text || '');
   const raw = tidy(src).trim();
   if (!raw || isFootnote(raw)) return null;
+  if (parseThreadText(src)) return null;
+  if (isHoleText(src)) {
+    const hm =
+      src.match(/[фφø⌀Ø]\s*(\d{1,3})(?:[.,](\d))?/i) ||
+      src.match(/(\d{1,3})(?:[.,](\d))?/);
+    if (hm) {
+      const n = hm[2] != null ? Number(hm[1] + '.' + hm[2]) : Number(hm[1]);
+      if (n >= 1 && n <= 40) return { kind: 'hole', n, dec: hm[2] != null ? 1 : 0 };
+    }
+    return null;
+  }
   const chamfer = parseChamferLabel(raw);
   if (chamfer) return chamfer;
+  if (/[°º]|град/.test(src)) return null;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   let body = rest.replace(/\s+/g, ' ').trim();
@@ -8118,7 +8514,7 @@ function parseLabel(text, score) {
   const commaWasC = /(?<=\d)\s*[cCсС]\s*\d/.test(src) && !/[+\-±]\s*\d/.test(src);
   body = stripFit(body).replace(/\s+/g, ' ').trim();
   const fillet = /^r(?:o|0|\s)*[,.]?\s*\d/i.test(body);
-  const prefix = /^(?:[pрфφø⌀$Ø]|g(?=\d))/i.test(body);
+  const prefix = /^(?:[pрфφΦø⌀$ØoO]|g(?=\d))/i.test(body);
   const star = /\*/.test(raw);
   let found = null;
   if (fillet) {
@@ -8144,6 +8540,16 @@ function parseLabel(text, score) {
     const cut = Number(packed.slice(0, 2) + '.' + packed.slice(2, 3));
     if (cut >= 3 && cut <= 80) found = { n: cut, dec: 1 };
   }
+  if (/min\b|мин\.?|m1n|mn\b/i.test(src) && !fillet && !diameter) {
+    return { kind: 'tlen', n: found.n, dec: found.dec };
+  }
+  if (!fillet && !diameter && found.dec === 0 && found.n >= 1000 && found.n <= 9999) {
+    const rawN = String(Math.round(found.n));
+    const a = Number(rawN.slice(0, 2));
+    const b = Number(rawN.slice(2));
+    if (a >= 16 && a <= 99 && b >= 2 && b <= 25) found = { n: a, dec: 0 };
+  }
+  if (!fillet && !diameter && found.n > 600) return null;
   if (!fillet && !diameter && !devs.length && !tech && !star && found.n >= 0.4 && found.n <= 6) {
     return { kind: 'chamferc', n: found.n, c: found.n, dec: found.dec };
   }
@@ -8195,8 +8601,64 @@ function nestedMarks(lengths) {
   return sorted;
 }
 
+function pickNestedChain(lengths) {
+  const all = (lengths || []).filter((l) => l && l.n >= 8);
+  if (all.length < 2) return null;
+  const overall = all.reduce((a, b) => (a.n > b.n ? a : b.n > a.n ? b : a));
+  const pool = all.filter((l) => l !== overall && l.n < overall.n - 0.2);
+  function build(dir) {
+    const used = [overall];
+    const rest = pool.slice().sort((a, b) => b.n - a.n);
+    for (const cand of rest) {
+      const edge = used.reduce((a, b) => (a.n <= b.n ? a : b));
+      if (!(cand.n < edge.n - 1.5)) continue;
+      if (dir < 0 && cand.x < edge.x - 55) continue;
+      if (dir > 0 && cand.x > edge.x + 55) continue;
+      used.push(cand);
+    }
+    used.sort((a, b) => a.n - b.n);
+    if (used.length < 2) return null;
+    const restSum = used.slice(0, -1).reduce((s, l) => s + l.n, 0);
+    if (overall.n + 0.05 >= restSum) return null;
+    return used;
+  }
+  const right = build(-1);
+  const left = build(1);
+  if (right && left) return right.length >= left.length ? right : left;
+  return right || left || nestedMarks(all);
+}
+
+function mainViewItems(items) {
+  if (!items || items.length < 4) return items || [];
+  const ys = items.map((p) => p.y || 0).sort((a, b) => a - b);
+  const span = ys[ys.length - 1] - ys[0];
+  if (span < 280) return items;
+  let gap = 0;
+  let gapAt = 0;
+  for (let i = 1; i < ys.length; i++) {
+    const g = ys[i] - ys[i - 1];
+    if (g > gap) {
+      gap = g;
+      gapAt = (ys[i - 1] + ys[i]) / 2;
+    }
+  }
+  if (gap < 80) return items;
+  const top = items.filter((p) => (p.y || 0) < gapAt);
+  const bot = items.filter((p) => (p.y || 0) >= gapAt);
+  const overallN = items.filter((p) => p.kind === 'len').reduce((m, p) => Math.max(m, p.n), 0);
+  const sectionLike = (arr) => {
+    const hasOverall = arr.some((p) => p.kind === 'len' && p.n >= overallN - 0.2);
+    const bigD = arr.some((p) => p.kind === 'd' && p.n >= 8);
+    const longL = arr.some((p) => p.kind === 'len' && p.n >= 40);
+    return !hasOverall && !bigD && !longL;
+  };
+  if (sectionLike(bot) && !sectionLike(top)) return top;
+  if (sectionLike(top) && !sectionLike(bot)) return bot;
+  return items;
+}
+
 function chainLayout(lengths, diams) {
-  const sorted = nestedMarks(lengths);
+  const sorted = pickNestedChain(lengths);
   if (!sorted) return null;
   const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: sorted[0].x }, ...sorted];
   const segs = [];
@@ -8253,7 +8715,7 @@ function uniqueDiams(diams) {
 function reclassBareAngles(parsed) {
   const lens = parsed.filter((p) => p.kind === 'len');
   const suspects = lens.filter(
-    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && CHAMFER_ANGLES.includes(p.n)
+    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && (p.n === 45 || p.n === 30 || p.n === 60)
   );
   for (const item of suspects) {
     const others = lens.filter((l) => l !== item);
@@ -8305,17 +8767,43 @@ function applySection(step, sec) {
 
 function labelsToPart(labels) {
   const notes = [];
-  const parsed = [];
-  for (const label of stitchLabels(labels)) {
+  const stitched = stitchLabels(labels);
+  const parsedAll = [];
+  for (const label of stitched) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
-    parsed.push({ ...item, x: label.x, y: label.y, w: label.w || 0 });
+    parsedAll.push({ ...item, x: label.x, y: label.y, w: label.w || 0, text: label.text });
   }
+  const holesFound = parsedAll.filter((p) => p.kind === 'hole');
+  const parsed = mainViewItems(parsedAll.filter((p) => p.kind !== 'hole'));
   reclassBareAngles(parsed);
-  const diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
+  let diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
+  const yMain = parsed.map((p) => p.y || 0);
+  const yMin = yMain.length ? Math.min.apply(null, yMain) : 0;
+  const yMax = yMain.length ? Math.max.apply(null, yMain) : 0;
+  for (const label of stitched) {
+    const y = label.y || 0;
+    if (yMax - yMin > 40 && (y < yMin - 40 || y > yMax + 40)) continue;
+    const spec = parseThreadText(label.text);
+    if (!spec || spec.d < 4) continue;
+    if (!diams.some((d) => Math.abs(d.n - spec.d) < 0.35)) {
+      diams.push({
+        kind: 'd',
+        n: spec.d,
+        dec: spec.d % 1 ? 1 : 0,
+        tol: null,
+        tech: false,
+        ref: false,
+        x: label.x,
+        y: label.y,
+      });
+    }
+  }
+  diams = uniqueDiams(diams).filter((d) => d.n >= 4);
   const fillets = parsed.filter((p) => p.kind === 'fillet').sort((a, b) => b.n - a.n);
   const lengths = parsed.filter((p) => p.kind === 'len');
   const chamfers = parsed.filter((p) => p.kind === 'ang' || p.kind === 'chamfer' || p.kind === 'chamferc');
+  const tlens = parsed.filter((p) => p.kind === 'tlen');
   let overall = null;
   let sections = lengths.slice();
   let chained = false;
@@ -8475,6 +8963,38 @@ function labelsToPart(labels) {
     if (best < 3 || steps[idx].d == null) steps[idx].thread = specToThread(spec, steps[idx].thread);
   }
 
+  for (const t of tlens) {
+    let idx = -1;
+    let best = Infinity;
+    steps.forEach((st, i) => {
+      if (!st.thread) return;
+      const dx = Math.abs((diams[i] && diams[i].x) - t.x);
+      if (dx < best) {
+        best = dx;
+        idx = i;
+      }
+    });
+    if (idx >= 0 && steps[idx].thread) {
+      steps[idx].thread.len = t.n;
+      steps[idx].thread.lenDec = t.dec;
+    }
+  }
+
+  let hole = null;
+  const holeMark = holesFound.slice().sort((a, b) => a.n - b.n)[0];
+  if (holeMark && steps.length) {
+    hole = {
+      d: holeMark.n,
+      dDec: holeMark.dec,
+      tol: null,
+      depth: null,
+      depthDec: 1,
+      through: true,
+      from: 'left',
+      step: 0,
+    };
+  }
+
   if (chained) {
     notes.push('Длины на чертеже идут цепочкой от одного торца. Ступени посчитал разностью, проверьте, с какого конца размер.');
   } else if (sections.length && steps.length) {
@@ -8491,6 +9011,7 @@ function labelsToPart(labels) {
       : null,
     chamferLeft,
     chamferRight,
+    hole,
     notes,
   };
 }
@@ -8681,7 +9202,9 @@ async function recBox(ink, w, part) {
     got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
     got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
   }
-  if (!got || got.score < 0.5 || !digitCount(got.text)) return null;
+  const digits = got ? digitCount(got.text) : 0;
+  if (!got || !digits) return null;
+  if (got.score < (digits >= 2 ? 0.38 : 0.5)) return null;
   return {
     text: got.text,
     score: got.score,
@@ -8701,7 +9224,7 @@ async function readOrientation(ink, w, h) {
   const boxes = glyphs(ink, w, h);
   const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 48);
+    .slice(0, 96);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
@@ -8714,9 +9237,15 @@ async function readOrientation(ink, w, h) {
 
 async function addSmallLabels(ink, w, h, labels) {
   const extras = glyphs(ink, w, h)
-    .filter((b) => b.area >= 12 && b.area <= 220 && b.x1 - b.x0 < 90 && b.y1 - b.y0 < 90 && !nearLabel(labels, b))
+    .filter((b) => {
+      const bw = b.x1 - b.x0;
+      const bh = b.y1 - b.y0;
+      if (b.area < 12 || b.area > 240 || bw >= 90 || bh >= 90) return false;
+      if (b.area / (bw * bh) > 0.82 && bw > 24 && bh > 24) return false;
+      return !nearLabel(labels, b);
+    })
     .sort((a, b) => b.area - a.area)
-    .slice(0, 24);
+    .slice(0, 48);
   for (const box of extras) {
     const got = await recBox(ink, w, box);
     if (got) labels.push(got);
@@ -8726,21 +9255,31 @@ async function addSmallLabels(ink, w, h, labels) {
 function orientScore(labels) {
   let score = 0;
   const diams = [];
+  const lens = [];
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
+    const th = parseThreadText(label.text);
+    if (th && th.d >= 4) score += 10;
     if (!item) continue;
-    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
+    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : item.kind === 'hole' ? 2 : 4;
     if (item.kind === 'd') diams.push(label.x);
+    if (item.kind === 'len' && item.n >= 20 && item.n <= 400) lens.push(item.n);
   }
   if (diams.length >= 2) {
     const xs = diams.slice().sort((a, b) => a - b);
     score += Math.min(24, (xs[xs.length - 1] - xs[0]) / 30);
   }
+  if (lens.length >= 2) {
+    const ns = lens.slice().sort((a, b) => a - b);
+    let nested = 0;
+    for (let i = 1; i < ns.length; i++) if (ns[i] > ns[i - 1] + 4) nested++;
+    score += nested * 3;
+  }
   return score;
 }
 
 async function readPhoto(bitmap, onStatus) {
-  const maxSide = 1400;
+  const maxSide = 1800;
   const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const w0 = Math.max(1, Math.round(bitmap.width * scale));
   const h0 = Math.max(1, Math.round(bitmap.height * scale));
@@ -8755,7 +9294,8 @@ async function readPhoto(bitmap, onStatus) {
     const p = i * 4;
     gray[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) | 0;
   }
-  let cur = { ink: eraseRuns(adaptiveInk(gray, w0, h0), w0, h0, 45), w: w0, h: h0 };
+  const ink0 = thickenInk(eraseRuns(adaptiveInk(stretchGray(gray), w0, h0), w0, h0, 40), w0, h0);
+  let cur = { ink: ink0, w: w0, h: h0 };
   let best = { labels: [], score: -1, ink: cur.ink, w: cur.w, h: cur.h };
   for (let turn = 0; turn < 4; turn++) {
     if (onStatus) onStatus('Читаю чертёж, сторона ' + (turn + 1) + ' из 4…');
@@ -8766,6 +9306,22 @@ async function readPhoto(bitmap, onStatus) {
     cur = rotCW(cur.ink, cur.w, cur.h);
   }
   if (onStatus) onStatus('Ищу фаску на уступах…');
+  const band = shaftBand(best.ink, best.w, best.h);
+  const y0 = Math.max(0, band.y0 - 60);
+  const y1 = Math.min(best.h - 1, band.y1 + 140);
+  if (y1 - y0 + 1 < best.h * 0.92) {
+    const nh = y1 - y0 + 1;
+    const crop = new Uint8Array(best.w * nh);
+    for (let y = 0; y < nh; y++) {
+      const src = (y0 + y) * best.w;
+      crop.set(best.ink.subarray(src, src + best.w), y * best.w);
+    }
+    const extra = await readOrientation(crop, best.w, nh);
+    for (const label of extra) {
+      label.y += y0;
+      if (!nearLabel(best.labels, { x0: label.x, x1: label.x, y0: label.y, y1: label.y })) best.labels.push(label);
+    }
+  }
   await addSmallLabels(best.ink, best.w, best.h, best.labels);
   return best.labels;
 }
@@ -8774,6 +9330,7 @@ const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
+const shopUi = { i: 0 };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -10672,6 +11229,7 @@ function mountTech(parent) {
   wrap.id = 'techRoot';
   wrap.innerHTML =
     '<div class="techbar">' +
+    '<button type="button" class="go" data-tech="shop">Начать точить</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
     '</div>' +
@@ -10683,6 +11241,11 @@ function mountTech(parent) {
     if (!b) return;
     const act = b.dataset.tech;
     const i = Number(b.dataset.i);
+    if (act === 'shop') {
+      shopUi.i = 0;
+      openSheet('shop');
+      return;
+    }
     if (act === 'build') {
       if (part.tech && part.tech.ops.length && !part.tech.auto && !confirm('Собрать маршрут заново? Правки пропадут.')) return;
       rebuildTech(part);
@@ -10754,6 +11317,71 @@ function mountTech(parent) {
     }
   });
   paintTech();
+}
+
+function paintShop() {
+  const root = document.getElementById('shopRoot');
+  if (!root) return;
+  const cards = shopTurnPlan(part);
+  if (shopUi.i < 0) shopUi.i = 0;
+  if (shopUi.i >= cards.length) shopUi.i = Math.max(0, cards.length - 1);
+  const card = cards[shopUi.i];
+  const n = cards.length;
+  const i = shopUi.i;
+  if (!card) {
+    root.innerHTML = '<div class="shopempty">Нет что точить.</div>';
+    return;
+  }
+  root.innerHTML =
+    '<div class="shopprog">' +
+    (i + 1) +
+    ' / ' +
+    n +
+    '</div>' +
+    '<div class="shopcard shop-' +
+    card.kind +
+    '">' +
+    '<div class="shoptitle">' +
+    escHtml(card.title) +
+    '</div>' +
+    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+    (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
+    '</div>' +
+    '<div class="shopnav">' +
+    '<button type="button" data-shop="prev"' +
+    (i <= 0 ? ' disabled' : '') +
+    '>Назад</button>' +
+    '<button type="button" class="go" data-shop="next">' +
+    (i >= n - 1 ? 'Готово' : 'Сделано') +
+    '</button>' +
+    '</div>';
+}
+
+function mountShop(parent) {
+  shopUi.i = 0;
+  const wrap = document.createElement('div');
+  wrap.id = 'shopRoot';
+  parent.appendChild(wrap);
+  wrap.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-shop]');
+    if (!b) return;
+    const cards = shopTurnPlan(part);
+    if (b.dataset.shop === 'prev') {
+      shopUi.i = Math.max(0, shopUi.i - 1);
+      paintShop();
+      return;
+    }
+    if (b.dataset.shop === 'next') {
+      if (shopUi.i >= cards.length - 1) {
+        closeSheet();
+        return;
+      }
+      shopUi.i += 1;
+      paintShop();
+    }
+  });
+  paintShop();
 }
 
 function rebuildGost() {
@@ -10921,7 +11549,15 @@ function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
   document.getElementById('sheetTitle').textContent =
-    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : sheet === 'gost' ? 'Чертёж ГОСТ' : 'УП';
+    sheet === 'notes'
+      ? 'Замечания'
+      : sheet === 'route'
+        ? 'Технология'
+        : sheet === 'gost'
+          ? 'Чертёж ГОСТ'
+          : sheet === 'shop'
+            ? 'Точить'
+            : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';
   const canPng = sheet === 'gost';
@@ -10930,6 +11566,7 @@ function showSheet() {
   if (sheetBuilt === sheet) {
     if (sheet === 'notes') fillNotes();
     else if (sheet === 'route') paintTech();
+    else if (sheet === 'shop') paintShop();
     else if (sheet === 'gost') {
       rebuildGost();
       paintGostChrome();
@@ -10942,6 +11579,10 @@ function showSheet() {
   body.innerHTML = '';
   if (sheet === 'route') {
     mountTech(body);
+    return;
+  }
+  if (sheet === 'shop') {
+    mountShop(body);
     return;
   }
   if (sheet === 'gost') {
@@ -11066,6 +11707,12 @@ async function onPhoto(file) {
       scanHint = text;
       render();
     });
+    window.__tokarLastLabels = (labels || []).map((l) => ({
+      t: String(l.text || ''),
+      s: Math.round((l.score || 0) * 1000) / 1000,
+      x: Math.round(l.x || 0),
+      y: Math.round(l.y || 0),
+    }));
     const built = labelsToPart(labels);
     if (!built.steps.length) {
       scanHint = built.notes[0] || 'На снимке не разобрал диаметры.';
@@ -11077,6 +11724,7 @@ async function onPhoto(file) {
     next.overall = built.overall;
     next.chamferLeft = built.chamferLeft || null;
     next.chamferRight = built.chamferRight || null;
+    next.hole = built.hole || null;
     part = next;
     undo = [];
     typed = false;

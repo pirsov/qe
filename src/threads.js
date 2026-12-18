@@ -517,18 +517,32 @@ export function newThread(step) {
 export function parseThreadText(text) {
   const s = String(text || '')
     .replace(/,/g, '.')
-    .replace(/х/gi, 'x')
-    .replace(/×/g, 'x')
+    .replace(/[хХ×*·]/g, 'x')
+    .replace(/[Мм](?=\s*\d)/g, 'M')
+    .replace(/M\s*(\d)[OoОо](?=\D|$)/g, 'M$10')
+    .replace(/\s+/g, ' ')
     .trim();
-  let m = s.match(/\bM\s*(\d+(?:\.\d+)?)\s*(?:x\s*(\d+(?:\.\d+)?))?/i);
+  if (/M\s*\d+(?:\.\d+)?\s*:\s*\d/i.test(s)) return null;
+  let m = s.match(/(?:^|[^A-Za-zА-Яа-я])M\s*(\d+(?:\.\d+)?)\s*(?:x\s*(\d+(?:\.\d+)?))?/i);
   if (m) {
+    const tail = s.slice((m.index || 0) + m[0].length);
+    if (/^[A-Za-zА-Яа-я]/.test(tail)) return null;
     const d = Number(m[1]);
-    const p = m[2] ? Number(m[2]) : null;
+    let p = m[2] ? Number(m[2]) : null;
+    if (p && p >= 10 && p <= 99 && String(m[2]).length === 2) {
+      const maybe = Number(String(m[2])[0] + '.' + String(m[2])[1]);
+      if (maybe >= 0.25 && maybe <= 8) p = maybe;
+    }
+    const looksReal = p != null || /-\s*\d\s*[gGhHeE]/.test(s);
+    if (d < 1.6 || d > 80) return null;
+    if (d < 4 && !looksReal) return null;
     const pool = THREADS.filter((t) => t.family === 'metric' && Math.abs(t.d - d) < 0.05);
     if (!pool.length) return null;
     if (p) {
       const hit = pool.find((t) => Math.abs(t.pitch - p) < 0.02);
       if (hit) return hit;
+      const coarse = pool.find((t) => t.coarse) || pool[0];
+      if (Math.abs((coarse && coarse.pitch) - p) < 0.15) return coarse;
     }
     return pool.find((t) => t.coarse) || pool[0];
   }

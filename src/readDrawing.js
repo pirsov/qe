@@ -14,7 +14,11 @@ function stripTech(text) {
 }
 
 function isFootnote(text) {
-  return /справ|cnpab|размер|p03mep|pa3mep/i.test(text);
+  return /справ|cnpab|размер|p03mep|pa3mep|разм\./i.test(text);
+}
+
+function isHoleText(text) {
+  return /отв|otв|отв\.|2отв/i.test(text);
 }
 
 function num(raw) {
@@ -56,8 +60,13 @@ function tidy(text) {
   });
   // 8C5 в конце — запятая (Ø8,5). 8C5-0,2 — посадка C5, запятую не ставить.
   s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d(?:[.,]\d+)?(?:\s*\*?\s*$))/g, ',');
-  s = s.replace(/^[9pqoOdDgGфΦ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
+  s = s.replace(/^[фΦφø⌀]\s*(?=\d)/, 'Ø');
+  s = s.replace(/^[9pqoOdDgGфΦφ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
   if (/^9\d/.test(s) && (FIT.test(s) || /[,.*]|\[\d/.test(s))) s = s.replace(/^9/, 'Ø');
+  if (/^9[4-9](?:\s|$)/.test(s)) s = 'Ø' + s.slice(1);
+  if (/^0(?:[1-9]\d|[4-9])(?:[.,]\d)?(?:\s|$)/.test(s)) s = 'Ø' + s.slice(1);
+  s = s.replace(/^[oODсС]\s*(?=\d)/, 'Ø');
+  s = s.replace(/^[.\-–—]+\s*/, '');
   return s;
 }
 
@@ -91,7 +100,8 @@ const CHAMFER_ANGLES = [15, 20, 30, 45, 60, 75];
 
 function parseChamferLabel(raw) {
   const t = String(raw).replace(/,/g, '.').trim();
-  const pair = t.match(/^(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*$/i);
+  const hasDeg = /[°º]|град/.test(t);
+  const pair = t.match(/(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*/i);
   if (pair) {
     const a = Number(pair[1]);
     const b = Number(pair[2]);
@@ -100,7 +110,7 @@ function parseChamferLabel(raw) {
     if (b >= 10 && b <= 80 && a > 0 && a <= 12) {
       c = a;
       ang = b;
-    } else if (a >= 10 && a <= 80 && b > 0 && b <= 12) {
+    } else if (hasDeg && a >= 10 && a <= 80 && b > 0 && b <= 12) {
       c = b;
       ang = a;
     } else return null;
@@ -124,8 +134,20 @@ export function parseLabel(text, score) {
   const src = String(text || '');
   const raw = tidy(src).trim();
   if (!raw || isFootnote(raw)) return null;
+  if (parseThreadText(src)) return null;
+  if (isHoleText(src)) {
+    const hm =
+      src.match(/[фφø⌀Ø]\s*(\d{1,3})(?:[.,](\d))?/i) ||
+      src.match(/(\d{1,3})(?:[.,](\d))?/);
+    if (hm) {
+      const n = hm[2] != null ? Number(hm[1] + '.' + hm[2]) : Number(hm[1]);
+      if (n >= 1 && n <= 40) return { kind: 'hole', n, dec: hm[2] != null ? 1 : 0 };
+    }
+    return null;
+  }
   const chamfer = parseChamferLabel(raw);
   if (chamfer) return chamfer;
+  if (/[°º]|град/.test(src)) return null;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   let body = rest.replace(/\s+/g, ' ').trim();
@@ -133,7 +155,7 @@ export function parseLabel(text, score) {
   const commaWasC = /(?<=\d)\s*[cCсС]\s*\d/.test(src) && !/[+\-±]\s*\d/.test(src);
   body = stripFit(body).replace(/\s+/g, ' ').trim();
   const fillet = /^r(?:o|0|\s)*[,.]?\s*\d/i.test(body);
-  const prefix = /^(?:[pрфφø⌀$Ø]|g(?=\d))/i.test(body);
+  const prefix = /^(?:[pрфφΦø⌀$ØoO]|g(?=\d))/i.test(body);
   const star = /\*/.test(raw);
   let found = null;
   if (fillet) {
@@ -159,6 +181,16 @@ export function parseLabel(text, score) {
     const cut = Number(packed.slice(0, 2) + '.' + packed.slice(2, 3));
     if (cut >= 3 && cut <= 80) found = { n: cut, dec: 1 };
   }
+  if (/min\b|мин\.?|m1n|mn\b/i.test(src) && !fillet && !diameter) {
+    return { kind: 'tlen', n: found.n, dec: found.dec };
+  }
+  if (!fillet && !diameter && found.dec === 0 && found.n >= 1000 && found.n <= 9999) {
+    const rawN = String(Math.round(found.n));
+    const a = Number(rawN.slice(0, 2));
+    const b = Number(rawN.slice(2));
+    if (a >= 16 && a <= 99 && b >= 2 && b <= 25) found = { n: a, dec: 0 };
+  }
+  if (!fillet && !diameter && found.n > 600) return null;
   if (!fillet && !diameter && !devs.length && !tech && !star && found.n >= 0.4 && found.n <= 6) {
     return { kind: 'chamferc', n: found.n, c: found.n, dec: found.dec };
   }
@@ -210,8 +242,64 @@ function nestedMarks(lengths) {
   return sorted;
 }
 
+function pickNestedChain(lengths) {
+  const all = (lengths || []).filter((l) => l && l.n >= 8);
+  if (all.length < 2) return null;
+  const overall = all.reduce((a, b) => (a.n > b.n ? a : b.n > a.n ? b : a));
+  const pool = all.filter((l) => l !== overall && l.n < overall.n - 0.2);
+  function build(dir) {
+    const used = [overall];
+    const rest = pool.slice().sort((a, b) => b.n - a.n);
+    for (const cand of rest) {
+      const edge = used.reduce((a, b) => (a.n <= b.n ? a : b));
+      if (!(cand.n < edge.n - 1.5)) continue;
+      if (dir < 0 && cand.x < edge.x - 55) continue;
+      if (dir > 0 && cand.x > edge.x + 55) continue;
+      used.push(cand);
+    }
+    used.sort((a, b) => a.n - b.n);
+    if (used.length < 2) return null;
+    const restSum = used.slice(0, -1).reduce((s, l) => s + l.n, 0);
+    if (overall.n + 0.05 >= restSum) return null;
+    return used;
+  }
+  const right = build(-1);
+  const left = build(1);
+  if (right && left) return right.length >= left.length ? right : left;
+  return right || left || nestedMarks(all);
+}
+
+function mainViewItems(items) {
+  if (!items || items.length < 4) return items || [];
+  const ys = items.map((p) => p.y || 0).sort((a, b) => a - b);
+  const span = ys[ys.length - 1] - ys[0];
+  if (span < 280) return items;
+  let gap = 0;
+  let gapAt = 0;
+  for (let i = 1; i < ys.length; i++) {
+    const g = ys[i] - ys[i - 1];
+    if (g > gap) {
+      gap = g;
+      gapAt = (ys[i - 1] + ys[i]) / 2;
+    }
+  }
+  if (gap < 80) return items;
+  const top = items.filter((p) => (p.y || 0) < gapAt);
+  const bot = items.filter((p) => (p.y || 0) >= gapAt);
+  const overallN = items.filter((p) => p.kind === 'len').reduce((m, p) => Math.max(m, p.n), 0);
+  const sectionLike = (arr) => {
+    const hasOverall = arr.some((p) => p.kind === 'len' && p.n >= overallN - 0.2);
+    const bigD = arr.some((p) => p.kind === 'd' && p.n >= 8);
+    const longL = arr.some((p) => p.kind === 'len' && p.n >= 40);
+    return !hasOverall && !bigD && !longL;
+  };
+  if (sectionLike(bot) && !sectionLike(top)) return top;
+  if (sectionLike(top) && !sectionLike(bot)) return bot;
+  return items;
+}
+
 function chainLayout(lengths, diams) {
-  const sorted = nestedMarks(lengths);
+  const sorted = pickNestedChain(lengths);
   if (!sorted) return null;
   const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: sorted[0].x }, ...sorted];
   const segs = [];
@@ -268,7 +356,7 @@ function uniqueDiams(diams) {
 function reclassBareAngles(parsed) {
   const lens = parsed.filter((p) => p.kind === 'len');
   const suspects = lens.filter(
-    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && CHAMFER_ANGLES.includes(p.n)
+    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && (p.n === 45 || p.n === 30 || p.n === 60)
   );
   for (const item of suspects) {
     const others = lens.filter((l) => l !== item);
@@ -320,17 +408,43 @@ function applySection(step, sec) {
 
 export function labelsToPart(labels) {
   const notes = [];
-  const parsed = [];
-  for (const label of stitchLabels(labels)) {
+  const stitched = stitchLabels(labels);
+  const parsedAll = [];
+  for (const label of stitched) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
-    parsed.push({ ...item, x: label.x, y: label.y, w: label.w || 0 });
+    parsedAll.push({ ...item, x: label.x, y: label.y, w: label.w || 0, text: label.text });
   }
+  const holesFound = parsedAll.filter((p) => p.kind === 'hole');
+  const parsed = mainViewItems(parsedAll.filter((p) => p.kind !== 'hole'));
   reclassBareAngles(parsed);
-  const diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
+  let diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
+  const yMain = parsed.map((p) => p.y || 0);
+  const yMin = yMain.length ? Math.min.apply(null, yMain) : 0;
+  const yMax = yMain.length ? Math.max.apply(null, yMain) : 0;
+  for (const label of stitched) {
+    const y = label.y || 0;
+    if (yMax - yMin > 40 && (y < yMin - 40 || y > yMax + 40)) continue;
+    const spec = parseThreadText(label.text);
+    if (!spec || spec.d < 4) continue;
+    if (!diams.some((d) => Math.abs(d.n - spec.d) < 0.35)) {
+      diams.push({
+        kind: 'd',
+        n: spec.d,
+        dec: spec.d % 1 ? 1 : 0,
+        tol: null,
+        tech: false,
+        ref: false,
+        x: label.x,
+        y: label.y,
+      });
+    }
+  }
+  diams = uniqueDiams(diams).filter((d) => d.n >= 4);
   const fillets = parsed.filter((p) => p.kind === 'fillet').sort((a, b) => b.n - a.n);
   const lengths = parsed.filter((p) => p.kind === 'len');
   const chamfers = parsed.filter((p) => p.kind === 'ang' || p.kind === 'chamfer' || p.kind === 'chamferc');
+  const tlens = parsed.filter((p) => p.kind === 'tlen');
   let overall = null;
   let sections = lengths.slice();
   let chained = false;
@@ -490,6 +604,38 @@ export function labelsToPart(labels) {
     if (best < 3 || steps[idx].d == null) steps[idx].thread = specToThread(spec, steps[idx].thread);
   }
 
+  for (const t of tlens) {
+    let idx = -1;
+    let best = Infinity;
+    steps.forEach((st, i) => {
+      if (!st.thread) return;
+      const dx = Math.abs((diams[i] && diams[i].x) - t.x);
+      if (dx < best) {
+        best = dx;
+        idx = i;
+      }
+    });
+    if (idx >= 0 && steps[idx].thread) {
+      steps[idx].thread.len = t.n;
+      steps[idx].thread.lenDec = t.dec;
+    }
+  }
+
+  let hole = null;
+  const holeMark = holesFound.slice().sort((a, b) => a.n - b.n)[0];
+  if (holeMark && steps.length) {
+    hole = {
+      d: holeMark.n,
+      dDec: holeMark.dec,
+      tol: null,
+      depth: null,
+      depthDec: 1,
+      through: true,
+      from: 'left',
+      step: 0,
+    };
+  }
+
   if (chained) {
     notes.push('Длины на чертеже идут цепочкой от одного торца. Ступени посчитал разностью, проверьте, с какого конца размер.');
   } else if (sections.length && steps.length) {
@@ -506,6 +652,7 @@ export function labelsToPart(labels) {
       : null,
     chamferLeft,
     chamferRight,
+    hole,
     notes,
   };
 }
