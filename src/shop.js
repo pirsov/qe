@@ -1,9 +1,47 @@
 // Карточки «Начать точить» для универсала: что точить сейчас, без маршрута и термо.
 
 import { solve, smartFmt, stepOrder, resolveCut, raWill } from './model.js';
-import { ensureTech, analyzeTech } from './route.js';
+import { ensureTech, analyzeTech, barStock } from './route.js';
 import { threadLabel } from './threads.js';
 import { izhModeText } from './izh.js';
+
+const CHUCK_STUB = 5;
+
+function shopBar(analysis) {
+  const geom = analysis.geom || {};
+  const raw = barStock(geom, analysis.allow);
+  const d = raw.d || geom.Dmax || 0;
+  const partL = geom.L || 0;
+  const len = Math.max(raw.len || 0, partL > 0 ? partL + CHUCK_STUB : 0);
+  return { d, len, partL, stub: CHUCK_STUB };
+}
+
+function shopClamp(bar) {
+  const d = bar.d;
+  if (!(d > 0)) return { nD: 3, mm: 0 };
+  const room = 20;
+  const three = Math.round(3 * d * 10) / 10;
+  const two = Math.round(2 * d * 10) / 10;
+  if (bar.len >= three + room) return { nD: 3, mm: three };
+  return { nD: 2, mm: two };
+}
+
+function cutWithCenter(part) {
+  if (part.settings && part.settings.backCenter) return resolveCut(part);
+  return resolveCut({
+    ...part,
+    settings: { ...(part.settings || {}), backCenter: true },
+  });
+}
+
+function capRough(cut, barD, targetD) {
+  if (!(barD > 0) || !(targetD > 0) || !(cut && cut.doc > 0)) return cut;
+  const leave = (barD - targetD) / 2;
+  if (leave >= 0.15 && cut.doc > leave + 0.04) {
+    return { ...cut, doc: Math.round(leave * 10) / 10 };
+  }
+  return cut;
+}
 
 function stepLen(solved, i) {
   const st = solved.steps[i];
@@ -46,13 +84,13 @@ function withMode(row, cut, d, kind, extraHint) {
   return { ...row, mode: mm.mode, hint: bits.join(' · ') };
 }
 
-function emitTurns(cards, part, solved, analysis, rough, cut) {
+function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
   const steps = part.steps || [];
   const n = steps.length;
   if (!n) return;
   const allow = rough ? analysis.allow.rough : 0;
   const tail = fromTail(part);
-  const order = stepOrder(part);
+  const order = stepOrder(part).slice().reverse();
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -62,6 +100,7 @@ function emitTurns(cards, part, solved, analysis, rough, cut) {
     if (!(hold > 0) && !(s.d > 0)) continue;
     const nom = hold != null ? hold : s.d;
     const shown = rough && allow > 0 ? Math.round((nom + 2 * allow) * 10) / 10 : nom;
+    const useCut = rough ? capRough(cut, bar && bar.d, shown) : cut;
     let line = '';
     if (len > 0) line += 'длина ' + smartFmt(len);
     if (rough && allow > 0) {
@@ -77,10 +116,10 @@ function emitTurns(cards, part, solved, analysis, rough, cut) {
           title: rough ? 'Точи начерно' : 'Точи в размер',
           size: 'Ø' + smartFmt(shown),
           line,
-          hint: tail ? 'с хвоста' : 'со стороны патрона',
+          hint: tail ? 'с хвоста, бабка в центре' : 'со стороны патрона, бабка в центре',
           stepIndex: i,
         },
-        cut,
+        useCut,
         shown,
         rough ? 'rough' : 'finish'
       )
@@ -179,30 +218,70 @@ export function shopTurnPlan(part) {
   }
   const solved = solve(part);
   const analysis = analyzeTech(part);
-  const cut = resolveCut(part);
+  const bar = shopBar(analysis);
+  const cut = cutWithCenter(part);
   const tech = ensureTech(part);
   const ops = tech.ops || [];
   const hasHeat = ops.some((o) => o.kind === 'heat');
-  const tail = fromTail(part);
+  const clamp = shopClamp(bar);
+  const barD = bar.d || (analysis.geom && analysis.geom.Dmax) || 20;
 
-  const chuckD = analysis.geom && analysis.geom.Dmax;
+  pushCard(cards, {
+    kind: 'clamp',
+    title: 'Зажми на ' + clamp.nD + 'Ø',
+    size: clamp.mm ? smartFmt(clamp.mm) + ' мм' : '',
+    line:
+      'Пруток Ø' +
+      smartFmt(barD) +
+      '. В кулачках ' +
+      clamp.nD +
+      ' диаметра. На ' +
+      smartFmt(bar.stub) +
+      ' мм не зажимаю — вырвет.',
+    hint: clamp.nD >= 3 ? '3Ø лучше, чем 2Ø' : 'Короткий пруток — хотя бы 2Ø',
+  });
   pushCard(
     cards,
     withMode(
       {
         kind: 'face',
-        title: tail ? 'Зажми, подрежь хвост' : 'Зажми, подрежь у патрона',
-        size: chuckD ? 'Ø' + smartFmt(chuckD) : '',
-        line: tail
-          ? 'Большой Ø в патроне. Подрежь торец с хвоста.'
-          : 'Тонкий в патроне. Подрежь торец у патрона.',
-        hint: analysis.geom && analysis.geom.slender >= 6 ? 'Задний центр' : '',
+        title: 'Подрежь торец',
+        size: 'Ø' + smartFmt(barD),
+        line: 'Свободный конец. Пока в кулачках ' + clamp.nD + 'Ø.',
+        hint: '',
       },
       cut,
-      chuckD || 20,
+      barD,
       'face'
     )
   );
+  pushCard(
+    cards,
+    withMode(
+      {
+        kind: 'drill',
+        title: 'Центровочное А3',
+        size: 'А3',
+        line: 'Ø3,15. Потом бабка в это отверстие.',
+        hint: '',
+      },
+      cut,
+      3.15,
+      'center'
+    )
+  );
+  pushCard(cards, {
+    kind: 'pull',
+    title: 'Вытяни, зажми ' + smartFmt(bar.stub) + ' мм',
+    size: smartFmt(bar.stub) + ' мм',
+    line:
+      'Ослабь кулачки, вытяни на ' +
+      smartFmt(bar.partL) +
+      ', зажми остаток ' +
+      smartFmt(bar.stub) +
+      ' мм. Бабка в центр, подпри торец. Без бабки 5 мм не держат.',
+    hint: 'Иж 1И611П · точить только с центром',
+  });
 
   const turnOps = ops.filter((o) => o.kind === 'turn');
   let emittedRough = false;
@@ -212,7 +291,7 @@ export function shopTurnPlan(part) {
       const rough = /черн/.test(op.title || '');
       if (!hasHeat && turnOps.length > 1 && rough) continue;
       if (rough) emittedRough = true;
-      emitTurns(cards, part, solved, analysis, !!(hasHeat && rough), cut);
+      emitTurns(cards, part, solved, analysis, !!(hasHeat && rough), cut, bar);
       continue;
     }
     if (op.kind === 'heat') {
@@ -268,9 +347,9 @@ export function shopTurnPlan(part) {
     }
   }
 
-  if (!turnOps.length) emitTurns(cards, part, solved, analysis, false, cut);
+  if (!turnOps.length) emitTurns(cards, part, solved, analysis, false, cut, bar);
   if (!emittedRough && hasHeat && !cards.some((c) => c.kind === 'turn')) {
-    emitTurns(cards, part, solved, analysis, true, cut);
+    emitTurns(cards, part, solved, analysis, true, cut, bar);
   }
 
   if (!cards.some((c) => c.kind === 'check')) {

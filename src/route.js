@@ -356,6 +356,10 @@ function stockL(geom) {
   return Math.ceil(geom.L + 6);
 }
 
+export function barStock(geom, allow) {
+  return { d: stockD(geom, allow), len: stockL(geom) };
+}
+
 function stockText(plan) {
   const { metal, geom, allow, warp } = plan;
   const mark = metal && metal.name ? metal.name : 'сталь';

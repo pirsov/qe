@@ -80,9 +80,11 @@ export function izhModeText(cut, d, kind) {
   const face = kind === 'face';
   const thread = kind === 'thread';
   const drill = kind === 'drill';
+  const center = kind === 'center';
   const finish = kind === 'finish' || kind === 'chamfer';
   let vcAim = cut.vc || 120;
   if (thread) vcAim = Math.max(12, Math.min(25, Math.round(vcAim * 0.18)));
+  else if (center) vcAim = Math.max(16, Math.min(28, 22));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
   const nPick = izhPickN(vcAim, d);
@@ -103,6 +105,10 @@ export function izhModeText(cut, d, kind) {
   } else if (thread) {
     t = 0;
     sWant = 0;
+  } else if (center) {
+    t = 0;
+    sWant = 0.04;
+    cap = true;
   } else if (drill) {
     t = 0;
     sWant = Math.max(0.08, Math.min(0.2, (cut.feedRough || 0.16) * 0.7));
@@ -128,6 +134,7 @@ export function izhModeText(cut, d, kind) {
     hintBits.push('поставь задний центр');
   }
   if (thread) hintBits.push('не с коробки подач');
+  if (center) hintBits.push('центровочное А3, HSS, СОЖ');
   if (drill) hintBits.push('свёрла HSS, СОЖ');
   return { mode: bits.join(' · '), hint: hintBits.join(' · ') };
 }
