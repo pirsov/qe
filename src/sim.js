@@ -1,6 +1,7 @@
 // Визуальная обработка: заготовка → черновые проходы G71 → чистовой контур.
-import { solve, smartFmt } from './model.js';
+import { solve, smartFmt, stepOrder } from './model.js';
 import { finishMoves } from './gcode.js';
+import { threadGeom, threadSpan, threadLabel } from './threads.js';
 
 const NZ = 240;
 
@@ -188,6 +189,50 @@ export function buildCutPlan(part) {
       }
     }
   }
+
+  {
+    const order = stepOrder(part);
+    const holdLen = (i) => {
+      const s = solved.steps[i];
+      if (s && s.lenLimits && s.lenLimits.mid != null) return s.lenLimits.mid;
+      return s && s.len;
+    };
+    let cum = 0;
+    const zmap = [];
+    for (const idx of order) {
+      const len = holdLen(idx) || 0;
+      const zNear = -cum;
+      cum += len;
+      zmap[idx] = { zNear, zFar: -cum, len };
+    }
+    const chuckRight = !!(part.settings && part.settings.chuck === 'right');
+    for (let i = 0; i < part.steps.length; i++) {
+      const th = part.steps[i].thread;
+      if (!th || !(th.d > 0) || !(th.pitch > 0) || th.side === 'int') continue;
+      const placed = zmap[i];
+      if (!placed || !(placed.len > 0.2)) continue;
+      const span = threadSpan(placed.len, th);
+      if (!span) continue;
+      const geom = threadGeom(th);
+      const zA = chuckRight ? placed.zNear - span.z0 : placed.zFar + span.z0;
+      const zB = chuckRight ? placed.zNear - span.z1 : placed.zFar + span.z1;
+      const zStart = Math.max(zA, zB);
+      const zEnd = Math.min(zA, zB);
+      const name = threadLabel(th);
+      let x = th.d;
+      const floor = geom.minor;
+      let pass = 1;
+      while (x > floor + 0.04 && pass < 8) {
+        x = Math.max(floor, x - 2 * Math.max(0.12, geom.hRad * 0.28));
+        push('rapid', x, Math.min(2, zStart + 1.2), pass === 1 ? 'резьба ' + name : null);
+        push('cut', x, zEnd, 'резьба ' + name);
+        push('rapid', th.d + 2, zEnd);
+        push('rapid', th.d + 2, Math.min(2, zStart + 1.2));
+        pass++;
+      }
+    }
+  }
+
   push('rapid', Math.max(80, approach + 20), 80, 'отвод');
   push('mark', null, null, 'готово');
 

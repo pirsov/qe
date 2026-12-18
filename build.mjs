@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-const files = ['src/model.js', 'src/gcode.js', 'src/sim.js', 'src/draw.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
+const files = ['src/threads.js', 'src/model.js', 'src/gcode.js', 'src/sim.js', 'src/draw.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
 let js = '';
 for (const file of files) {
   let code = fs.readFileSync(file, 'utf8');

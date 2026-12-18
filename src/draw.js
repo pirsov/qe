@@ -1,4 +1,5 @@
 import { fmtDec, fmtDev, smartFmt, grooveSpan } from './model.js';
+import { threadSpan, threadLabel, threadGeom } from './threads.js';
 
 const INK = '#1c1e22';
 const REST = '#1a4f8a';
@@ -302,7 +303,7 @@ export function drawPart(canvas, part, solved, sel) {
     acc += L;
   }
 
-  const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer' || sel.kind === 'turn')
+  const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer' || sel.kind === 'turn' || sel.kind === 'thread')
     ? sel.index
     : sel && sel.kind === 'hole' && part.hole && part.hole.step != null
       ? part.hole.step
@@ -721,6 +722,60 @@ export function drawPart(canvas, part, solved, sel) {
         h: 20,
       });
     }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const th = part.steps[i].thread;
+    if (!th || !(th.d > 0) || !(th.pitch > 0)) continue;
+    const span = threadSpan(lens[i], th);
+    if (!span) continue;
+    const z0 = z0s[i] + span.z0;
+    const z1 = z0s[i] + span.z1;
+    const geom = threadGeom(th);
+    const ext = th.side !== 'int';
+    const rOut = ext ? rs[i] : th.d / 2;
+    const rIn = ext ? geom.minor / 2 : Math.max(0.4, geom.tap / 2);
+    const depthPx = Math.max(2.5, Math.min(8, (rOut - rIn) * scaleR * 0.85));
+    const pPx = Math.max(3.2, geom.P * scaleZ);
+    ctx.save();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.05;
+    for (let x = X(z0) + 1; x < X(z1) - 1; x += pPx) {
+      ctx.beginPath();
+      ctx.moveTo(x, Y(rOut));
+      ctx.lineTo(Math.min(X(z1), x + pPx * 0.42), Y(rOut) - depthPx);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x, Y(-rOut));
+      ctx.lineTo(Math.min(X(z1), x + pPx * 0.42), Y(-rOut) + depthPx);
+      ctx.stroke();
+    }
+    ctx.restore();
+    const mid = (X(z0) + X(z1)) / 2;
+    const text = threadLabel(th) + (th.hand === 'lh' ? ' LH' : '') + (ext ? '' : ' вн.');
+    ctx.fillStyle = INK;
+    ctx.font = '600 11px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(text, mid, Y(rOut) - 5);
+    hits.push({
+      kind: 'thread',
+      index: i,
+      field: 'pitch',
+      x: X(z0),
+      y: Y(rOut) - 22,
+      w: Math.max(28, X(z1) - X(z0)),
+      h: 24,
+    });
+    hits.push({
+      kind: 'thread',
+      index: i,
+      field: 'len',
+      x: X(z0),
+      y: Y(rOut),
+      w: Math.max(10, X(z1) - X(z0)),
+      h: Math.max(8, depthPx + 4),
+    });
   }
 
   if (centerOn) {

@@ -280,3 +280,16 @@ test('карта эскизов: 64-85-130, Ø8 C5 −0,2, 45° и R0,5', () => 
   assert.equal(built.steps[2].lenTol.ei, -0.2);
   assert.equal(built.overall.len, 130);
 });
+
+test('подпись M12 ставит резьбу на ближайшую ступень', () => {
+  const built = labelsToPart([
+    { text: 'Ø20', score: 0.9, x: 40, y: 40 },
+    { text: 'Ø12', score: 0.9, x: 120, y: 40 },
+    { text: 'M12', score: 0.9, x: 120, y: 12 },
+    { text: '30', score: 0.9, x: 80, y: 90 },
+  ]);
+  const m = built.steps.find((s) => s.d === 12);
+  assert.ok(m && m.thread, 'no thread on Ø12');
+  assert.equal(m.thread.family, 'metric');
+  assert.equal(m.thread.d, 12);
+});

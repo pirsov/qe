@@ -5,6 +5,7 @@ import {
   smartFmt,
   fmtDec,
   fmtDev,
+  inferDec,
   parseEntry,
   fitTol,
   chamferFromDims,
@@ -19,6 +20,18 @@ import {
   sigmaFromInput,
   sigmaToInput,
 } from './model.js';
+import {
+  THREAD_FAMILIES,
+  newThread,
+  specToThread,
+  suggestThread,
+  threadById,
+  threadLabel,
+  threadGeom,
+  nomsOf,
+  pitchesOf,
+  usesTpi,
+} from './threads.js';
 import { buildGcode } from './gcode.js';
 import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
@@ -108,6 +121,53 @@ function grooveOf() {
   return s && s.groove ? s.groove : null;
 }
 
+function threadOf() {
+  const s = part.steps[entry.index];
+  return s && s.thread ? s.thread : null;
+}
+
+function fillThreadPicker() {
+  const nomEl = document.getElementById('threadNom');
+  const pitchEl = document.getElementById('threadPitch');
+  if (!nomEl || !pitchEl) return;
+  const th = entry.kind === 'thread' ? threadOf() : null;
+  nomEl.hidden = !th;
+  pitchEl.hidden = !th;
+  nomEl.innerHTML = '';
+  pitchEl.innerHTML = '';
+  if (!th) return;
+  const s = part.steps[entry.index];
+  const refD = s && s.d > 0 ? s.d : th.d;
+  const noms = nomsOf(th.family).slice().sort((a, b) => Math.abs(a.d - refD) - Math.abs(b.d - refD) || a.d - b.d);
+  for (const n of noms) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (n.nomKey === th.nomKey ? ' on' : '');
+    b.dataset.act = 'thnom';
+    b.dataset.nom = n.nomKey;
+    b.textContent = n.chip;
+    nomEl.appendChild(b);
+  }
+  const pitches = pitchesOf(th.family, th.nomKey);
+  if (pitches.length < 2) {
+    pitchEl.hidden = true;
+    return;
+  }
+  pitchEl.hidden = false;
+  for (const p of pitches) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (p.id === th.id ? ' on' : '');
+    b.dataset.act = 'thpitch';
+    b.dataset.id = p.id;
+    let txt;
+    if (usesTpi(p) && p.tpi) txt = (p.coarse ? p.tpi + ' ниток' : String(p.tpi));
+    else txt = String(p.pitch).replace('.', ',') + (p.coarse ? ' осн.' : '');
+    b.textContent = txt;
+    pitchEl.appendChild(b);
+  }
+}
+
 function inferredChamfer(index, side, ang) {
   const t = chamferTarget(index, side);
   if (t.kind === 'step') {
@@ -150,6 +210,15 @@ function storedString() {
     if (f === 'ei') return g.tol ? fmtDev(g.tol.ei, g.tol.dec) : '';
     if (f === 'width') return g.width == null ? '' : fmtDec(g.width, g.widthDec || 0);
     if (f === 'offset') return g.offset == null ? '' : fmtDec(g.offset, g.offsetDec || 0);
+  }
+  if (entry.kind === 'thread' && threadOf()) {
+    const th = threadOf();
+    if (f === 'pitch') {
+      if (usesTpi(th) && th.tpi) return String(th.tpi).replace('.', ',');
+      return th.pitch == null ? '' : fmtDec(th.pitch, inferDec(th.pitch));
+    }
+    if (f === 'len') return th.len == null ? '' : fmtDec(th.len, th.lenDec || 0);
+    if (f === 'offset') return th.offset == null ? '' : fmtDec(th.offset, th.offsetDec || 0);
   }
   if (entry.kind === 'turn' && entry.turn) {
     if (f === 'd') return entry.turn.d == null ? '' : fmtDec(entry.turn.d, entry.turn.dDec == null ? 1 : entry.turn.dDec);
@@ -327,6 +396,26 @@ function applyBuf() {
     } else if (entry.field === 'es' || entry.field === 'ei') {
       writeSide(g, 'tol', entry.field, value, dec);
     }
+  } else if (entry.kind === 'thread' && threadOf()) {
+    const th = threadOf();
+    if (entry.field === 'pitch') {
+      if (usesTpi(th)) {
+        if (value != null && value > 0) {
+          th.tpi = value;
+          th.pitch = Math.round((25.4 / value) * 10000) / 10000;
+        }
+      } else if (value != null && value > 0) {
+        th.pitch = value;
+        if (th.family === 'metric') th.label = 'M' + String(th.d).replace('.', ',') + '×' + String(value).replace('.', ',');
+        else if (th.family === 'tr') th.label = 'Tr' + th.d + '×' + String(value).replace('.', ',');
+      }
+    } else if (entry.field === 'len') {
+      th.len = value;
+      if (value != null) th.lenDec = dec;
+    } else if (entry.field === 'offset') {
+      th.offset = value == null ? 0 : value;
+      if (value != null) th.offsetDec = dec;
+    }
   } else if (entry.kind === 'gchamfer' && part.steps[entry.index] && part.steps[entry.index].groove) {
     const g = part.steps[entry.index].groove;
     const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
@@ -438,6 +527,19 @@ function subtitle(solved) {
       cls: 'hint',
     };
   }
+  if (entry.kind === 'thread') {
+    const th = threadOf();
+    if (!th) return { text: 'Выберите номинал резьбы.', cls: 'hint' };
+    const geom = threadGeom(th);
+    const bits = [threadLabel(th)];
+    if (th.side === 'int') bits.push('внутрь, сверло Ø' + smartFmt(geom.tap));
+    else bits.push('впадина Ø' + smartFmt(geom.minor));
+    if (th.hand === 'lh') bits.push('левая');
+    if (th.tpi) bits.push(th.tpi + ' ниток');
+    else bits.push('шаг ' + smartFmt(th.pitch));
+    bits.push('длина пустая — на всю ступень');
+    return { text: bits.join(' · '), cls: 'hint' };
+  }
   return { text: '', cls: '' };
 }
 
@@ -457,6 +559,7 @@ function titleOf() {
     depth: 'глубина отверстия',
     width: 'ширина паза',
     offset: 'отступ паза',
+    pitch: 'шаг',
   };
   if (entry.kind === 'none') return 'Деталь';
   if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
@@ -481,6 +584,13 @@ function titleOf() {
   if (entry.kind === 'turn') {
     const from = entry.turn && entry.turn.from === 'left' ? 'слева' : 'справа';
     return 'Проточить ступень ' + (entry.index + 1) + ' ' + from + ' · ' + (names[entry.field] || 'диаметр');
+  }
+  if (entry.kind === 'thread') {
+    const th = threadOf();
+    const lab = th ? threadLabel(th) : 'резьба';
+    const pitchName = th && usesTpi(th) ? 'ниток на дюйм' : 'шаг';
+    const field = entry.field === 'pitch' ? pitchName : names[entry.field] || '';
+    return lab + ', ступень ' + (entry.index + 1) + ' · ' + field;
   }
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
   if (entry.field === 'len' && s && s.lenComputed) return n + 'длина, на чертеже нет';
@@ -508,12 +618,12 @@ function renderChrome(solved) {
     const st = solved.steps[i];
     const b = document.createElement('button');
     b.type = 'button';
-    const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'turn') && entry.index === i;
+    const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'turn' || entry.kind === 'thread') && entry.index === i;
     const onHole = entry.kind === 'hole' && part.hole && part.hole.step === i;
     b.className = 'stepchip' + (onStep || onHole ? ' on' : '');
     b.dataset.act = 'step';
     b.dataset.index = String(i);
-    const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '');
+    const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '') + (s.thread ? ' ' + (s.thread.chip || 'M') : '');
     let l = 'длина?';
     let rest = false;
     if (st.lenSource === 'rest' && st.len != null) {
@@ -563,6 +673,14 @@ function renderChrome(solved) {
   else if (entry.kind === 'chamfer' || entry.kind === 'gchamfer') spec = [['c', 'катет'], ['ang', 'угол']];
   else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глубина']];
   else if (entry.kind === 'groove') spec = [['d', 'Ø паза'], ['es', 'верх'], ['ei', 'низ'], ['width', 'ширина'], ['offset', 'отступ']];
+  else if (entry.kind === 'thread') {
+    const th = threadOf();
+    spec = [
+      [ 'pitch', th && usesTpi(th) ? 'ниток' : 'шаг' ],
+      ['len', 'длина'],
+      ['offset', 'отступ'],
+    ];
+  }
   else if (entry.kind === 'turn') spec = [['d', 'Ø'], ['len', 'длина']];
   for (const [id, label] of spec) {
     const b = document.createElement('button');
@@ -595,6 +713,7 @@ function renderChrome(solved) {
       addBtn('gchamfer', 'фаска паза справа', !!s.groove.chamferRight, { side: 'right' });
     }
     addBtn('hole', 'отверстие', !!part.hole && part.hole.step === entry.index);
+    addBtn('thread', s.thread ? threadLabel(s.thread) : 'резьба', !!s.thread);
     addBtn('turn', 'проточить', false);
     addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
     addBtn('ref', 'справ. *', s.ref);
@@ -647,6 +766,12 @@ function renderChrome(solved) {
     addBtn('turnfrom', fromLeft ? 'от левого' : 'от правого', false);
     addBtn('turn', 'проточить', true);
     addBtn('delturn', 'отмена', false);
+  } else if (entry.kind === 'thread') {
+    const th = threadOf();
+    addBtn('thside', th && th.side === 'int' ? 'внутренняя' : 'наружная', !!(th && th.side === 'int'));
+    addBtn('thhand', th && th.hand === 'lh' ? 'левая' : 'правая', !!(th && th.hand === 'lh'));
+    addBtn('thfrom', th && th.from === 'left' ? 'от левого' : 'от правого', false);
+    addBtn('delthread', 'убрать резьбу', false);
   }
 
   const ex = document.getElementById('extras');
@@ -660,15 +785,25 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
-  if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
-    extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
-    extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+  if (entry.kind === 'thread') {
+    const th = threadOf();
+    for (const fam of THREAD_FAMILIES) {
+      extra('thfam', fam.name, !!(th && th.family === fam.id), { family: fam.id });
+    }
+    extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
+    extra('center', 'задний центр', !!part.settings.backCenter);
+  } else {
+    if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
+      extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
+      extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+    }
+    if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
+      extra('hole', 'отверстие', !!part.hole);
+    }
+    extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
+    extra('center', 'задний центр', !!part.settings.backCenter);
   }
-  if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
-    extra('hole', 'отверстие', !!part.hole);
-  }
-  extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-  extra('center', 'задний центр', !!part.settings.backCenter);
+  fillThreadPicker();
 
   document.getElementById('keypad').classList.toggle('locked', lengthLocked());
 
@@ -712,6 +847,7 @@ function onPad(k) {
       gchamfer: { c: 'ang', ang: 'ang' },
       hole: { d: 'es', es: 'ei', ei: 'depth', depth: 'depth' },
       groove: { d: 'es', es: 'ei', ei: 'width', width: 'offset', offset: 'offset' },
+      thread: { pitch: 'len', len: 'offset', offset: 'offset' },
     };
     let next = (map[entry.kind] || {})[entry.field] || entry.field;
     const s = step();
@@ -834,7 +970,7 @@ function onAct(act, btn) {
       render();
       return;
     }
-    const idx = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer'
+    const idx = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'thread'
       ? entry.index
       : 0;
     if (!part.steps[idx]) return;
@@ -993,7 +1129,7 @@ function onAct(act, btn) {
   }
   if (act === 'hole') {
     remember('tap');
-    const fromStep = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer';
+    const fromStep = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'thread';
     const idx = fromStep
       ? entry.index
       : entry.kind === 'hole' && part.hole && part.hole.step != null
@@ -1044,8 +1180,93 @@ function onAct(act, btn) {
     render();
     return;
   }
+  if (act === 'thread') {
+    const idx = entry.kind === 'step' || entry.kind === 'thread' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'chamfer'
+      ? entry.index
+      : 0;
+    const s = part.steps[idx];
+    if (!s) return;
+    remember('tap');
+    if (!s.thread) s.thread = newThread(s);
+    entry.kind = 'thread';
+    entry.index = idx;
+    entry.field = 'pitch';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delthread') {
+    remember('tap');
+    if (part.steps[entry.index]) part.steps[entry.index].thread = null;
+    entry.kind = 'step';
+    entry.field = 'd';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'thfam') {
+    const s = part.steps[entry.index];
+    if (!s) return;
+    remember('tap');
+    const spec = suggestThread(s.d, btn.dataset.family);
+    s.thread = specToThread(spec, s.thread);
+    entry.kind = 'thread';
+    entry.field = 'pitch';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'thnom') {
+    const s = part.steps[entry.index];
+    if (!s || !s.thread) return;
+    remember('tap');
+    const list = pitchesOf(s.thread.family, btn.dataset.nom);
+    const spec = list.find((t) => t.coarse) || list[0];
+    if (!spec) return;
+    s.thread = specToThread(spec, s.thread);
+    entry.field = 'pitch';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'thpitch') {
+    const s = part.steps[entry.index];
+    if (!s) return;
+    const spec = threadById(btn.dataset.id);
+    if (!spec) return;
+    remember('tap');
+    s.thread = specToThread(spec, s.thread);
+    entry.field = 'pitch';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'thside') {
+    const th = threadOf();
+    if (!th) return;
+    remember('tap');
+    th.side = th.side === 'int' ? 'ext' : 'int';
+    render();
+    return;
+  }
+  if (act === 'thhand') {
+    const th = threadOf();
+    if (!th) return;
+    remember('tap');
+    th.hand = th.hand === 'lh' ? 'rh' : 'lh';
+    render();
+    return;
+  }
+  if (act === 'thfrom') {
+    const th = threadOf();
+    if (!th) return;
+    remember('tap');
+    th.from = th.from === 'left' ? 'right' : 'left';
+    render();
+    return;
+  }
   if (act === 'groove') {
-    const idx = entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' ? entry.index : 0;
+    const idx = entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'thread' ? entry.index : 0;
     const s = part.steps[idx];
     if (!s) return;
     remember('tap');

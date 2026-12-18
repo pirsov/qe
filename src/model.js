@@ -1,6 +1,8 @@
 // Расчёт ступенчатого вала по тем размерам, которые стоят на чертеже.
 // Недостающая длина — один остаток. Допуски не выдумываются.
 
+import { threadGeom, threadSpan, threadLabel } from './threads.js';
+
 const UM = 1000;
 
 export function toUm(mm) {
@@ -420,6 +422,7 @@ export function newStep(part) {
     filletDec: 1,
     chamfer: null,
     groove: null,
+    thread: null,
   };
 }
 
@@ -1048,6 +1051,61 @@ export function solve(part) {
         });
       }
     }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const th = steps[i].thread;
+    if (!th || !(th.d > 0) || !(th.pitch > 0)) continue;
+    const geom = threadGeom(th);
+    const name = threadLabel(th);
+    const L = stepOut[i] && stepOut[i].len;
+    const span = L != null ? threadSpan(L, th) : null;
+    if (th.side !== 'int' && steps[i].d != null) {
+      if (toUm(steps[i].d) + 20 < toUm(th.d)) {
+        issues.push({
+          level: 'error',
+          code: 'thread-d',
+          text: name + ' не выточить с Ø' + smartFmt(steps[i].d) + ': номинал ' + smartFmt(th.d) + '.',
+        });
+      } else if (toUm(steps[i].d) > toUm(th.d) + 1500) {
+        issues.push({
+          level: 'warn',
+          code: 'thread-blank',
+          text: 'Ø ступени ' + smartFmt(steps[i].d) + ' больше ' + name + ' (' + smartFmt(th.d) + '). Проверьте, что резьба на этой шейке.',
+        });
+      }
+    }
+    if (th.side === 'int') {
+      issues.push({
+        level: 'info',
+        code: 'thread-tap',
+        text: name + ' внутренняя: сверло около Ø' + smartFmt(geom.tap) + ', цикл до Ø' + smartFmt(th.d) + '.',
+      });
+    }
+    if (span && L != null && toUm(span.w) + 50 < toUm(L) && th.len != null) {
+      // length shorter than step is normal
+    }
+    if (L != null && th.len != null && toUm(th.len) > toUm(L) + 20) {
+      issues.push({
+        level: 'warn',
+        code: 'thread-len',
+        text: 'Длина ' + name + ' ' + smartFmt(th.len) + ' больше ступени ' + smartFmt(L) + '.',
+      });
+    }
+    issues.push({
+      level: 'info',
+      code: 'thread',
+      text:
+        name +
+        (th.side === 'int' ? ' внутрь' : '') +
+        (th.hand === 'lh' ? ', левая' : '') +
+        ', шаг ' +
+        smartFmt(th.pitch) +
+        (th.tpi ? ' (' + th.tpi + ' ниток)' : '') +
+        ', впадина Ø' +
+        smartFmt(geom.minor) +
+        '.',
+    });
   }
 
   for (const side of ['chamferLeft', 'chamferRight']) {

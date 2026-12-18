@@ -1,6 +1,7 @@
 // Подписи с чертежа → ступени. Числа, которые распознавание не удержало, сюда не дописываются.
 
 import { chamferFromDims } from './model.js';
+import { parseThreadText, specToThread } from './threads.js';
 
 function techOf(text) {
   return /\(?\s*[1ilI|]?mexh\.?\s*\)?|\(?\s*техн\.?\s*\)?/i.test(text);
@@ -471,6 +472,22 @@ export function labelsToPart(labels) {
       steps[slot.index].chamfer = sized;
     } else if (slot.side === 'left') chamferLeft = sized;
     else chamferRight = sized;
+  }
+
+  for (const label of labels || []) {
+    const spec = parseThreadText(label && label.text);
+    if (!spec || !steps.length) continue;
+    let idx = 0;
+    let best = Infinity;
+    steps.forEach((st, i) => {
+      if (!(st.d > 0)) return;
+      const dist = Math.abs(st.d - spec.d);
+      if (dist < best) {
+        best = dist;
+        idx = i;
+      }
+    });
+    if (best < 3 || steps[idx].d == null) steps[idx].thread = specToThread(spec, steps[idx].thread);
   }
 
   if (chained) {

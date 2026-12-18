@@ -3,6 +3,7 @@
 // Справочный наибольший диаметр вдоль оси не точится.
 
 import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut } from './model.js';
+import { threadGeom, threadSpan, threadLabel } from './threads.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -12,6 +13,87 @@ function g(n) {
 function rpm(vc, d) {
   if (!d || d <= 0) return null;
   return Math.round((1000 * vc) / (Math.PI * d));
+}
+
+function stepZMap(part, solved) {
+  const order = stepOrder(part);
+  const holdLen = (i) => {
+    const s = solved.steps[i];
+    if (s && s.lenLimits && s.lenLimits.mid != null) return s.lenLimits.mid;
+    return s && s.len;
+  };
+  let cum = 0;
+  const out = new Array((part.steps || []).length);
+  for (const idx of order) {
+    const len = holdLen(idx) || 0;
+    const zNear = -cum;
+    cum += len;
+    out[idx] = { zNear, zFar: -cum, len };
+  }
+  return out;
+}
+
+function emitThreads(lines, part, solved, cut, approach) {
+  const steps = part.steps || [];
+  const zmap = stepZMap(part, solved);
+  const chuckRight = part.settings && part.settings.chuck === 'right';
+  let toolOn = false;
+  for (let i = 0; i < steps.length; i++) {
+    const th = steps[i].thread;
+    if (!th || !(th.d > 0) || !(th.pitch > 0)) continue;
+    const placed = zmap[i];
+    if (!placed || !(placed.len > 0.2)) continue;
+    const span = threadSpan(placed.len, th);
+    if (!span) continue;
+    const geom = threadGeom(th);
+    const name = threadLabel(th);
+    const zA = chuckRight ? placed.zNear - span.z0 : placed.zFar + span.z0;
+    const zB = chuckRight ? placed.zNear - span.z1 : placed.zFar + span.z1;
+    const zStart = Math.max(zA, zB);
+    const zEnd = Math.min(zA, zB) - geom.P;
+    const ext = th.side !== 'int';
+    const xLast = ext ? geom.minor : th.d;
+    const xClear = ext ? th.d + 2 : Math.max(0.8, geom.tap - 1);
+    const n = rpm(Math.max(35, (cut && cut.vc ? cut.vc : 140) * 0.45), th.d) || 500;
+    const ang = Math.round(geom.angle);
+    const pH = Math.max(20, Math.round(geom.hRad * 1000));
+    const qFirst = Math.max(80, Math.min(280, Math.round(geom.hRad * 0.28 * 1000)));
+    const spin = th.hand === 'lh' ? 'M04' : 'M03';
+    if (!toolOn) {
+      lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
+      lines.push('T0303');
+      toolOn = true;
+    }
+    lines.push(
+      '(' +
+        name +
+        (ext ? '' : ' внутрь') +
+        (th.hand === 'lh' ? ', левая' : '') +
+        ', шаг ' +
+        g(geom.P) +
+        (th.tpi ? ', ' + th.tpi + ' ниток' : '') +
+        ')'
+    );
+    if (geom.taper) lines.push('(конус 1:' + Math.round(1 / geom.taper) + ' — наклон резца или цикл с R)');
+    lines.push('G97 S' + n + ' ' + spin);
+    lines.push('G00 X' + g(xClear) + ' Z' + g(Math.min(2, zStart + Math.max(2, geom.P * 1.5))));
+    const pHead = 'P01' + (ext ? '10' : '00') + String(ang).padStart(2, '0');
+    lines.push('G76 ' + pHead + ' Q050 R0.050');
+    lines.push(
+      'G76 X' +
+        g(xLast) +
+        ' Z' +
+        g(zEnd) +
+        ' P' +
+        String(pH).padStart(3, '0') +
+        ' Q' +
+        String(qFirst).padStart(3, '0') +
+        ' F' +
+        g(geom.P)
+    );
+    lines.push('(если нет G76: G92 X' + g(xLast) + ' Z' + g(zEnd) + ' F' + g(geom.P) + ' несколькими проходами)');
+    lines.push('G00 X' + g(Math.max(xClear, approach)) + ' Z' + g(Math.min(2, zStart + 2)));
+  }
 }
 
 function filletOf(part, a, b) {
@@ -315,6 +397,8 @@ export function buildGcode(part) {
       lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
     }
   }
+
+  emitThreads(lines, part, solved, cut, approach);
 
   lines.push('M09');
   lines.push('M05');

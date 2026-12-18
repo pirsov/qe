@@ -371,3 +371,50 @@ test('ручной режим пишет введённые Vc и t в УП', ()
   assert.match(g, /F0\.120/);
   assert.match(g, /G70 P100 Q200 F0\.060/);
 });
+
+test('каталог резьб: метр, дюйм, труба, трапеция', async () => {
+  const { threadById, suggestThread, threadGeom, parseThreadText, THREADS } = await import('../src/threads.js');
+  assert.ok(THREADS.length > 200);
+  const m10 = threadById('M10x1.5');
+  assert.ok(m10);
+  assert.equal(m10.pitch, 1.5);
+  assert.equal(suggestThread(10).id, 'M10x1.5');
+  assert.equal(suggestThread(10.5).id, 'M10x1.5');
+  const half = suggestThread(12.7);
+  assert.ok(half.family === 'unc' || half.d > 12.5);
+  const geom = threadGeom(m10);
+  assert.ok(Math.abs(geom.minor - 8.376) < 0.02, 'minor ' + geom.minor);
+  assert.equal(parseThreadText('M10x1,5').id, 'M10x1.5');
+  assert.equal(parseThreadText('Tr20x4').id, 'Tr20x4');
+  assert.ok(threadById('G1/2') || THREADS.some((t) => t.family === 'g' && t.chip === 'G1/2'));
+});
+
+test('резьба M10 на ступени идёт в G76 с шагом 1,5', () => {
+  const p = exampleFromPhoto();
+  p.steps[1].thread = {
+    id: 'M10x1.5',
+    family: 'metric',
+    form: 'iso60',
+    angle: 60,
+    d: 10,
+    pitch: 1.5,
+    tpi: null,
+    nomKey: 'M10',
+    chip: 'M10',
+    label: 'M10',
+    coarse: true,
+    taper: 0,
+    side: 'ext',
+    hand: 'rh',
+    len: null,
+    from: 'right',
+    offset: 0,
+  };
+  const g = buildGcode(p).text;
+  assert.match(g, /G76/);
+  assert.match(g, /F1\.500/);
+  assert.match(g, /M10/);
+  assert.match(g, /G92/);
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'thread'));
+});
