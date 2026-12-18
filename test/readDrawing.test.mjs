@@ -54,6 +54,13 @@ test('подписи с фото разбираются в диаметры, д�
   assert.equal(band.n, 64);
   assert.equal(band.tol.es, 0.2);
   assert.equal(band.tol.ei, -0.2);
+
+  assert.equal(parseLabel('910,5C4 *', 0.83).n, 10.5);
+  assert.equal(parseLabel('910,5C4 *', 0.83).kind, 'd');
+  assert.equal(parseLabel('918,3[4 *', 0.82).n, 18.3);
+  assert.equal(parseLabel('918,3[4 *', 0.82).ref, true);
+  assert.equal(parseLabel('p8C5-0.2', 0.81).n, 8.5);
+  assert.equal(parseLabel('p8C5-0.2', 0.81).tol.ei, -0.2);
 });
 
 test('цепочка 64, 85 и 130 раскладывается на три ступени', () => {
@@ -77,6 +84,27 @@ test('цепочка 64, 85 и 130 раскладывается на три ст
   assert.equal(built.steps[2].lenTol.es, 0.2);
   assert.equal(built.overall.len, 130);
   assert.equal(built.steps[1].fillet, 0.5);
+});
+
+test('Ø как 9 и оторванный допуск 85 всё равно собирают три ступени', () => {
+  const built = labelsToPart([
+    { text: '918,3[4 *', score: 0.82, x: 100, y: 10 },
+    { text: '910,5C4 *', score: 0.83, x: 200, y: 10 },
+    { text: 'p8C5-0.2', score: 0.81, x: 400, y: 10 },
+    { text: '64±0.2', score: 0.95, x: 380, y: 40 },
+    { text: '85', score: 1, x: 250, y: 62 },
+    { text: '+0.2(mexH.)', score: 0.83, x: 270, y: 62 },
+    { text: '130-0,2 (meXH.)*', score: 0.84, x: 260, y: 80 },
+    { text: 'R0,5', score: 0.88, x: 360, y: 20 },
+  ]);
+  assert.equal(built.steps.length, 3);
+  assert.equal(built.steps[0].d, 18.3);
+  assert.equal(built.steps[1].d, 10.5);
+  assert.equal(built.steps[2].d, 8.5);
+  assert.equal(built.steps[2].len, 64);
+  assert.equal(built.steps[0].len, 45);
+  assert.equal(built.overall.len, 130);
+  assert.equal(built.overall.tech, true);
 });
 
 test('общая длина — та, что больше суммы остальных, остаток на второй ступени', () => {

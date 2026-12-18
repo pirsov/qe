@@ -902,6 +902,9 @@ async function copyCode() {
 async function loadPhoto(file) {
   if (typeof createImageBitmap === 'function') {
     try {
+      return await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch (err) {}
+    try {
       return await createImageBitmap(file);
     } catch (err) {}
   }

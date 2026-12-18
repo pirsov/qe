@@ -44,7 +44,8 @@ function pullDevs(text) {
 function tidy(text) {
   let s = String(text);
   s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d)/g, ',');
-  s = s.replace(/^[9pqoOdDgG]\s*(?=\d\s*[,.]\s*\d)/, 'Ø');
+  s = s.replace(/^[9pqoOdDgGфΦ]\s*(?=\d{1,3}\s*[,.]\s*\d)/, 'Ø');
+  if (/^9\d/.test(s) && /[,.*]|\[\d/.test(s)) s = s.replace(/^9/, 'Ø');
   return s;
 }
 
@@ -72,10 +73,10 @@ function measure(text) {
 
 export function parseLabel(text, score) {
   const raw = tidy(String(text || '')).trim();
-  if (!raw || isFootnote(raw)) return null;
+  if (!raw || isFootnote(raw) || /°|град/i.test(raw)) return null;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
-  const body = rest.replace(/\s+/g, ' ').trim();
+  let body = rest.replace(/\s+/g, ' ').trim();
   const fillet = /^r(?:o|0|\s)*[,.]?\s*\d/i.test(body);
   const prefix = /^(?:[pрфφø⌀$Ø]|g(?=\d))/i.test(body);
   const star = /\*/.test(body);
@@ -90,7 +91,14 @@ export function parseLabel(text, score) {
     }
   } else found = measure(body);
   if (!found) return null;
-  const diameter = prefix || (found.dec > 0 && star && !tech);
+  if (found.n >= 100 && found.n < 1000 && String(found.n)[0] === '9' && (prefix || star || found.dec > 0)) {
+    const cut = Number(String(found.n).slice(1));
+    if (cut > 0 && cut < 200) {
+      found = { n: cut, dec: found.dec };
+      body = 'Ø' + body.replace(/^9/, '');
+    }
+  }
+  const diameter = prefix || /^Ø/.test(body) || (found.dec > 0 && star && !tech);
   if (!fillet && !diameter && found.dec === 0 && found.n < 10 && !devs.length && !tech) return null;
   if (!fillet && !diameter && (score || 0) < 0.85 && found.dec === 0 && found.n < 20 && !devs.length && !tech) return null;
   const kind = fillet ? 'fillet' : diameter ? 'd' : 'len';
@@ -120,31 +128,86 @@ function lenDiff(a, b, direct) {
   return { n, dec: tol ? 1 : a.dec || 0, tol, tech: direct ? !!a.tech : false, x: a.x };
 }
 
-function chainLayout(lengths, diams) {
-  if (lengths.length !== diams.length || lengths.length < 2) return null;
-  const sorted = lengths.slice().sort((a, b) => a.n - b.n);
+function nestedMarks(lengths) {
+  const sorted = lengths.filter((l) => l.n >= 5).sort((a, b) => a.n - b.n);
+  if (sorted.length < 2) return null;
+  for (let i = 1; i < sorted.length; i++) {
+    if (!(sorted[i].n > sorted[i - 1].n + 0.2)) return null;
+  }
   const biggest = sorted[sorted.length - 1];
-  const others = sorted.slice(0, -1);
-  const restSum = others.reduce((s, l) => s + l.n, 0);
+  const restSum = sorted.slice(0, -1).reduce((s, l) => s + l.n, 0);
   if (biggest.n + 0.05 >= restSum) return null;
-  const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: 0 }, ...sorted];
+  return sorted;
+}
+
+function chainLayout(lengths, diams) {
+  const sorted = nestedMarks(lengths);
+  if (!sorted) return null;
+  const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: sorted[0].x }, ...sorted];
   const segs = [];
   for (let i = 1; i < marks.length; i++) segs.push(lenDiff(marks[i], marks[i - 1], i === 1));
   if (segs.some((s) => !(s.n > 0.05))) return null;
-  const small = others[0];
-  const fromRight = Math.abs(small.x - diams[diams.length - 1].x) < Math.abs(small.x - diams[0].x);
-  return { overall: biggest, sections: fromRight ? segs.slice().reverse() : segs };
+  const small = sorted[0];
+  const fromRight =
+    diams.length > 0 &&
+    Math.abs(small.x - diams[diams.length - 1].x) < Math.abs(small.x - diams[0].x);
+  const sections = fromRight ? segs.slice().reverse() : segs;
+  return { overall: sorted[sorted.length - 1], sections, match: diams.length === segs.length };
+}
+
+function stitchLabels(labels) {
+  const extras = [];
+  const mains = [];
+  for (const label of labels) {
+    const t = String(label.text || '').trim();
+    if (/^[+\-±*]/.test(t) && !/^\d/.test(t)) extras.push(label);
+    else mains.push({ ...label, text: t });
+  }
+  for (const extra of extras) {
+    let best = null;
+    let bestD = Infinity;
+    for (const main of mains) {
+      if (!/^\d{2,4}(?:[.,]\d+)?$/.test(String(main.text).trim())) continue;
+      const dx = (main.x || 0) - (extra.x || 0);
+      const dy = (main.y || 0) - (extra.y || 0);
+      const d = dx * dx + dy * dy;
+      if (d < bestD) {
+        bestD = d;
+        best = main;
+      }
+    }
+    if (best) best.text = String(best.text) + extra.text;
+  }
+  return mains;
+}
+
+function uniqueDiams(diams) {
+  const out = [];
+  diams.forEach((d) => {
+    const same = out.find((o) => Math.abs(o.n - d.n) < 0.08);
+    if (!same) out.push(d);
+  });
+  return out.sort((a, b) => a.x - b.x);
+}
+
+function applySection(step, sec) {
+  if (!sec) return;
+  step.len = sec.n;
+  step.lenDec = sec.dec;
+  step.lenTol = sec.tol;
+  step.lenTech = !!sec.tech;
+  step.lenMode = null;
 }
 
 export function labelsToPart(labels) {
   const notes = [];
   const parsed = [];
-  for (const label of labels) {
+  for (const label of stitchLabels(labels)) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
     parsed.push({ ...item, x: label.x, y: label.y, w: label.w || 0 });
   }
-  const diams = parsed.filter((p) => p.kind === 'd').sort((a, b) => a.x - b.x);
+  const diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
   const fillets = parsed.filter((p) => p.kind === 'fillet').sort((a, b) => b.n - a.n);
   const lengths = parsed.filter((p) => p.kind === 'len');
   let overall = null;
@@ -153,8 +216,8 @@ export function labelsToPart(labels) {
   const chain = chainLayout(lengths, diams);
   if (chain) {
     overall = chain.overall;
-    sections = chain.sections;
-    chained = true;
+    sections = chain.match ? chain.sections : [];
+    chained = !!chain.match;
   } else if (lengths.length >= 2) {
     const biggest = lengths.reduce((a, b) => (a.n >= b.n ? a : b));
     const restSum = lengths.filter((l) => l !== biggest).reduce((s, l) => s + l.n, 0);
@@ -173,8 +236,7 @@ export function labelsToPart(labels) {
     };
   }
 
-  const steps = diams.map((d, i) => {
-    const sec = sections[i] || null;
+  const steps = diams.map((d) => {
     const step = {
       d: d.n,
       dDec: d.dec,
@@ -182,16 +244,34 @@ export function labelsToPart(labels) {
       ref: d.ref,
       tech: d.tech,
       lenMode: null,
-      len: sec ? sec.n : null,
-      lenDec: sec ? sec.dec : 0,
-      lenTol: sec ? sec.tol : null,
-      lenTech: sec ? sec.tech : false,
+      len: null,
+      lenDec: 0,
+      lenTol: null,
+      lenTech: false,
       fillet: null,
       filletDec: 1,
     };
     if (!d.tol && !d.ref) notes.push('Ø' + String(d.n).replace('.', ',') + ': допуск на снимке не разобрал, поставьте его сами.');
     return step;
   });
+  if (chained) {
+    steps.forEach((step, i) => applySection(step, sections[i]));
+  } else if (chain && !chain.match) {
+    const small = chain.sections.reduce((a, b) => (a.n <= b.n ? a : b));
+    let idx = 0;
+    let best = Infinity;
+    diams.forEach((d, i) => {
+      const dx = Math.abs(d.x - small.x);
+      if (dx < best) {
+        best = dx;
+        idx = i;
+      }
+    });
+    applySection(steps[idx], small);
+    notes.push('Длины на чертеже наложены друг на друга. Не хватает ступени — лишние отметьте «остаток».');
+  } else {
+    steps.forEach((step, i) => applySection(step, sections[i]));
+  }
 
   const missing = steps.filter((s) => s.len == null).length;
   if (overall && missing === 1) {

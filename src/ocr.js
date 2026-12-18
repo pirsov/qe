@@ -164,7 +164,7 @@ function better(a, b) {
 async function readOrientation(ink, w, h) {
   const lines = groupLines(glyphs(ink, w, h))
     .sort((a, b) => b.area - a.area)
-    .slice(0, 18);
+    .slice(0, 24);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
