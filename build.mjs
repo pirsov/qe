@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-const files = ['src/model.js', 'src/gcode.js', 'src/draw.js', 'src/app.js'];
+const files = ['src/model.js', 'src/gcode.js', 'src/draw.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
 let js = '';
 for (const file of files) {
   let code = fs.readFileSync(file, 'utf8');

@@ -226,7 +226,8 @@
   <header>
     <h1>Токарь</h1>
     <div class="hbtns">
-      <button type="button" data-act="example">Как на фото</button>
+      <button type="button" data-act="shot">Камера</button>
+      <input id="shot" type="file" accept="image/*" capture="environment" hidden>
       <button type="button" data-act="new">Новая</button>
       <button type="button" data-act="undo">Назад</button>
     </div>
@@ -275,6 +276,7 @@
   </div>
   <div id="sheetBody"></div>
 </div>
+<script src="vendor/ort.wasm.min.js"></script>
 <script>
 /*JS*/
 </script>

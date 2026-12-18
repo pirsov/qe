@@ -1,6 +1,5 @@
 import {
   emptyPart,
-  exampleFromPhoto,
   newStep,
   solve,
   smartFmt,
@@ -11,6 +10,8 @@ import {
 } from './model.js';
 import { buildGcode } from './gcode.js';
 import { drawPart } from './draw.js';
+import { labelsToPart } from './readDrawing.js';
+import { readPhoto } from './ocr.js';
 
 const STORAGE = 'tokar.part.v1';
 
@@ -19,6 +20,7 @@ let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace
 let undo = [];
 let typed = false;
 let lockMsg = '';
+let scanHint = '';
 let sheet = null;
 let sheetBuilt = null;
 let last = null;
@@ -221,12 +223,14 @@ function focus(kind, index, field, side) {
   if (side) entry.side = side;
   entry.mirror = false;
   lockMsg = '';
+  scanHint = '';
   syncBuf();
   render();
 }
 
 function subtitle(solved) {
   if (lockMsg) return { text: lockMsg, cls: 'bad' };
+  if (scanHint) return { text: scanHint, cls: 'hint' };
   if (entry.kind === 'step') {
     const s = step();
     const st = solved.steps[entry.index];
@@ -442,6 +446,7 @@ function render() {
 }
 
 function onPad(k) {
+  scanHint = '';
   if (k === 'ok') {
     const map = {
       step: { d: 'es', es: 'ei', ei: 'len', len: 'lenEs', lenEs: 'lenEi', lenEi: 'fillet', fillet: 'fillet' },
@@ -765,13 +770,8 @@ function onAct(act, btn) {
     render();
     return;
   }
-  if (act === 'example') {
-    if (part.steps.length && !confirm('Подставить деталь с фото?')) return;
-    part = exampleFromPhoto();
-    undo = [];
-    entry = { kind: 'step', index: 1, field: 'len', side: 'left', buf: '', replace: true, mirror: false };
-    closeSheet();
-    render();
+  if (act === 'shot') {
+    document.getElementById('shot').click();
     return;
   }
   if (act === 'notes') {
@@ -899,12 +899,61 @@ async function copyCode() {
   }, 1200);
 }
 
+async function onPhoto(file) {
+  if (!file) return;
+  if (part.steps.length && !confirm('Заменить деталь тем, что на снимке?')) return;
+  scanHint = 'Читаю чертёж…';
+  closeSheet();
+  render();
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const labels = await readPhoto(bmp, (text) => {
+      scanHint = text;
+      render();
+    });
+    bmp.close();
+    const built = labelsToPart(labels);
+    if (!built.steps.length) {
+      scanHint = built.notes[0] || 'На снимке не разобрал диаметры.';
+      render();
+      return;
+    }
+    const next = emptyPart();
+    next.steps = built.steps.map((s) => Object.assign(newStep(next), s));
+    next.overall = built.overall;
+    part = next;
+    undo = [];
+    typed = false;
+    const rest = part.steps.findIndex((s) => s.lenMode === 'rest');
+    entry = {
+      kind: 'step',
+      index: rest >= 0 ? rest : 0,
+      field: rest >= 0 ? 'len' : 'd',
+      side: 'left',
+      buf: '',
+      replace: true,
+      mirror: false,
+    };
+    scanHint = built.notes.slice(0, 2).join(' ');
+    syncBuf();
+    render();
+  } catch (err) {
+    scanHint = 'Снимок не прочитался. Откройте страницу вместе с папкой программы и снимите чертёж ещё раз.';
+    render();
+  }
+}
+
 function init() {
   if (part.steps.length) {
     const rest = part.steps.findIndex((s) => s.lenMode === 'rest');
     entry = { kind: 'step', index: rest >= 0 ? rest : 0, field: rest >= 0 ? 'len' : 'd', side: 'left', buf: '', replace: true, mirror: false };
     syncBuf();
   }
+  document.getElementById('shot').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    onPhoto(file);
+  });
   document.body.addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
