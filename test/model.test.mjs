@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
-import { buildCutPlan, freshStock, runAll } from '../src/sim.js';
+import { buildCutPlan, freshStock, runAll, planDurations, createPlayer } from '../src/sim.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
   assert.equal(itMm(10.5, 7), 0.018);
@@ -290,6 +290,7 @@ test('обработка с заготовки снимает до контур�
   const part = exampleFromPhoto();
   const plan = buildCutPlan(part);
   assert.equal(plan.ok, true);
+  assert.equal(plan.vc, 150);
   assert.ok(plan.path.some((s) => s.label && /черновой/.test(s.label)));
   assert.ok(plan.path.some((s) => s.label && /чистовой/.test(s.label)));
   const stock = freshStock(plan);
@@ -298,6 +299,29 @@ test('обработка с заготовки снимает до контур�
   assert.ok(Math.abs(stock.od[0] - 10.5) < 0.35, 'free end ' + stock.od[0]);
   assert.ok(Math.abs(stock.od[stock.od.length - 1] - 18.3) < 0.35, 'chuck ' + stock.od[stock.od.length - 1]);
   assert.ok(stock.od[0] <= plan.stockD);
+});
+
+test('запуск УП: алюминий быстрее стали 45, титан медленнее', () => {
+  function timed(metal, sigma) {
+    const p = exampleFromPhoto();
+    p.settings.cutMode = 'auto';
+    p.settings.metal = metal;
+    p.settings.sigma = sigma;
+    const plan = buildCutPlan(p);
+    assert.equal(plan.ok, true);
+    const sum = planDurations(plan).reduce((a, b) => a + b, 0);
+    const player = createPlayer(plan);
+    return { sum, vc: plan.vc, spin: player.spinRate };
+  }
+  const al = timed('al', 180);
+  const st = timed('st45', 600);
+  const ti = timed('ti', 900);
+  assert.ok(al.vc > st.vc, 'Vc al ' + al.vc + ' vs 45 ' + st.vc);
+  assert.ok(st.vc > ti.vc, 'Vc 45 ' + st.vc + ' vs ti ' + ti.vc);
+  assert.ok(al.sum < st.sum * 0.75, 'время al ' + al.sum + ' vs 45 ' + st.sum);
+  assert.ok(st.sum < ti.sum * 0.75, 'время 45 ' + st.sum + ' vs ti ' + ti.sum);
+  assert.ok(al.spin > st.spin, 'шпиндель al ' + al.spin + ' vs 45 ' + st.spin);
+  assert.ok(st.spin > ti.spin, 'шпиндель 45 ' + st.spin + ' vs ti ' + ti.spin);
 });
 
 test('патрон на тонком конце — цикл не строится', () => {

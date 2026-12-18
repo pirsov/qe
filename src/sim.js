@@ -1,5 +1,5 @@
 // Визуальная обработка: заготовка → черновые проходы G71 → чистовой контур.
-import { solve, smartFmt, stepOrder } from './model.js';
+import { solve, smartFmt, stepOrder, resolveCut } from './model.js';
 import { finishMoves } from './gcode.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
 
@@ -236,6 +236,7 @@ export function buildCutPlan(part) {
   push('rapid', Math.max(80, approach + 20), 80, 'отвод');
   push('mark', null, null, 'готово');
 
+  const cut = (solved && solved.cut) || resolveCut(part);
   return {
     ok: true,
     note: '',
@@ -249,28 +250,58 @@ export function buildCutPlan(part) {
     backCenter: !!(part.settings && part.settings.backCenter),
     u,
     doc,
+    vc: cut.vc,
+    feedRough: cut.feedRough,
+    feedFinish: cut.feedFinish,
+    cutName: cut.name,
+  };
+}
+
+function cutPace(plan) {
+  const vc = Math.max(35, plan && plan.vc ? plan.vc : 150);
+  const fR = Math.max(0.05, plan && plan.feedRough ? plan.feedRough : 0.18);
+  const fF = Math.max(0.04, plan && plan.feedFinish ? plan.feedFinish : 0.08);
+  return {
+    vc,
+    rough: (150 / vc) * (0.18 / fR),
+    finish: (150 / vc) * (0.08 / fF),
   };
 }
 
 function durations(plan) {
+  const pace = cutPace(plan);
   const out = [];
   let prev = { x: plan.stockD + 4, z: 2 };
+  let phase = 'rough';
   for (const seg of plan.path) {
+    if (seg.label) {
+      if (/чернов/.test(seg.label)) phase = 'rough';
+      else if (/чист/.test(seg.label)) phase = 'finish';
+      else if (/резьб/.test(seg.label)) phase = 'thread';
+      else if (/отверст|сверл|расточ/.test(seg.label)) phase = 'bore';
+    }
     if (seg.kind === 'mark' || seg.x == null) {
-      out.push(220);
+      out.push(200);
       continue;
     }
     const dist = Math.hypot((seg.x - prev.x) / 2, (seg.z - prev.z) || 0);
-    const ms = seg.kind === 'rapid' || seg.kind === 'face' ? 28 + dist * 1.1 : 55 + dist * 7;
-    out.push(Math.max(24, Math.min(900, ms)));
-    prev = seg;
+    let ms;
+    if (seg.kind === 'rapid') {
+      ms = 22 + dist * 0.95;
+    } else {
+      const k = phase === 'finish' || phase === 'thread' ? pace.finish : pace.rough;
+      const along = phase === 'finish' ? 9 : 7;
+      ms = (48 + dist * along) * k;
+    }
+    out.push(Math.max(18, Math.min(1600, ms)));
+    if (seg.x != null) prev = seg;
   }
   let sum = 0;
   for (const d of out) sum += d;
-  const cap = 9000;
-  if (sum > cap) {
-    const k = cap / sum;
-    for (let i = 0; i < out.length; i++) out[i] = Math.max(16, out[i] * k);
+  const target = Math.max(4200, Math.min(15000, 8000 * pace.rough));
+  if (sum > 80) {
+    const s = target / sum;
+    for (let i = 0; i < out.length; i++) out[i] = Math.max(14, out[i] * s);
   }
   return out;
 }
@@ -410,11 +441,21 @@ export function drawSim(canvas, plan, stock, opt) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText('Ø' + smartFmt(plan.stockD) + ' заготовка', 8, 6);
+  if (plan.vc) {
+    const n = plan.stockD > 0 ? Math.round((1000 * plan.vc) / (Math.PI * plan.stockD)) : 0;
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      (plan.cutName ? plan.cutName + ' · ' : '') + 'Vc ' + plan.vc + (n ? ' · S' + n : ''),
+      w - 8,
+      6
+    );
+  }
 }
 
 export function createPlayer(plan) {
   const stock = freshStock(plan);
   const durs = plan.ok ? durations(plan) : [];
+  const vc = plan && plan.vc > 0 ? plan.vc : 150;
   return {
     plan,
     stock,
@@ -424,6 +465,7 @@ export function createPlayer(plan) {
     playing: false,
     done: false,
     spin: 0,
+    spinRate: 0.006 * Math.max(0.35, Math.min(3.2, vc / 150)),
     label: plan.ok ? 'Заготовка' : plan.note,
   };
 }
@@ -434,7 +476,7 @@ function prevSeg(player) {
 
 export function playerTick(player, dt) {
   if (!player.playing || !player.plan.ok) return;
-  player.spin += dt * 0.008;
+  player.spin += dt * (player.spinRate || 0.008);
   player.t += dt;
   while (player.i < player.plan.path.length && player.t >= player.durs[player.i]) {
     player.t -= player.durs[player.i];

@@ -1594,7 +1594,15 @@ function paintSim() {
   if (!canvas || !simPlayer) return;
   drawSim(canvas, simPlayer.plan, simPlayer.stock, { playing: simPlayer.playing, spin: simPlayer.spin });
   const st = document.getElementById('simStatus');
-  if (st) st.textContent = simPlayer.label || '';
+  if (st) {
+    const p = simPlayer.plan;
+    const cut =
+      p && p.ok && p.vc
+        ? (p.cutName ? p.cutName + ' · ' : '') + 'Vc ' + p.vc
+        : '';
+    const lab = simPlayer.label || '';
+    st.textContent = lab && cut && lab !== cut ? lab + ' · ' + cut : lab || cut;
+  }
   const go = document.getElementById('simGo');
   if (go) go.textContent = simPlayer.playing ? 'Стоп' : simPlayer.done ? 'Ещё раз' : 'Запуск';
 }
