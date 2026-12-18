@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
@@ -199,6 +199,55 @@ test('стенка отверстия только по ступеням, кот
   assert.equal(part.hole.from, 'left');
   assert.equal(part.hole.depth, 55);
   assert.ok(!solved.issues.some((i) => i.code === 'hole-through-wall'));
+});
+
+test('проточить снимает длину со ступени, общую не увеличивает', () => {
+  const part = emptyPart();
+  part.overall = { len: 100, lenDec: 0, tol: null, tech: false };
+  part.steps.push(Object.assign(newStep(part), { d: 20, dDec: 0, len: 100, lenMode: 'draw' }));
+  const r = turnDown(part, 0, { d: 16, dDec: 0, len: 30, lenDec: 0, from: 'right' }, solve(part));
+  assert.equal(r.index, 1);
+  assert.equal(part.steps.length, 2);
+  assert.equal(part.steps[0].d, 20);
+  assert.equal(part.steps[0].len, 70);
+  assert.equal(part.steps[1].d, 16);
+  assert.equal(part.steps[1].len, 30);
+  const solved = solve(part);
+  assert.equal(solved.overall.len, 100);
+  assert.ok(!solved.issues.some((i) => i.code === 'sum-mismatch' || i.code === 'rest-negative'));
+});
+
+test('проточить остаток не требует переписывать размеры с чертежа', () => {
+  const part = emptyPart();
+  part.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, lenMode: 'rest' }));
+  const r = turnDown(part, 0, { d: 10.5, dDec: 1, len: 45, lenDec: 0, from: 'right' }, solve(part));
+  assert.equal(r.index, 1);
+  assert.equal(part.steps[0].lenMode, 'rest');
+  assert.equal(part.steps[1].d, 10.5);
+  assert.equal(part.steps[1].len, 45);
+  const solved = solve(part);
+  assert.equal(solved.steps[0].len, 85);
+  assert.equal(solved.overall.len, 130);
+});
+
+test('проточить слева вставляет новую ступень слева', () => {
+  const part = emptyPart();
+  part.steps.push(Object.assign(newStep(part), { d: 20, dDec: 0, len: 100, lenMode: 'draw' }));
+  const r = turnDown(part, 0, { d: 12, len: 25, from: 'left' }, solve(part));
+  assert.equal(r.index, 0);
+  assert.equal(part.steps[0].d, 12);
+  assert.equal(part.steps[0].len, 25);
+  assert.equal(part.steps[1].d, 20);
+  assert.equal(part.steps[1].len, 75);
+});
+
+test('проточить в плюс по диаметру нельзя', () => {
+  const part = emptyPart();
+  part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, len: 85, lenMode: 'draw' }));
+  const r = turnDown(part, 0, { d: 20, len: 20, from: 'right' }, solve(part));
+  assert.ok(r.error);
+  assert.equal(part.steps.length, 1);
 });
 
 test('паз на ступени с фасками идёт в контур', () => {

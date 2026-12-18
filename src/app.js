@@ -12,6 +12,7 @@ import {
   grooveChamferDraft,
   holeForStep,
   holeDepthFrom,
+  turnDown,
 } from './model.js';
 import { buildGcode } from './gcode.js';
 import { drawPart } from './draw.js';
@@ -21,7 +22,7 @@ import { readPhoto } from './ocr.js';
 const STORAGE = 'tokar.part.v1';
 
 let part = loadPart();
-let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
 let undo = [];
 let typed = false;
 let lockMsg = '';
@@ -139,6 +140,10 @@ function storedString() {
     if (f === 'ei') return g.tol ? fmtDev(g.tol.ei, g.tol.dec) : '';
     if (f === 'width') return g.width == null ? '' : fmtDec(g.width, g.widthDec || 0);
     if (f === 'offset') return g.offset == null ? '' : fmtDec(g.offset, g.offsetDec || 0);
+  }
+  if (entry.kind === 'turn' && entry.turn) {
+    if (f === 'd') return entry.turn.d == null ? '' : fmtDec(entry.turn.d, entry.turn.dDec == null ? 1 : entry.turn.dDec);
+    if (f === 'len') return entry.turn.len == null ? '' : fmtDec(entry.turn.len, entry.turn.lenDec || 0);
   }
   if (entry.kind === 'overall' && part.overall) {
     const o = part.overall;
@@ -327,6 +332,15 @@ function applyBuf() {
       c.c = value;
       if (value != null) c.cDec = dec;
     }
+  } else if (entry.kind === 'turn') {
+    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    if (entry.field === 'd') {
+      entry.turn.d = value;
+      if (value != null) entry.turn.dDec = dec;
+    } else if (entry.field === 'len') {
+      entry.turn.len = value;
+      if (value != null) entry.turn.lenDec = dec;
+    }
   }
 }
 
@@ -335,11 +349,32 @@ function focus(kind, index, field, side) {
   entry.index = index || 0;
   entry.field = field || 'd';
   if (side) entry.side = side;
+  if (kind !== 'turn') entry.turn = null;
   entry.mirror = false;
   lockMsg = '';
   scanHint = '';
   syncBuf();
   render();
+}
+
+function applyTurn() {
+  const t = entry.turn;
+  if (!t || t.d == null || t.len == null) {
+    lockMsg = 'Нужны Ø и длина проточки. Общая не меняется — длина снимается с этой ступени.';
+    return false;
+  }
+  const result = turnDown(part, entry.index, t, last || solve(part));
+  if (result.error) {
+    lockMsg = result.error;
+    return false;
+  }
+  entry.turn = null;
+  entry.kind = 'step';
+  entry.index = result.index;
+  entry.field = 'd';
+  entry.mirror = false;
+  lockMsg = '';
+  return true;
 }
 
 function subtitle(solved) {
@@ -384,6 +419,13 @@ function subtitle(solved) {
   }
   if (entry.kind === 'groove') return { text: 'Ø паза — по дну канавки. Ширина вдоль оси, отступ от торца ступени.', cls: 'hint' };
   if (entry.kind === 'gchamfer') return { text: 'Фаска на ребре паза, не на уступе ступени.', cls: 'hint' };
+  if (entry.kind === 'turn') {
+    const from = entry.turn && entry.turn.from === 'left' ? 'левого' : 'правого';
+    return {
+      text: 'Длина снимается с ' + from + ' торца этой ступени. Общая не растёт.',
+      cls: 'hint',
+    };
+  }
   return { text: '', cls: '' };
 }
 
@@ -424,6 +466,10 @@ function titleOf() {
     const side = entry.side === 'left' ? 'слева' : 'справа';
     return 'Фаска паза ' + side + ', ступень ' + (entry.index + 1) + ' · ' + (names[entry.field] || '');
   }
+  if (entry.kind === 'turn') {
+    const from = entry.turn && entry.turn.from === 'left' ? 'слева' : 'справа';
+    return 'Проточить ступень ' + (entry.index + 1) + ' ' + from + ' · ' + (names[entry.field] || 'диаметр');
+  }
   if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
   return n + (names[entry.field] || '');
 }
@@ -449,7 +495,7 @@ function renderChrome(solved) {
     const st = solved.steps[i];
     const b = document.createElement('button');
     b.type = 'button';
-    const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer') && entry.index === i;
+    const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'turn') && entry.index === i;
     const onHole = entry.kind === 'hole' && part.hole && part.hole.step === i;
     b.className = 'stepchip' + (onStep || onHole ? ' on' : '');
     b.dataset.act = 'step';
@@ -501,6 +547,7 @@ function renderChrome(solved) {
   else if (entry.kind === 'chamfer' || entry.kind === 'gchamfer') spec = [['c', 'катет'], ['ang', 'угол']];
   else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глубина']];
   else if (entry.kind === 'groove') spec = [['d', 'Ø паза'], ['es', 'верх'], ['ei', 'низ'], ['width', 'ширина'], ['offset', 'отступ']];
+  else if (entry.kind === 'turn') spec = [['d', 'Ø'], ['len', 'длина']];
   for (const [id, label] of spec) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -532,6 +579,7 @@ function renderChrome(solved) {
       addBtn('gchamfer', 'фаска паза справа', !!s.groove.chamferRight, { side: 'right' });
     }
     addBtn('hole', 'отверстие', !!part.hole && part.hole.step === entry.index);
+    addBtn('turn', 'проточить', false);
     addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
     addBtn('ref', 'справ. *', s.ref);
     const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
@@ -578,6 +626,11 @@ function renderChrome(solved) {
     addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
     addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
     addBtn('delchamfer', 'убрать фаску', false);
+  } else if (entry.kind === 'turn') {
+    const fromLeft = !!(entry.turn && entry.turn.from === 'left');
+    addBtn('turnfrom', fromLeft ? 'от левого' : 'от правого', false);
+    addBtn('turn', 'проточить', true);
+    addBtn('delturn', 'отмена', false);
   }
 
   const ex = document.getElementById('extras');
@@ -591,11 +644,11 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
-  if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer') {
+  if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
     extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
     extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
   }
-  if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer') {
+  if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
     extra('hole', 'отверстие', !!part.hole);
   }
   extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
@@ -621,6 +674,21 @@ function render() {
 function onPad(k) {
   scanHint = '';
   if (k === 'ok') {
+    if (entry.kind === 'turn') {
+      if (entry.field !== 'len') {
+        entry.field = 'len';
+        entry.mirror = false;
+        lockMsg = '';
+        syncBuf();
+        render();
+        return;
+      }
+      remember('tap');
+      applyTurn();
+      syncBuf();
+      render();
+      return;
+    }
     const map = {
       step: { d: 'es', es: 'ei', ei: 'len', len: 'lenEs', lenEs: 'lenEi', lenEi: 'fillet', fillet: 'fillet' },
       overall: { len: 'es', es: 'ei', ei: 'ei' },
@@ -660,7 +728,7 @@ function onPad(k) {
     remember('type');
     const s = newStep(part);
     part.steps.push(s);
-    entry = { kind: 'step', index: 0, field: 'd', side: 'left', buf: '', replace: false, mirror: false };
+    entry = { kind: 'step', index: 0, field: 'd', side: 'left', buf: '', replace: false, mirror: false, turn: null };
   } else {
     remember('type');
   }
@@ -709,7 +777,7 @@ function onAct(act, btn) {
     remember('tap');
     const s = newStep(part);
     part.steps.push(s);
-    entry = { kind: 'step', index: part.steps.length - 1, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+    entry = { kind: 'step', index: part.steps.length - 1, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
     render();
     return;
   }
@@ -736,6 +804,47 @@ function onAct(act, btn) {
       s.len = null;
       entry.field = 'len';
     }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'turn') {
+    if (entry.kind === 'turn') {
+      entry.kind = 'step';
+      entry.turn = null;
+      entry.field = 'd';
+      lockMsg = '';
+      syncBuf();
+      render();
+      return;
+    }
+    const idx = entry.kind === 'step' || entry.kind === 'chamfer' || entry.kind === 'groove' || entry.kind === 'gchamfer'
+      ? entry.index
+      : 0;
+    if (!part.steps[idx]) return;
+    entry.kind = 'turn';
+    entry.index = idx;
+    entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    entry.field = 'd';
+    entry.mirror = false;
+    lockMsg = '';
+    scanHint = '';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'turnfrom') {
+    if (entry.kind !== 'turn') return;
+    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    entry.turn.from = entry.turn.from === 'left' ? 'right' : 'left';
+    render();
+    return;
+  }
+  if (act === 'delturn') {
+    entry.kind = 'step';
+    entry.turn = null;
+    entry.field = 'd';
+    lockMsg = '';
     syncBuf();
     render();
     return;
@@ -1035,7 +1144,7 @@ function onAct(act, btn) {
     if (part.steps.length && !confirm('Стереть деталь?')) return;
     part = emptyPart();
     undo = [];
-    entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+    entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
     closeSheet();
     render();
     return;

@@ -162,6 +162,76 @@ export function holeForStep(part, index, solved) {
   };
 }
 
+function bumpHole(part, fromIndex) {
+  if (part.hole && part.hole.step != null && part.hole.step >= fromIndex) part.hole.step += 1;
+}
+
+export function turnDown(part, index, spec, solved) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  if (!n) return { error: 'Нет ступени.' };
+  const i = Math.max(0, Math.min(index | 0, n - 1));
+  const parent = steps[i];
+  const d = spec && spec.d != null ? Number(spec.d) : null;
+  const len = spec && spec.len != null ? Number(spec.len) : null;
+  if (!(d > 0)) return { error: 'Введите Ø проточки.' };
+  if (!(len > 0.15)) return { error: 'Введите длину проточки.' };
+  if (parent.d != null && d >= parent.d - 0.02) {
+    return { error: 'Проточить — в минус: Ø должен быть меньше Ø' + smartFmt(parent.d) + '.' };
+  }
+  let parentLen = null;
+  if (parent.lenMode === 'rest') {
+    parentLen = solved && solved.steps[i] && solved.steps[i].len;
+  } else if (parent.len != null && parent.len > 0) {
+    parentLen = parent.len;
+  }
+  if (parentLen != null && len >= parentLen - 0.15) {
+    return {
+      error:
+        'Длина проточки ' +
+        smartFmt(len) +
+        ' не меньше ступени ' +
+        smartFmt(parentLen) +
+        '. Укоротите проточку.',
+    };
+  }
+  if (parentLen == null && parent.lenMode !== 'rest') {
+    const otherRest = steps.some((s, k) => k !== i && s.lenMode === 'rest');
+    if (otherRest) {
+      return { error: 'Впишите длину этой ступени с чертежа или снимите «остаток» с другой.' };
+    }
+  }
+  const from = spec.from === 'left' ? 'left' : 'right';
+  const child = newStep(part);
+  child.d = d;
+  child.dDec = spec.dDec == null ? inferDec(d) : spec.dDec;
+  child.len = len;
+  child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
+  child.lenMode = 'draw';
+  if (parent.lenMode === 'rest') {
+    parent.len = null;
+  } else if (parent.len != null && parent.len > 0) {
+    parent.len = Math.round((parent.len - len) * UM) / UM;
+    parent.lenDec = Math.max(parent.lenDec || 0, child.lenDec);
+  } else {
+    parent.lenMode = 'rest';
+    parent.len = null;
+  }
+  if (from === 'right') {
+    child.chamfer = parent.chamfer;
+    child.fillet = parent.fillet;
+    child.filletDec = parent.filletDec;
+    parent.chamfer = null;
+    parent.fillet = null;
+    steps.splice(i + 1, 0, child);
+    bumpHole(part, i + 1);
+    return { index: i + 1 };
+  }
+  steps.splice(i, 0, child);
+  bumpHole(part, i);
+  return { index: i };
+}
+
 export function fmtDec(n, dec) {
   if (n == null || !Number.isFinite(Number(n))) return '';
   const neg = n < -1e-9;

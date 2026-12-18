@@ -302,7 +302,7 @@ export function drawPart(canvas, part, solved, sel) {
     acc += L;
   }
 
-  const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer')
+  const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer' || sel.kind === 'turn')
     ? sel.index
     : sel && sel.kind === 'hole' && part.hole && part.hole.step != null
       ? part.hole.step
@@ -328,6 +328,39 @@ export function drawPart(canvas, part, solved, sel) {
     ctx.strokeStyle = INK;
     ctx.lineJoin = 'round';
     ctx.stroke();
+  }
+
+  if (sel && sel.kind === 'turn' && part.steps[sel.index] && sel.turn) {
+    const i = sel.index;
+    const t = sel.turn;
+    const parentL = lens[i];
+    let cutL = t.len > 0 ? t.len : Math.min(parentL * 0.38, Math.max(6, parentL * 0.28));
+    if (!(cutL > 0.2) || cutL > parentL - 0.2) cutL = Math.max(0.8, parentL * 0.35);
+    const rCut = t.d > 0 ? t.d / 2 : Math.max(0.6, rs[i] * 0.62);
+    const z0 = t.from === 'left' ? z0s[i] : z0s[i] + parentL - cutL;
+    const z1 = z0 + cutL;
+    const x0 = X(z0);
+    const x1 = X(z1);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(x0, Y(rs[i]) - 1.2, Math.max(2, x1 - x0), (rs[i] - rCut) * scaleR + 1.2);
+    ctx.fillRect(x0, Y(-rCut), Math.max(2, x1 - x0), (rs[i] - rCut) * scaleR + 1.2);
+    ctx.save();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = REST;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x0, Y(rCut));
+    ctx.lineTo(x1, Y(rCut));
+    ctx.moveTo(x0, Y(-rCut));
+    ctx.lineTo(x1, Y(-rCut));
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = REST;
+    ctx.font = '600 12px ' + FONT;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    ctx.fillText(label, (x0 + x1) / 2, cy);
   }
 
   for (let i = 0; i < n; i++) {
