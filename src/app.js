@@ -7,6 +7,7 @@ import {
   fmtDev,
   parseEntry,
   fitTol,
+  chamferFromDims,
 } from './model.js';
 import { buildGcode } from './gcode.js';
 import { drawPart } from './draw.js';
@@ -85,6 +86,18 @@ function setChamferOf(target, val) {
   if (!s) return;
   s.chamfer = val;
   if (val) s.fillet = null;
+}
+
+function inferredChamfer(index, side, ang) {
+  const t = chamferTarget(index, side);
+  if (t.kind === 'step') {
+    const a = part.steps[t.index];
+    const b = part.steps[t.index + 1];
+    return chamferFromDims(a && a.d, b && b.d, ang);
+  }
+  const i = t.key === 'chamferLeft' ? 0 : Math.max(0, part.steps.length - 1);
+  const s = part.steps[i];
+  return chamferFromDims(s && s.d, null, ang);
 }
 
 function activeChamfer() {
@@ -233,6 +246,9 @@ function applyBuf() {
     if (entry.field === 'ang') {
       c.ang = value == null ? 45 : value;
       c.angDec = dec;
+      const inferred = inferredChamfer(entry.index, entry.side, c.ang);
+      c.c = inferred.c;
+      c.cDec = inferred.cDec;
     } else {
       c.c = value;
       if (value != null) c.cDec = dec;
@@ -722,7 +738,7 @@ function onAct(act, btn) {
         entry.field = 'd';
       }
     } else {
-      setChamferOf(target, { c: 1, cDec: 0, ang: 45, angDec: 0 });
+      setChamferOf(target, inferredChamfer(idx, side, 45));
       entry.kind = 'chamfer';
       entry.index = idx;
       entry.side = side;
@@ -999,6 +1015,8 @@ async function onPhoto(file) {
     const next = emptyPart();
     next.steps = built.steps.map((s) => Object.assign(newStep(next), s));
     next.overall = built.overall;
+    next.chamferLeft = built.chamferLeft || null;
+    next.chamferRight = built.chamferRight || null;
     part = next;
     undo = [];
     typed = false;

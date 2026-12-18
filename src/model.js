@@ -32,6 +32,41 @@ export function inferDec(n) {
   return 3;
 }
 
+function gostChamfer(d) {
+  if (d == null || !(d > 0)) return 1;
+  if (d <= 3) return 0.2;
+  if (d <= 6) return 0.4;
+  if (d <= 10) return 0.6;
+  if (d <= 18) return 1;
+  if (d <= 30) return 1.5;
+  if (d <= 50) return 2;
+  if (d <= 80) return 2.5;
+  if (d <= 120) return 3;
+  return 4;
+}
+
+function snapChamfer(c) {
+  if (!(c > 0) || !Number.isFinite(c)) c = 1;
+  c = Math.round(c * 10) / 10;
+  if (c < 0.2) c = 0.2;
+  return { c, cDec: inferDec(c) > 1 ? 1 : inferDec(c) };
+}
+
+export function chamferFromDims(d1, d2, angDeg) {
+  let ang = angDeg == null ? 45 : Number(angDeg);
+  if (!Number.isFinite(ang) || ang < 10 || ang > 80) ang = 45;
+  const tan = Math.tan((ang * Math.PI) / 180);
+  let c;
+  if (d1 != null && d2 != null && Math.abs(d1 - d2) >= 0.15) {
+    c = Math.abs(d1 - d2) / 2 / tan;
+  } else {
+    c = gostChamfer(d1 != null ? d1 : d2);
+    if (Math.abs(tan - 1) > 0.02) c = c / tan;
+  }
+  const snapped = snapChamfer(c);
+  return { c: snapped.c, cDec: snapped.cDec, ang, angDec: 0 };
+}
+
 export function fmtDec(n, dec) {
   if (n == null || !Number.isFinite(Number(n))) return '';
   const neg = n < -1e-9;

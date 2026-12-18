@@ -36,6 +36,8 @@ test('подписи с фото разбираются в диаметры, д�
 
   assert.equal(parseLabel('1. *P03Mep Ong Cnpabo', 0.84), null);
   assert.equal(parseLabel('7', 0.96), null);
+  assert.equal(parseLabel('1', 0.57).kind, 'chamferc');
+  assert.equal(parseLabel('1', 0.57).c, 1);
 
   const plain = parseLabel('18,3[4 *', 0.83);
   assert.equal(plain.kind, 'd');
@@ -61,6 +63,16 @@ test('подписи с фото разбираются в диаметры, д�
   assert.equal(parseLabel('918,3[4 *', 0.82).ref, true);
   assert.equal(parseLabel('p8C5-0.2', 0.81).n, 8.5);
   assert.equal(parseLabel('p8C5-0.2', 0.81).tol.ei, -0.2);
+
+  const ang = parseLabel('45°', 0.9);
+  assert.equal(ang.kind, 'ang');
+  assert.equal(ang.n, 45);
+  assert.equal(parseLabel('4.5°', 0.8).n, 45);
+  const named = parseLabel('1×45°', 0.9);
+  assert.equal(named.kind, 'chamfer');
+  assert.equal(named.c, 1);
+  assert.equal(named.ang, 45);
+  assert.equal(parseLabel('1x45', 0.88).c, 1);
 });
 
 test('цепочка 64, 85 и 130 раскладывается на три ступени', () => {
@@ -129,4 +141,55 @@ test('общая длина — та, что больше суммы остал�
   assert.equal(built.overall.tech, true);
   assert.ok(built.notes.some((n) => n.includes('Ø10,5')));
   assert.ok(!built.notes.some((n) => n.includes('Ø18,3')));
+});
+
+test('45° на уступе даёт катет по перепаду диаметров', () => {
+  const built = labelsToPart([
+    { text: '18,3[4 *', score: 0.83, x: 100, y: 10 },
+    { text: '10,5C4 *', score: 0.8, x: 200, y: 10 },
+    { text: '98C5-02', score: 0.86, x: 400, y: 10 },
+    { text: '64±0.2', score: 0.95, x: 380, y: 40 },
+    { text: '85 +0.2(mexH.)', score: 0.88, x: 250, y: 60 },
+    { text: '130-0.2 (ImexH.)*', score: 0.88, x: 260, y: 80 },
+    { text: 'R0,5', score: 0.86, x: 360, y: 20 },
+    { text: '45°', score: 0.9, x: 300, y: 50 },
+  ]);
+  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.ang, 45);
+  assert.equal(built.steps[1].fillet, null);
+  assert.equal(built.steps[0].len, 45);
+});
+
+test('единица между диаметрами — фаска, катет из перепада', () => {
+  const built = labelsToPart([
+    { text: '18,3[4 *', score: 0.83, x: 100, y: 10 },
+    { text: '10,5C4 *', score: 0.8, x: 200, y: 10 },
+    { text: '98C5-02', score: 0.86, x: 400, y: 10 },
+    { text: '64±0.2', score: 0.95, x: 380, y: 40 },
+    { text: '85 +0.2(mexH.)', score: 0.88, x: 250, y: 60 },
+    { text: '130-0.2 (ImexH.)*', score: 0.88, x: 260, y: 80 },
+    { text: '1', score: 0.57, x: 300, y: 50 },
+    { text: '1', score: 0.9, x: 110, y: 12 },
+  ]);
+  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.ang, 45);
+  assert.equal(built.steps[0].chamfer, null);
+});
+
+test('45 без градуса не ломает цепочку 64-85-130 и всё равно фаска', () => {
+  const built = labelsToPart([
+    { text: '918,3[4 *', score: 0.82, x: 100, y: 10 },
+    { text: '910,5C4 *', score: 0.83, x: 200, y: 10 },
+    { text: 'p8C5-0.2', score: 0.81, x: 400, y: 10 },
+    { text: '64±0.2', score: 0.95, x: 380, y: 40 },
+    { text: '85', score: 1, x: 250, y: 62 },
+    { text: '+0.2(mexH.)', score: 0.83, x: 270, y: 62 },
+    { text: '130-0,2 (meXH.)*', score: 0.84, x: 260, y: 80 },
+    { text: '45', score: 0.9, x: 290, y: 50 },
+  ]);
+  assert.equal(built.steps.length, 3);
+  assert.equal(built.steps[0].len, 45);
+  assert.equal(built.overall.len, 130);
+  assert.equal(built.steps[1].chamfer.c, 1);
+  assert.equal(built.steps[1].chamfer.ang, 45);
 });

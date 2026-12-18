@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 
 test('допуск IT и посадки h/H не путают вал с отверстием', () => {
@@ -140,6 +140,18 @@ test('задний центр садится на свободный торец 
   assert.match(g, /задний центр/);
   assert.match(g, /G01 X4\.000/);
   assert.doesNotMatch(g, /X-0\.800/);
+});
+
+test('катет фаски из угла и перепада диаметров', () => {
+  const mid = chamferFromDims(10.5, 8.5, 45);
+  assert.equal(mid.c, 1);
+  assert.equal(mid.ang, 45);
+  const big = chamferFromDims(18.3, 10.5, 45);
+  assert.equal(big.c, 3.9);
+  const end = chamferFromDims(8.5, null, 45);
+  assert.equal(end.c, 0.6);
+  const steep = chamferFromDims(10.5, 8.5, 30);
+  assert.equal(steep.c, 1.7);
 });
 
 test('фаска на уступе выбранной ступени снимает острый угол и идёт в контур', () => {

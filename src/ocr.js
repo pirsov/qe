@@ -85,6 +85,21 @@ function ctc(data, time, classes) {
   return { text: text.trim(), score: n ? sum / n : 0 };
 }
 
+function tiltCanvas(src, rad) {
+  const nw = Math.ceil(Math.abs(src.width * Math.cos(rad)) + Math.abs(src.height * Math.sin(rad)));
+  const nh = Math.ceil(Math.abs(src.width * Math.sin(rad)) + Math.abs(src.height * Math.cos(rad)));
+  const dst = document.createElement('canvas');
+  dst.width = Math.max(8, nw);
+  dst.height = Math.max(8, nh);
+  const d = dst.getContext('2d');
+  d.fillStyle = '#fff';
+  d.fillRect(0, 0, dst.width, dst.height);
+  d.translate(dst.width / 2, dst.height / 2);
+  d.rotate(rad);
+  d.drawImage(src, -src.width / 2, -src.height / 2);
+  return dst;
+}
+
 function lineCanvas(ink, w, line, turn) {
   const cw = line.x1 - line.x0 + 1;
   const ch = line.y1 - line.y0 + 1;
@@ -161,31 +176,59 @@ function better(a, b) {
   return b.score > a.score ? b : a;
 }
 
+async function recBox(ink, w, part) {
+  const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
+  const upright = lineCanvas(ink, w, part, false);
+  const turned = lineCanvas(ink, w, part, true);
+  let got = await recCanvas(tall ? turned : upright);
+  if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
+    got = better(got, await recCanvas(tall ? upright : turned));
+  }
+  const small = part.x1 - part.x0 < 90 && part.y1 - part.y0 < 90;
+  if (small && !(got && got.score >= 0.85 && /[34]5|30|60/.test(got.text))) {
+    got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
+    got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
+  }
+  if (!got || got.score < 0.5 || !digitCount(got.text)) return null;
+  return {
+    text: got.text,
+    score: got.score,
+    x: (part.x0 + part.x1) / 2,
+    y: (part.y0 + part.y1) / 2,
+    w: part.x1 - part.x0,
+  };
+}
+
+function nearLabel(labels, box) {
+  const x = (box.x0 + box.x1) / 2;
+  const y = (box.y0 + box.y1) / 2;
+  return labels.some((l) => Math.abs(l.x - x) < 18 && Math.abs(l.y - y) < 18);
+}
+
 async function readOrientation(ink, w, h) {
-  const lines = groupLines(glyphs(ink, w, h))
+  const boxes = glyphs(ink, w, h);
+  const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 24);
+    .slice(0, 32);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
-      const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
-      const upright = lineCanvas(ink, w, part, false);
-      const turned = lineCanvas(ink, w, part, true);
-      let got = await recCanvas(tall ? turned : upright);
-      if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-        got = better(got, await recCanvas(tall ? upright : turned));
-      }
-      if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
-      labels.push({
-        text: got.text,
-        score: got.score,
-        x: (part.x0 + part.x1) / 2,
-        y: (part.y0 + part.y1) / 2,
-        w: part.x1 - part.x0,
-      });
+      const got = await recBox(ink, w, part);
+      if (got) labels.push(got);
     }
   }
   return labels;
+}
+
+async function addSmallLabels(ink, w, h, labels) {
+  const extras = glyphs(ink, w, h)
+    .filter((b) => b.area >= 18 && b.area <= 160 && b.x1 - b.x0 < 70 && b.y1 - b.y0 < 70 && !nearLabel(labels, b))
+    .sort((a, b) => b.area - a.area)
+    .slice(0, 16);
+  for (const box of extras) {
+    const got = await recBox(ink, w, box);
+    if (got) labels.push(got);
+  }
 }
 
 function orientScore(labels) {
@@ -193,7 +236,7 @@ function orientScore(labels) {
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
-    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : 4;
+    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
   }
   return score;
 }
@@ -215,18 +258,16 @@ export async function readPhoto(bitmap, onStatus) {
     gray[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) | 0;
   }
   let cur = { ink: eraseRuns(adaptiveInk(gray, w0, h0), w0, h0, 45), w: w0, h: h0 };
-  let best = [];
-  let bestScore = -1;
+  let best = { labels: [], score: -1, ink: cur.ink, w: cur.w, h: cur.h };
   for (let turn = 0; turn < 4; turn++) {
     if (onStatus) onStatus('Читаю чертёж, сторона ' + (turn + 1) + ' из 4…');
     await new Promise((resolve) => setTimeout(resolve, 0));
     const labels = await readOrientation(cur.ink, cur.w, cur.h);
     const score = orientScore(labels);
-    if (score > bestScore) {
-      bestScore = score;
-      best = labels;
-    }
+    if (score > best.score) best = { labels, score, ink: cur.ink, w: cur.w, h: cur.h };
     cur = rotCW(cur.ink, cur.w, cur.h);
   }
-  return best;
+  if (onStatus) onStatus('Ищу фаску на уступах…');
+  await addSmallLabels(best.ink, best.w, best.h, best.labels);
+  return best.labels;
 }

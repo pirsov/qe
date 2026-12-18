@@ -140,7 +140,7 @@ export function glyphs(ink, w, h) {
   for (const [x0, x1, y0, y1, area] of groups.values()) {
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (area < 25 || bw < 4 || bh < 6) continue;
+    if (area < 18 || bw < 3 || bh < 5) continue;
     if (bw > 450 || bh > 300) continue;
     boxes.push({ x0, y0, x1, y1, area });
   }
@@ -176,6 +176,7 @@ export function groupLines(boxes) {
       const bh = b.y1 - b.y0 + 1;
       const aw = a.x1 - a.x0 + 1;
       const bw = b.x1 - b.x0 + 1;
+      if (Math.max(a.area, b.area) > 5 * Math.min(a.area, b.area) && Math.min(a.area, b.area) < 140) continue;
       if (oy > 0.35 * Math.min(ah, bh) && dx < med * 0.85) join(i, j);
       else if (ox > 0.35 * Math.min(aw, bw) && dy < med * 0.85) join(i, j);
     }
@@ -194,7 +195,7 @@ export function groupLines(boxes) {
     const x1 = Math.max(...list.map((b) => b.x1));
     const y1 = Math.max(...list.map((b) => b.y1));
     const area = list.reduce((s, b) => s + b.area, 0);
-    if (area < 80 || x1 - x0 < 18 || y1 - y0 < 18) continue;
+    if (area < 45 || x1 - x0 < 12 || y1 - y0 < 8) continue;
     out.push({ x0, y0, x1, y1, area });
   }
   return out;

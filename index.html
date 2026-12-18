@@ -326,6 +326,41 @@ function inferDec(n) {
   return 3;
 }
 
+function gostChamfer(d) {
+  if (d == null || !(d > 0)) return 1;
+  if (d <= 3) return 0.2;
+  if (d <= 6) return 0.4;
+  if (d <= 10) return 0.6;
+  if (d <= 18) return 1;
+  if (d <= 30) return 1.5;
+  if (d <= 50) return 2;
+  if (d <= 80) return 2.5;
+  if (d <= 120) return 3;
+  return 4;
+}
+
+function snapChamfer(c) {
+  if (!(c > 0) || !Number.isFinite(c)) c = 1;
+  c = Math.round(c * 10) / 10;
+  if (c < 0.2) c = 0.2;
+  return { c, cDec: inferDec(c) > 1 ? 1 : inferDec(c) };
+}
+
+function chamferFromDims(d1, d2, angDeg) {
+  let ang = angDeg == null ? 45 : Number(angDeg);
+  if (!Number.isFinite(ang) || ang < 10 || ang > 80) ang = 45;
+  const tan = Math.tan((ang * Math.PI) / 180);
+  let c;
+  if (d1 != null && d2 != null && Math.abs(d1 - d2) >= 0.15) {
+    c = Math.abs(d1 - d2) / 2 / tan;
+  } else {
+    c = gostChamfer(d1 != null ? d1 : d2);
+    if (Math.abs(tan - 1) > 0.02) c = c / tan;
+  }
+  const snapped = snapChamfer(c);
+  return { c: snapped.c, cDec: snapped.cDec, ang, angDec: 0 };
+}
+
 function fmtDec(n, dec) {
   if (n == null || !Number.isFinite(Number(n))) return '';
   const neg = n < -1e-9;
@@ -2029,7 +2064,7 @@ function glyphs(ink, w, h) {
   for (const [x0, x1, y0, y1, area] of groups.values()) {
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
-    if (area < 25 || bw < 4 || bh < 6) continue;
+    if (area < 18 || bw < 3 || bh < 5) continue;
     if (bw > 450 || bh > 300) continue;
     boxes.push({ x0, y0, x1, y1, area });
   }
@@ -2065,6 +2100,7 @@ function groupLines(boxes) {
       const bh = b.y1 - b.y0 + 1;
       const aw = a.x1 - a.x0 + 1;
       const bw = b.x1 - b.x0 + 1;
+      if (Math.max(a.area, b.area) > 5 * Math.min(a.area, b.area) && Math.min(a.area, b.area) < 140) continue;
       if (oy > 0.35 * Math.min(ah, bh) && dx < med * 0.85) join(i, j);
       else if (ox > 0.35 * Math.min(aw, bw) && dy < med * 0.85) join(i, j);
     }
@@ -2083,7 +2119,7 @@ function groupLines(boxes) {
     const x1 = Math.max(...list.map((b) => b.x1));
     const y1 = Math.max(...list.map((b) => b.y1));
     const area = list.reduce((s, b) => s + b.area, 0);
-    if (area < 80 || x1 - x0 < 18 || y1 - y0 < 18) continue;
+    if (area < 45 || x1 - x0 < 12 || y1 - y0 < 8) continue;
     out.push({ x0, y0, x1, y1, area });
   }
   return out;
@@ -2139,6 +2175,8 @@ function splitSparse(ink, w, line) {
 }
 
 // Подписи с чертежа → ступени. Числа, которые распознавание не удержало, сюда не дописываются.
+
+
 
 function techOf(text) {
   return /\(?\s*[1ilI|]?mexh\.?\s*\)?|\(?\s*техн\.?\s*\)?/i.test(text);
@@ -2211,9 +2249,44 @@ function measure(text) {
   return { n: Number(i[1]), dec: 0 };
 }
 
+const CHAMFER_ANGLES = [15, 20, 30, 45, 60, 75];
+
+function parseChamferLabel(raw) {
+  const t = String(raw).replace(/,/g, '.').trim();
+  const pair = t.match(/^(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*$/i);
+  if (pair) {
+    const a = Number(pair[1]);
+    const b = Number(pair[2]);
+    let c;
+    let ang;
+    if (b >= 10 && b <= 80 && a > 0 && a <= 12) {
+      c = a;
+      ang = b;
+    } else if (a >= 10 && a <= 80 && b > 0 && b <= 12) {
+      c = b;
+      ang = a;
+    } else return null;
+    const cDec = String(c).includes('.') ? String(c).split('.')[1].length : 0;
+    return { kind: 'chamfer', n: c, c, ang, dec: Math.min(1, cDec) };
+  }
+  if (!/[°º]|град|[oо]\s*$/i.test(t) && !/^\d{2}\s*[°ºoоград]/i.test(t)) return null;
+  const m = t.match(/(\d{1,2})(?:[.,](\d))?/);
+  if (!m) return null;
+  let n = Number(m[1]);
+  if (m[2] != null) {
+    const glued = Number(m[1] + m[2]);
+    if (CHAMFER_ANGLES.includes(glued)) n = glued;
+    else n = Number(m[1] + '.' + m[2]);
+  }
+  if (n < 10 || n > 80) return null;
+  return { kind: 'ang', n, dec: 0, ang: n };
+}
+
 function parseLabel(text, score) {
   const raw = tidy(String(text || '')).trim();
-  if (!raw || isFootnote(raw) || /°|град/i.test(raw)) return null;
+  if (!raw || isFootnote(raw)) return null;
+  const chamfer = parseChamferLabel(raw);
+  if (chamfer) return chamfer;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   let body = rest.replace(/\s+/g, ' ').trim();
@@ -2239,6 +2312,9 @@ function parseLabel(text, score) {
     }
   }
   const diameter = prefix || /^Ø/.test(body) || (found.dec > 0 && star && !tech);
+  if (!fillet && !diameter && !devs.length && !tech && !star && found.n >= 0.4 && found.n <= 6) {
+    return { kind: 'chamferc', n: found.n, c: found.n, dec: found.dec };
+  }
   if (!fillet && !diameter && found.dec === 0 && found.n < 10 && !devs.length && !tech) return null;
   if (!fillet && !diameter && (score || 0) < 0.85 && found.dec === 0 && found.n < 20 && !devs.length && !tech) return null;
   const kind = fillet ? 'fillet' : diameter ? 'd' : 'len';
@@ -2330,6 +2406,50 @@ function uniqueDiams(diams) {
   return out.sort((a, b) => a.x - b.x);
 }
 
+function reclassBareAngles(parsed) {
+  const lens = parsed.filter((p) => p.kind === 'len');
+  const suspects = lens.filter(
+    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && CHAMFER_ANGLES.includes(p.n)
+  );
+  for (const item of suspects) {
+    const others = lens.filter((l) => l !== item);
+    if (nestedMarks(others)) {
+      item.kind = 'ang';
+      item.ang = item.n;
+    }
+  }
+}
+
+function nearestChamferSlot(x, diams) {
+  if (!diams.length) return null;
+  const slots = [{ kind: 'end', side: 'left', index: 0, x: diams[0].x }];
+  for (let i = 0; i < diams.length - 1; i++) {
+    slots.push({ kind: 'shoulder', index: i, x: (diams[i].x + diams[i + 1].x) / 2 });
+  }
+  slots.push({ kind: 'end', side: 'right', index: diams.length - 1, x: diams[diams.length - 1].x });
+  let best = slots[0];
+  let bestD = Infinity;
+  for (const slot of slots) {
+    const d = Math.abs(x - slot.x);
+    if (d < bestD) {
+      bestD = d;
+      best = slot;
+    }
+  }
+  return best;
+}
+
+function shoulderBetween(x, diams) {
+  for (let i = 0; i < diams.length - 1; i++) {
+    const lo = Math.min(diams[i].x, diams[i + 1].x);
+    const hi = Math.max(diams[i].x, diams[i + 1].x);
+    const gap = hi - lo;
+    if (gap < 24) continue;
+    if (x > lo + 0.25 * gap && x < hi - 0.25 * gap) return i;
+  }
+  return null;
+}
+
 function applySection(step, sec) {
   if (!sec) return;
   step.len = sec.n;
@@ -2347,9 +2467,11 @@ function labelsToPart(labels) {
     if (!item) continue;
     parsed.push({ ...item, x: label.x, y: label.y, w: label.w || 0 });
   }
+  reclassBareAngles(parsed);
   const diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
   const fillets = parsed.filter((p) => p.kind === 'fillet').sort((a, b) => b.n - a.n);
   const lengths = parsed.filter((p) => p.kind === 'len');
+  const chamfers = parsed.filter((p) => p.kind === 'ang' || p.kind === 'chamfer' || p.kind === 'chamferc');
   let overall = null;
   let sections = lengths.slice();
   let chained = false;
@@ -2390,6 +2512,7 @@ function labelsToPart(labels) {
       lenTech: false,
       fillet: null,
       filletDec: 1,
+      chamfer: null,
     };
     if (!d.tol && !d.ref) notes.push('Ø' + String(d.n).replace('.', ',') + ': допуск на снимке не разобрал, поставьте его сами.');
     return step;
@@ -2439,6 +2562,46 @@ function labelsToPart(labels) {
     notes.push('Галтель R' + String(fillets[0].n).replace('.', ',') + ' есть, а второй ступени нет — R некуда поставить.');
   }
 
+  let chamferLeft = null;
+  let chamferRight = null;
+  for (const mark of chamfers) {
+    let slot = nearestChamferSlot(mark.x, diams);
+    if (mark.kind === 'chamferc') {
+      const idx = shoulderBetween(mark.x, diams);
+      if (idx == null) continue;
+      slot = { kind: 'shoulder', index: idx };
+    }
+    if (!slot) continue;
+    const ang = mark.kind === 'chamferc' ? 45 : mark.ang != null ? mark.ang : mark.n;
+    let sized;
+    if (mark.kind === 'chamfer' && mark.c > 0) {
+      sized = { c: mark.c, cDec: mark.dec || 0, ang, angDec: 0 };
+    } else if (mark.kind === 'chamferc' && slot.kind === 'shoulder') {
+      const computed = chamferFromDims(steps[slot.index].d, steps[slot.index + 1].d, 45);
+      sized = computed;
+    } else if (slot.kind === 'shoulder') {
+      sized = chamferFromDims(steps[slot.index].d, steps[slot.index + 1].d, ang);
+    } else {
+      sized = chamferFromDims(steps[slot.index].d, null, ang);
+    }
+    if (slot.kind === 'shoulder') {
+      steps[slot.index].chamfer = sized;
+      if (steps[slot.index].fillet) {
+        notes.push(
+          'На уступе Ø' +
+            String(steps[slot.index].d).replace('.', ',') +
+            ' и галтель, и ' +
+            String(sized.c).replace('.', ',') +
+            '×' +
+            String(sized.ang) +
+            '°. Поставил фаску по перепаду диаметров.'
+        );
+        steps[slot.index].fillet = null;
+      }
+    } else if (slot.side === 'left') chamferLeft = sized;
+    else chamferRight = sized;
+  }
+
   if (chained) {
     notes.push('Длины на чертеже идут цепочкой от одного торца. Ступени посчитал разностью, проверьте, с какого конца размер.');
   } else if (sections.length && steps.length) {
@@ -2453,6 +2616,8 @@ function labelsToPart(labels) {
     overall: overall
       ? { len: overall.n, lenDec: overall.dec, tol: overall.tol, tech: overall.tech, ref: !!overall.ref }
       : null,
+    chamferLeft,
+    chamferRight,
     notes,
   };
 }
@@ -2540,6 +2705,21 @@ function ctc(data, time, classes) {
   return { text: text.trim(), score: n ? sum / n : 0 };
 }
 
+function tiltCanvas(src, rad) {
+  const nw = Math.ceil(Math.abs(src.width * Math.cos(rad)) + Math.abs(src.height * Math.sin(rad)));
+  const nh = Math.ceil(Math.abs(src.width * Math.sin(rad)) + Math.abs(src.height * Math.cos(rad)));
+  const dst = document.createElement('canvas');
+  dst.width = Math.max(8, nw);
+  dst.height = Math.max(8, nh);
+  const d = dst.getContext('2d');
+  d.fillStyle = '#fff';
+  d.fillRect(0, 0, dst.width, dst.height);
+  d.translate(dst.width / 2, dst.height / 2);
+  d.rotate(rad);
+  d.drawImage(src, -src.width / 2, -src.height / 2);
+  return dst;
+}
+
 function lineCanvas(ink, w, line, turn) {
   const cw = line.x1 - line.x0 + 1;
   const ch = line.y1 - line.y0 + 1;
@@ -2616,31 +2796,59 @@ function better(a, b) {
   return b.score > a.score ? b : a;
 }
 
+async function recBox(ink, w, part) {
+  const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
+  const upright = lineCanvas(ink, w, part, false);
+  const turned = lineCanvas(ink, w, part, true);
+  let got = await recCanvas(tall ? turned : upright);
+  if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
+    got = better(got, await recCanvas(tall ? upright : turned));
+  }
+  const small = part.x1 - part.x0 < 90 && part.y1 - part.y0 < 90;
+  if (small && !(got && got.score >= 0.85 && /[34]5|30|60/.test(got.text))) {
+    got = better(got, await recCanvas(tiltCanvas(upright, Math.PI / 4)));
+    got = better(got, await recCanvas(tiltCanvas(upright, -Math.PI / 4)));
+  }
+  if (!got || got.score < 0.5 || !digitCount(got.text)) return null;
+  return {
+    text: got.text,
+    score: got.score,
+    x: (part.x0 + part.x1) / 2,
+    y: (part.y0 + part.y1) / 2,
+    w: part.x1 - part.x0,
+  };
+}
+
+function nearLabel(labels, box) {
+  const x = (box.x0 + box.x1) / 2;
+  const y = (box.y0 + box.y1) / 2;
+  return labels.some((l) => Math.abs(l.x - x) < 18 && Math.abs(l.y - y) < 18);
+}
+
 async function readOrientation(ink, w, h) {
-  const lines = groupLines(glyphs(ink, w, h))
+  const boxes = glyphs(ink, w, h);
+  const lines = groupLines(boxes)
     .sort((a, b) => b.area - a.area)
-    .slice(0, 24);
+    .slice(0, 32);
   const labels = [];
   for (const line of lines) {
     for (const part of splitSparse(ink, w, line)) {
-      const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
-      const upright = lineCanvas(ink, w, part, false);
-      const turned = lineCanvas(ink, w, part, true);
-      let got = await recCanvas(tall ? turned : upright);
-      if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-        got = better(got, await recCanvas(tall ? upright : turned));
-      }
-      if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
-      labels.push({
-        text: got.text,
-        score: got.score,
-        x: (part.x0 + part.x1) / 2,
-        y: (part.y0 + part.y1) / 2,
-        w: part.x1 - part.x0,
-      });
+      const got = await recBox(ink, w, part);
+      if (got) labels.push(got);
     }
   }
   return labels;
+}
+
+async function addSmallLabels(ink, w, h, labels) {
+  const extras = glyphs(ink, w, h)
+    .filter((b) => b.area >= 18 && b.area <= 160 && b.x1 - b.x0 < 70 && b.y1 - b.y0 < 70 && !nearLabel(labels, b))
+    .sort((a, b) => b.area - a.area)
+    .slice(0, 16);
+  for (const box of extras) {
+    const got = await recBox(ink, w, box);
+    if (got) labels.push(got);
+  }
 }
 
 function orientScore(labels) {
@@ -2648,7 +2856,7 @@ function orientScore(labels) {
   for (const label of labels) {
     const item = parseLabel(label.text, label.score);
     if (!item) continue;
-    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : 4;
+    score += item.kind === 'd' ? 6 : item.kind === 'len' ? 5 : item.kind === 'ang' || item.kind === 'chamfer' ? 3 : item.kind === 'chamferc' ? 1 : 4;
   }
   return score;
 }
@@ -2670,20 +2878,18 @@ async function readPhoto(bitmap, onStatus) {
     gray[i] = (px[p] * 0.299 + px[p + 1] * 0.587 + px[p + 2] * 0.114) | 0;
   }
   let cur = { ink: eraseRuns(adaptiveInk(gray, w0, h0), w0, h0, 45), w: w0, h: h0 };
-  let best = [];
-  let bestScore = -1;
+  let best = { labels: [], score: -1, ink: cur.ink, w: cur.w, h: cur.h };
   for (let turn = 0; turn < 4; turn++) {
     if (onStatus) onStatus('Читаю чертёж, сторона ' + (turn + 1) + ' из 4…');
     await new Promise((resolve) => setTimeout(resolve, 0));
     const labels = await readOrientation(cur.ink, cur.w, cur.h);
     const score = orientScore(labels);
-    if (score > bestScore) {
-      bestScore = score;
-      best = labels;
-    }
+    if (score > best.score) best = { labels, score, ink: cur.ink, w: cur.w, h: cur.h };
     cur = rotCW(cur.ink, cur.w, cur.h);
   }
-  return best;
+  if (onStatus) onStatus('Ищу фаску на уступах…');
+  await addSmallLabels(best.ink, best.w, best.h, best.labels);
+  return best.labels;
 }
 
 const STORAGE = 'tokar.part.v1';
@@ -2758,6 +2964,18 @@ function setChamferOf(target, val) {
   if (!s) return;
   s.chamfer = val;
   if (val) s.fillet = null;
+}
+
+function inferredChamfer(index, side, ang) {
+  const t = chamferTarget(index, side);
+  if (t.kind === 'step') {
+    const a = part.steps[t.index];
+    const b = part.steps[t.index + 1];
+    return chamferFromDims(a && a.d, b && b.d, ang);
+  }
+  const i = t.key === 'chamferLeft' ? 0 : Math.max(0, part.steps.length - 1);
+  const s = part.steps[i];
+  return chamferFromDims(s && s.d, null, ang);
 }
 
 function activeChamfer() {
@@ -2906,6 +3124,9 @@ function applyBuf() {
     if (entry.field === 'ang') {
       c.ang = value == null ? 45 : value;
       c.angDec = dec;
+      const inferred = inferredChamfer(entry.index, entry.side, c.ang);
+      c.c = inferred.c;
+      c.cDec = inferred.cDec;
     } else {
       c.c = value;
       if (value != null) c.cDec = dec;
@@ -3395,7 +3616,7 @@ function onAct(act, btn) {
         entry.field = 'd';
       }
     } else {
-      setChamferOf(target, { c: 1, cDec: 0, ang: 45, angDec: 0 });
+      setChamferOf(target, inferredChamfer(idx, side, 45));
       entry.kind = 'chamfer';
       entry.index = idx;
       entry.side = side;
@@ -3672,6 +3893,8 @@ async function onPhoto(file) {
     const next = emptyPart();
     next.steps = built.steps.map((s) => Object.assign(newStep(next), s));
     next.overall = built.overall;
+    next.chamferLeft = built.chamferLeft || null;
+    next.chamferRight = built.chamferRight || null;
     part = next;
     undo = [];
     typed = false;

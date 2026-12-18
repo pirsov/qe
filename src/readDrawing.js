@@ -1,5 +1,7 @@
 // Подписи с чертежа → ступени. Числа, которые распознавание не удержало, сюда не дописываются.
 
+import { chamferFromDims } from './model.js';
+
 function techOf(text) {
   return /\(?\s*[1ilI|]?mexh\.?\s*\)?|\(?\s*техн\.?\s*\)?/i.test(text);
 }
@@ -71,9 +73,44 @@ function measure(text) {
   return { n: Number(i[1]), dec: 0 };
 }
 
+const CHAMFER_ANGLES = [15, 20, 30, 45, 60, 75];
+
+function parseChamferLabel(raw) {
+  const t = String(raw).replace(/,/g, '.').trim();
+  const pair = t.match(/^(\d+(?:\.\d+)?)\s*[xх×*]\s*(\d+(?:\.\d+)?)\s*[°oоº]*$/i);
+  if (pair) {
+    const a = Number(pair[1]);
+    const b = Number(pair[2]);
+    let c;
+    let ang;
+    if (b >= 10 && b <= 80 && a > 0 && a <= 12) {
+      c = a;
+      ang = b;
+    } else if (a >= 10 && a <= 80 && b > 0 && b <= 12) {
+      c = b;
+      ang = a;
+    } else return null;
+    const cDec = String(c).includes('.') ? String(c).split('.')[1].length : 0;
+    return { kind: 'chamfer', n: c, c, ang, dec: Math.min(1, cDec) };
+  }
+  if (!/[°º]|град|[oо]\s*$/i.test(t) && !/^\d{2}\s*[°ºoоград]/i.test(t)) return null;
+  const m = t.match(/(\d{1,2})(?:[.,](\d))?/);
+  if (!m) return null;
+  let n = Number(m[1]);
+  if (m[2] != null) {
+    const glued = Number(m[1] + m[2]);
+    if (CHAMFER_ANGLES.includes(glued)) n = glued;
+    else n = Number(m[1] + '.' + m[2]);
+  }
+  if (n < 10 || n > 80) return null;
+  return { kind: 'ang', n, dec: 0, ang: n };
+}
+
 export function parseLabel(text, score) {
   const raw = tidy(String(text || '')).trim();
-  if (!raw || isFootnote(raw) || /°|град/i.test(raw)) return null;
+  if (!raw || isFootnote(raw)) return null;
+  const chamfer = parseChamferLabel(raw);
+  if (chamfer) return chamfer;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   let body = rest.replace(/\s+/g, ' ').trim();
@@ -99,6 +136,9 @@ export function parseLabel(text, score) {
     }
   }
   const diameter = prefix || /^Ø/.test(body) || (found.dec > 0 && star && !tech);
+  if (!fillet && !diameter && !devs.length && !tech && !star && found.n >= 0.4 && found.n <= 6) {
+    return { kind: 'chamferc', n: found.n, c: found.n, dec: found.dec };
+  }
   if (!fillet && !diameter && found.dec === 0 && found.n < 10 && !devs.length && !tech) return null;
   if (!fillet && !diameter && (score || 0) < 0.85 && found.dec === 0 && found.n < 20 && !devs.length && !tech) return null;
   const kind = fillet ? 'fillet' : diameter ? 'd' : 'len';
@@ -190,6 +230,50 @@ function uniqueDiams(diams) {
   return out.sort((a, b) => a.x - b.x);
 }
 
+function reclassBareAngles(parsed) {
+  const lens = parsed.filter((p) => p.kind === 'len');
+  const suspects = lens.filter(
+    (p) => !p.tol && !p.tech && !p.ref && p.dec === 0 && CHAMFER_ANGLES.includes(p.n)
+  );
+  for (const item of suspects) {
+    const others = lens.filter((l) => l !== item);
+    if (nestedMarks(others)) {
+      item.kind = 'ang';
+      item.ang = item.n;
+    }
+  }
+}
+
+function nearestChamferSlot(x, diams) {
+  if (!diams.length) return null;
+  const slots = [{ kind: 'end', side: 'left', index: 0, x: diams[0].x }];
+  for (let i = 0; i < diams.length - 1; i++) {
+    slots.push({ kind: 'shoulder', index: i, x: (diams[i].x + diams[i + 1].x) / 2 });
+  }
+  slots.push({ kind: 'end', side: 'right', index: diams.length - 1, x: diams[diams.length - 1].x });
+  let best = slots[0];
+  let bestD = Infinity;
+  for (const slot of slots) {
+    const d = Math.abs(x - slot.x);
+    if (d < bestD) {
+      bestD = d;
+      best = slot;
+    }
+  }
+  return best;
+}
+
+function shoulderBetween(x, diams) {
+  for (let i = 0; i < diams.length - 1; i++) {
+    const lo = Math.min(diams[i].x, diams[i + 1].x);
+    const hi = Math.max(diams[i].x, diams[i + 1].x);
+    const gap = hi - lo;
+    if (gap < 24) continue;
+    if (x > lo + 0.25 * gap && x < hi - 0.25 * gap) return i;
+  }
+  return null;
+}
+
 function applySection(step, sec) {
   if (!sec) return;
   step.len = sec.n;
@@ -207,9 +291,11 @@ export function labelsToPart(labels) {
     if (!item) continue;
     parsed.push({ ...item, x: label.x, y: label.y, w: label.w || 0 });
   }
+  reclassBareAngles(parsed);
   const diams = uniqueDiams(parsed.filter((p) => p.kind === 'd'));
   const fillets = parsed.filter((p) => p.kind === 'fillet').sort((a, b) => b.n - a.n);
   const lengths = parsed.filter((p) => p.kind === 'len');
+  const chamfers = parsed.filter((p) => p.kind === 'ang' || p.kind === 'chamfer' || p.kind === 'chamferc');
   let overall = null;
   let sections = lengths.slice();
   let chained = false;
@@ -250,6 +336,7 @@ export function labelsToPart(labels) {
       lenTech: false,
       fillet: null,
       filletDec: 1,
+      chamfer: null,
     };
     if (!d.tol && !d.ref) notes.push('Ø' + String(d.n).replace('.', ',') + ': допуск на снимке не разобрал, поставьте его сами.');
     return step;
@@ -299,6 +386,46 @@ export function labelsToPart(labels) {
     notes.push('Галтель R' + String(fillets[0].n).replace('.', ',') + ' есть, а второй ступени нет — R некуда поставить.');
   }
 
+  let chamferLeft = null;
+  let chamferRight = null;
+  for (const mark of chamfers) {
+    let slot = nearestChamferSlot(mark.x, diams);
+    if (mark.kind === 'chamferc') {
+      const idx = shoulderBetween(mark.x, diams);
+      if (idx == null) continue;
+      slot = { kind: 'shoulder', index: idx };
+    }
+    if (!slot) continue;
+    const ang = mark.kind === 'chamferc' ? 45 : mark.ang != null ? mark.ang : mark.n;
+    let sized;
+    if (mark.kind === 'chamfer' && mark.c > 0) {
+      sized = { c: mark.c, cDec: mark.dec || 0, ang, angDec: 0 };
+    } else if (mark.kind === 'chamferc' && slot.kind === 'shoulder') {
+      const computed = chamferFromDims(steps[slot.index].d, steps[slot.index + 1].d, 45);
+      sized = computed;
+    } else if (slot.kind === 'shoulder') {
+      sized = chamferFromDims(steps[slot.index].d, steps[slot.index + 1].d, ang);
+    } else {
+      sized = chamferFromDims(steps[slot.index].d, null, ang);
+    }
+    if (slot.kind === 'shoulder') {
+      steps[slot.index].chamfer = sized;
+      if (steps[slot.index].fillet) {
+        notes.push(
+          'На уступе Ø' +
+            String(steps[slot.index].d).replace('.', ',') +
+            ' и галтель, и ' +
+            String(sized.c).replace('.', ',') +
+            '×' +
+            String(sized.ang) +
+            '°. Поставил фаску по перепаду диаметров.'
+        );
+        steps[slot.index].fillet = null;
+      }
+    } else if (slot.side === 'left') chamferLeft = sized;
+    else chamferRight = sized;
+  }
+
   if (chained) {
     notes.push('Длины на чертеже идут цепочкой от одного торца. Ступени посчитал разностью, проверьте, с какого конца размер.');
   } else if (sections.length && steps.length) {
@@ -313,6 +440,8 @@ export function labelsToPart(labels) {
     overall: overall
       ? { len: overall.n, lenDec: overall.dec, tol: overall.tol, tech: overall.tech, ref: !!overall.ref }
       : null,
+    chamferLeft,
+    chamferRight,
     notes,
   };
 }
