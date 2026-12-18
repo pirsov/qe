@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll } from '../src/sim.js';
 
@@ -424,4 +424,41 @@ test('резьба M10 на ступени идёт в G76 с шагом 1,5', (
   assert.match(g, /G92/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'thread'));
+});
+
+test('замер двух из трёх ступеней: 21+64=85', () => {
+  const p = emptyPart();
+  const a = newStep(p);
+  a.d = 18;
+  a.lenMode = 'rest';
+  const b = newStep(p);
+  b.d = 10;
+  b.len = 21;
+  b.lenComputed = true;
+  const c = newStep(p);
+  c.d = 6;
+  c.len = 64;
+  c.lenTol = { es: 0.2, ei: -0.2, dec: 1 };
+  p.steps.push(a, b, c);
+  p.overall = { len: 130, lenDec: 0 };
+  const solved = solve(p);
+  assert.equal(solved.steps[0].len, 45);
+  const two = spanOf(solved, 1, 2);
+  assert.equal(two.len, 85);
+  assert.equal(two.min, 84.8);
+  assert.equal(two.max, 85.2);
+  assert.equal(two.mid, 85);
+  assert.deepEqual(two.idx, [1, 2]);
+  assert.equal(spanOf(solved, 2, 1).len, 85);
+  assert.equal(spanOf(solved, 0, 1).len, 66);
+  assert.equal(spanOf(solved, 0, 2).len, 130);
+  assert.equal(spanOf(solved, 1, 1).len, 21);
+});
+
+test('замер всего вала с фото — сумма двух ступеней 130', () => {
+  const solved = solve(exampleFromPhoto());
+  const all = spanOf(solved, 0, 1);
+  assert.equal(all.len, 130);
+  assert.equal(all.min, 129.6);
+  assert.equal(all.max, 130.2);
 });

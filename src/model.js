@@ -1164,3 +1164,54 @@ export function solve(part) {
   issues.sort((a, b) => rank[a.level] - rank[b.level]);
   return solved;
 }
+
+// Сумма длин от ступени a до b включительно — как 21+64=85 на цепочке из трёх.
+export function spanOf(solved, a, b) {
+  const steps = (solved && solved.steps) || [];
+  const n = steps.length;
+  if (!n) return null;
+  let i0 = Number(a);
+  let i1 = Number(b);
+  if (!Number.isFinite(i0) || !Number.isFinite(i1)) return null;
+  i0 = Math.max(0, Math.min(n - 1, Math.round(i0)));
+  i1 = Math.max(0, Math.min(n - 1, Math.round(i1)));
+  if (i1 < i0) {
+    const t = i0;
+    i0 = i1;
+    i1 = t;
+  }
+  const idx = [];
+  let nomU = 0;
+  let minU = 0;
+  let maxU = 0;
+  let missing = 0;
+  for (let i = i0; i <= i1; i++) {
+    idx.push(i);
+    const st = steps[i];
+    if (!st || st.len == null || !Number.isFinite(Number(st.len))) {
+      missing++;
+      continue;
+    }
+    nomU += toUm(st.len);
+    if (st.lenLimits) {
+      minU += toUm(st.lenLimits.min);
+      maxU += toUm(st.lenLimits.max);
+    } else {
+      minU += toUm(st.len);
+      maxU += toUm(st.len);
+    }
+  }
+  if (missing === idx.length) {
+    return { i0, i1, idx, len: null, min: null, max: null, mid: null, missing };
+  }
+  return {
+    i0,
+    i1,
+    idx,
+    len: fromUm(nomU),
+    min: fromUm(minU),
+    max: fromUm(maxU),
+    mid: fromUm(Math.round((minU + maxU) / 2)),
+    missing,
+  };
+}

@@ -247,7 +247,7 @@ function drawTailstock(ctx, xFace, cy, outward, endRpx) {
   ctx.fillText('центр', (xFace + endX) / 2, cy + Math.max(coneR, holeR) + 3);
 }
 
-export function drawPart(canvas, part, solved, sel) {
+export function drawPart(canvas, part, solved, sel, span) {
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement;
   const w = Math.max(280, wrap.clientWidth || 320);
@@ -280,7 +280,8 @@ export function drawPart(canvas, part, solved, sel) {
   const zSum = lens.reduce((a, b) => a + b, 0);
   const rMax = Math.max(...rs, 4);
   const foot = 18;
-  const topRoom = 72;
+  const spanOn = span && span.i0 != null && span.i1 != null;
+  const topRoom = spanOn ? 92 : 72;
   const botRoom = 58;
   const chuckRight = part.settings && part.settings.chuck === 'right';
   const centerOn = !!(part.settings && part.settings.backCenter);
@@ -303,12 +304,23 @@ export function drawPart(canvas, part, solved, sel) {
     acc += L;
   }
 
+  const spanI0 = spanOn ? Math.min(span.i0, span.i1) : null;
+  const spanI1 = spanOn ? Math.max(span.i0, span.i1) : null;
+  if (spanI0 != null && part.steps[spanI0] && part.steps[spanI1]) {
+    ctx.fillStyle = 'rgba(26, 79, 138, 0.2)';
+    ctx.fillRect(
+      X(z0s[spanI0]),
+      2,
+      Math.max(3, X(z0s[spanI1] + lens[spanI1]) - X(z0s[spanI0])),
+      h - foot
+    );
+  }
   const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer' || sel.kind === 'turn' || sel.kind === 'thread')
     ? sel.index
     : sel && sel.kind === 'hole' && part.hole && part.hole.step != null
       ? part.hole.step
       : null;
-  if (hi != null && part.steps[hi]) {
+  if (!spanOn && hi != null && part.steps[hi]) {
     const i = hi;
     ctx.fillStyle = 'rgba(255, 159, 10, 0.16)';
     ctx.fillRect(X(z0s[i]), 2, Math.max(3, X(z0s[i] + lens[i]) - X(z0s[i])), h - foot);
@@ -574,6 +586,40 @@ export function drawPart(canvas, part, solved, sel) {
     drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
   }
 
+  if (spanI0 != null && spanI1 != null && (spanI0 !== 0 || spanI1 !== n - 1 || !solved.overall || solved.overall.len == null)) {
+    let L = 0;
+    let ok = true;
+    for (let i = spanI0; i <= spanI1; i++) {
+      if (solved.steps[i] && solved.steps[i].len != null) L += solved.steps[i].len;
+      else ok = false;
+    }
+    if (ok && L > 0.05) {
+      const block = {
+        text: smartFmt(L),
+        es: null,
+        ei: null,
+        ref: true,
+        tech: false,
+        color: REST,
+        px: 13,
+        hot: true,
+      };
+      const m = blockMetrics(ctx, block);
+      const zL = z0s[spanI0];
+      const zR = z0s[spanI1] + lens[spanI1];
+      const mid = (X(zL) + X(zR)) / 2;
+      const topLane = used.reduce((mm, u) => Math.max(mm, u.lane), -1) + 1;
+      used.push({ lane: topLane, x0: mid - m.w / 2 - 4, x1: mid + m.w / 2 + 4 });
+      const y = laneY(topLane);
+      const rL = spanI0 === 0 ? rs[0] : Math.max(rs[spanI0 - 1], rs[spanI0]);
+      const rR = spanI1 === n - 1 ? rs[n - 1] : Math.max(rs[spanI1], rs[spanI1 + 1]);
+      ctx.strokeStyle = REST;
+      ext(zL, rL, y);
+      ext(zR, rR, y);
+      drawDim(X(zL), X(zR), y, block, { kind: 'span', index: spanI0, field: 'len' });
+    }
+  }
+
   const diamPlaced = [];
   const diamBase = Y(-rMax) + 16;
   part.steps.forEach((s, i) => {
@@ -796,6 +842,21 @@ export function drawPart(canvas, part, solved, sel) {
     ctx.textBaseline = 'bottom';
     const rest = solved.steps.some((s) => s.lenSource === 'rest');
     ctx.fillText(rest ? '* справочный. Синий размер посчитан — на чертеже его нет.' : '* размер для справок', 8, h - 5);
+  }
+
+  for (let f = 0; f <= n; f++) {
+    const z = f < n ? z0s[f] : zSum;
+    const r = f === 0 ? rs[0] : f === n ? rs[n - 1] : Math.max(rs[f - 1], rs[f]);
+    const px = X(z);
+    hits.push({
+      kind: 'face',
+      index: f,
+      field: 'span',
+      x: px - 14,
+      y: Y(r) - 6,
+      w: 28,
+      h: r * scaleR * 2 + 14,
+    });
   }
 
   return hits;

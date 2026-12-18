@@ -17,6 +17,7 @@ import {
   resolveCut,
   sigmaFromInput,
   sigmaToInput,
+  spanOf,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -69,6 +70,7 @@ const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
 const shopUi = { i: 0 };
+const spanUi = { on: false, i0: null, i1: null, second: false, face: null };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -478,6 +480,59 @@ function applyBuf() {
   }
 }
 
+function spanRange() {
+  if (!spanUi.on || spanUi.i0 == null || spanUi.i1 == null) return null;
+  return spanOf(last || solve(part), spanUi.i0, spanUi.i1);
+}
+
+function pickSpanStep(i) {
+  const n = part.steps.length;
+  if (!(i >= 0 && i < n)) return;
+  if (spanUi.i0 == null || spanUi.second) {
+    spanUi.i0 = i;
+    spanUi.i1 = i;
+    spanUi.second = false;
+    spanUi.face = null;
+  } else {
+    spanUi.i1 = i;
+    spanUi.second = true;
+    spanUi.face = null;
+  }
+}
+
+function pickSpanFace(f) {
+  const n = part.steps.length;
+  if (!(f >= 0 && f <= n)) return;
+  if (spanUi.face == null || spanUi.second) {
+    spanUi.face = f;
+    spanUi.second = false;
+    if (f < n) {
+      spanUi.i0 = f;
+      spanUi.i1 = f;
+    } else if (n) {
+      spanUi.i0 = n - 1;
+      spanUi.i1 = n - 1;
+    }
+  } else {
+    const a = Math.min(spanUi.face, f);
+    const b = Math.max(spanUi.face, f);
+    if (b > a) {
+      spanUi.i0 = a;
+      spanUi.i1 = b - 1;
+    }
+    spanUi.second = true;
+    spanUi.face = null;
+  }
+}
+
+function toggleSpan() {
+  spanUi.on = !spanUi.on;
+  spanUi.second = false;
+  spanUi.face = null;
+  spanUi.i0 = null;
+  spanUi.i1 = null;
+}
+
 function focus(kind, index, field, side) {
   entry.kind = kind;
   entry.index = index || 0;
@@ -514,6 +569,32 @@ function applyTurn() {
 function subtitle(solved) {
   if (lockMsg) return { text: lockMsg, cls: 'bad' };
   if (scanHint) return { text: scanHint, cls: 'hint' };
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return { text: 'Ткните ступень или торец на эскизе, потом второй — будет сумма.', cls: 'hint' };
+    if (sp.len == null) return { text: 'На этом участке нет длины. Впишите размер или «остаток».', cls: 'hint' };
+    const bits = [];
+    bits.push(
+      sp.idx
+        .map((i) => {
+          const d = part.steps[i] && part.steps[i].d;
+          const L = solved.steps[i] && solved.steps[i].len;
+          return (d != null ? 'Ø' + smartFmt(d) : 'ступень ' + (i + 1)) + (L != null ? ' ' + smartFmt(L) : '');
+        })
+        .join(' + ')
+    );
+    if (sp.missing) bits.push('частично: не у всех есть длина');
+    if (sp.min != null && sp.max != null && Math.abs(sp.max - sp.min) >= 0.005) {
+      bits.push('поле ' + smartFmt(sp.min) + '…' + smartFmt(sp.max));
+    }
+    if (sp.mid != null && Math.abs(sp.mid - sp.len) >= 0.005) bits.push('держать ' + smartFmt(sp.mid));
+    const neck = sp.idx
+      .map((i) => part.steps[i] && part.steps[i].d)
+      .filter((d) => d != null);
+    if (neck.length) bits.push('тонкое Ø' + smartFmt(Math.min.apply(null, neck)));
+    if (!spanUi.second && sp.i0 === sp.i1) bits.push('ещё ступень или торец — сумма');
+    return { text: bits.join(' · '), cls: 'hint' };
+  }
   if (entry.kind === 'step') {
     const s = step();
     const st = solved.steps[entry.index];
@@ -596,6 +677,12 @@ function titleOf() {
     offset: 'отступ паза',
     pitch: 'шаг',
   };
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return 'Замер · ткните ступень или торец';
+    if (sp.i0 === sp.i1) return 'Замер · ступень ' + (sp.i0 + 1);
+    return 'Замер · ступени ' + (sp.i0 + 1) + '–' + (sp.i1 + 1);
+  }
   if (entry.kind === 'none') return 'Деталь';
   if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
   if (entry.kind === 'chamfer') {
@@ -633,6 +720,12 @@ function titleOf() {
 }
 
 function valueOf(solved) {
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return { text: '…', muted: true, rest: true };
+    if (sp.len == null) return { text: '—', muted: true, rest: true };
+    return { text: smartFmt(sp.len), muted: false, rest: true };
+  }
   if (lengthLocked()) {
     const st = solved.steps[entry.index];
     if (st && st.len != null) return { text: smartFmt(st.len), muted: false, rest: true };
@@ -655,7 +748,8 @@ function renderChrome(solved) {
     b.type = 'button';
     const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'turn' || entry.kind === 'thread') && entry.index === i;
     const onHole = entry.kind === 'hole' && part.hole && part.hole.step === i;
-    b.className = 'stepchip' + (onStep || onHole ? ' on' : '');
+    const inSpan = spanUi.on && spanUi.i0 != null && spanUi.i1 != null && i >= Math.min(spanUi.i0, spanUi.i1) && i <= Math.max(spanUi.i0, spanUi.i1);
+    b.className = 'stepchip' + (onStep || onHole ? ' on' : '') + (inSpan ? ' span' : '');
     b.dataset.act = 'step';
     b.dataset.index = String(i);
     const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '') + (s.thread ? ' ' + (s.thread.chip || 'M') : '');
@@ -820,6 +914,7 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
+  extra('span', 'замер', spanUi.on);
   if (entry.kind === 'thread') {
     const th = threadOf();
     for (const fam of THREAD_FAMILIES) {
@@ -840,7 +935,7 @@ function renderChrome(solved) {
   }
   fillThreadPicker();
 
-  document.getElementById('keypad').classList.toggle('locked', lengthLocked());
+  document.getElementById('keypad').classList.toggle('locked', lengthLocked() || spanUi.on);
 
   const bad = solved.issues.filter((i) => i.level === 'error' || i.level === 'warn').length;
   const badge = document.getElementById('badge');
@@ -852,13 +947,23 @@ function render() {
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
-  canvas._hits = drawPart(canvas, part, last, entry);
+  canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
   if (sheet) showSheet();
   save();
 }
 
 function onPad(k) {
   scanHint = '';
+  if (spanUi.on) {
+    if (k === 'ok' || k === 'c') {
+      spanUi.on = false;
+      spanUi.i0 = spanUi.i1 = null;
+      spanUi.second = false;
+      spanUi.face = null;
+      render();
+    }
+    return;
+  }
   if (k === 'ok') {
     if (entry.kind === 'turn') {
       if (entry.field !== 'len') {
@@ -950,7 +1055,17 @@ function onPad(k) {
 function onAct(act, btn) {
   lockMsg = '';
   if (act === 'step') {
+    if (spanUi.on) {
+      pickSpanStep(Number(btn.dataset.index));
+      render();
+      return;
+    }
     focus('step', Number(btn.dataset.index), 'd');
+    return;
+  }
+  if (act === 'span') {
+    toggleSpan();
+    render();
     return;
   }
   if (act === 'field') {
@@ -2348,7 +2463,7 @@ function showSheet() {
           last = solve(part);
           fillNotes();
           renderChrome(last);
-          document.getElementById('sketch')._hits = drawPart(document.getElementById('sketch'), part, last, entry);
+          document.getElementById('sketch')._hits = drawPart(document.getElementById('sketch'), part, last, entry, spanUi.on ? spanUi : null);
           save();
         }
       });
@@ -2527,6 +2642,19 @@ function init() {
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
+        if (spanUi.on) {
+          if (h.kind === 'face') pickSpanFace(h.index);
+          else if (h.kind === 'step' || h.kind === 'span') pickSpanStep(h.index);
+          else if (h.kind === 'overall' && part.steps.length) {
+            spanUi.i0 = 0;
+            spanUi.i1 = part.steps.length - 1;
+            spanUi.second = true;
+            spanUi.face = null;
+          }
+          render();
+          return;
+        }
+        if (h.kind === 'face' || h.kind === 'span') continue;
         focus(h.kind, h.index, h.field, h.side);
         return;
       }
@@ -2548,7 +2676,7 @@ function init() {
   window.addEventListener('resize', () => {
     if (!last) return;
     const canvas = document.getElementById('sketch');
-    canvas._hits = drawPart(canvas, part, last, entry);
+    canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
     if (sheet === 'gcode') paintSim();
     if (sheet === 'gost') paintGost();
   });

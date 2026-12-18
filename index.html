@@ -96,6 +96,8 @@
   .stepchip .l { color: var(--muted); font-variant-numeric: tabular-nums; }
   .stepchip .l.rest { color: var(--blue); }
   .stepchip.on { border-color: var(--accent); background: #3a2a12; }
+  .stepchip.span { border-color: var(--blue); background: #152536; }
+  .stepchip.span.on { border-color: var(--accent); }
   .stepchip.add { align-items: center; color: var(--accent); font-weight: 650; min-width: 76px; }
   #readout {
     flex: 0 0 auto;
@@ -4116,6 +4118,57 @@ function solve(part) {
   return solved;
 }
 
+// Сумма длин от ступени a до b включительно — как 21+64=85 на цепочке из трёх.
+function spanOf(solved, a, b) {
+  const steps = (solved && solved.steps) || [];
+  const n = steps.length;
+  if (!n) return null;
+  let i0 = Number(a);
+  let i1 = Number(b);
+  if (!Number.isFinite(i0) || !Number.isFinite(i1)) return null;
+  i0 = Math.max(0, Math.min(n - 1, Math.round(i0)));
+  i1 = Math.max(0, Math.min(n - 1, Math.round(i1)));
+  if (i1 < i0) {
+    const t = i0;
+    i0 = i1;
+    i1 = t;
+  }
+  const idx = [];
+  let nomU = 0;
+  let minU = 0;
+  let maxU = 0;
+  let missing = 0;
+  for (let i = i0; i <= i1; i++) {
+    idx.push(i);
+    const st = steps[i];
+    if (!st || st.len == null || !Number.isFinite(Number(st.len))) {
+      missing++;
+      continue;
+    }
+    nomU += toUm(st.len);
+    if (st.lenLimits) {
+      minU += toUm(st.lenLimits.min);
+      maxU += toUm(st.lenLimits.max);
+    } else {
+      minU += toUm(st.len);
+      maxU += toUm(st.len);
+    }
+  }
+  if (missing === idx.length) {
+    return { i0, i1, idx, len: null, min: null, max: null, mid: null, missing };
+  }
+  return {
+    i0,
+    i1,
+    idx,
+    len: fromUm(nomU),
+    min: fromUm(minU),
+    max: fromUm(maxU),
+    mid: fromUm(Math.round((minU + maxU) / 2)),
+    missing,
+  };
+}
+
 // Маршрут изготовления: операции 005, 010, 015… Термичку и прочее вставляют между.
 
 
@@ -6807,7 +6860,7 @@ function drawTailstock(ctx, xFace, cy, outward, endRpx) {
   ctx.fillText('центр', (xFace + endX) / 2, cy + Math.max(coneR, holeR) + 3);
 }
 
-function drawPart(canvas, part, solved, sel) {
+function drawPart(canvas, part, solved, sel, span) {
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement;
   const w = Math.max(280, wrap.clientWidth || 320);
@@ -6840,7 +6893,8 @@ function drawPart(canvas, part, solved, sel) {
   const zSum = lens.reduce((a, b) => a + b, 0);
   const rMax = Math.max(...rs, 4);
   const foot = 18;
-  const topRoom = 72;
+  const spanOn = span && span.i0 != null && span.i1 != null;
+  const topRoom = spanOn ? 92 : 72;
   const botRoom = 58;
   const chuckRight = part.settings && part.settings.chuck === 'right';
   const centerOn = !!(part.settings && part.settings.backCenter);
@@ -6863,12 +6917,23 @@ function drawPart(canvas, part, solved, sel) {
     acc += L;
   }
 
+  const spanI0 = spanOn ? Math.min(span.i0, span.i1) : null;
+  const spanI1 = spanOn ? Math.max(span.i0, span.i1) : null;
+  if (spanI0 != null && part.steps[spanI0] && part.steps[spanI1]) {
+    ctx.fillStyle = 'rgba(26, 79, 138, 0.2)';
+    ctx.fillRect(
+      X(z0s[spanI0]),
+      2,
+      Math.max(3, X(z0s[spanI1] + lens[spanI1]) - X(z0s[spanI0])),
+      h - foot
+    );
+  }
   const hi = sel && (sel.kind === 'step' || sel.kind === 'groove' || sel.kind === 'gchamfer' || sel.kind === 'turn' || sel.kind === 'thread')
     ? sel.index
     : sel && sel.kind === 'hole' && part.hole && part.hole.step != null
       ? part.hole.step
       : null;
-  if (hi != null && part.steps[hi]) {
+  if (!spanOn && hi != null && part.steps[hi]) {
     const i = hi;
     ctx.fillStyle = 'rgba(255, 159, 10, 0.16)';
     ctx.fillRect(X(z0s[i]), 2, Math.max(3, X(z0s[i] + lens[i]) - X(z0s[i])), h - foot);
@@ -7134,6 +7199,40 @@ function drawPart(canvas, part, solved, sel) {
     drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
   }
 
+  if (spanI0 != null && spanI1 != null && (spanI0 !== 0 || spanI1 !== n - 1 || !solved.overall || solved.overall.len == null)) {
+    let L = 0;
+    let ok = true;
+    for (let i = spanI0; i <= spanI1; i++) {
+      if (solved.steps[i] && solved.steps[i].len != null) L += solved.steps[i].len;
+      else ok = false;
+    }
+    if (ok && L > 0.05) {
+      const block = {
+        text: smartFmt(L),
+        es: null,
+        ei: null,
+        ref: true,
+        tech: false,
+        color: REST,
+        px: 13,
+        hot: true,
+      };
+      const m = blockMetrics(ctx, block);
+      const zL = z0s[spanI0];
+      const zR = z0s[spanI1] + lens[spanI1];
+      const mid = (X(zL) + X(zR)) / 2;
+      const topLane = used.reduce((mm, u) => Math.max(mm, u.lane), -1) + 1;
+      used.push({ lane: topLane, x0: mid - m.w / 2 - 4, x1: mid + m.w / 2 + 4 });
+      const y = laneY(topLane);
+      const rL = spanI0 === 0 ? rs[0] : Math.max(rs[spanI0 - 1], rs[spanI0]);
+      const rR = spanI1 === n - 1 ? rs[n - 1] : Math.max(rs[spanI1], rs[spanI1 + 1]);
+      ctx.strokeStyle = REST;
+      ext(zL, rL, y);
+      ext(zR, rR, y);
+      drawDim(X(zL), X(zR), y, block, { kind: 'span', index: spanI0, field: 'len' });
+    }
+  }
+
   const diamPlaced = [];
   const diamBase = Y(-rMax) + 16;
   part.steps.forEach((s, i) => {
@@ -7356,6 +7455,21 @@ function drawPart(canvas, part, solved, sel) {
     ctx.textBaseline = 'bottom';
     const rest = solved.steps.some((s) => s.lenSource === 'rest');
     ctx.fillText(rest ? '* справочный. Синий размер посчитан — на чертеже его нет.' : '* размер для справок', 8, h - 5);
+  }
+
+  for (let f = 0; f <= n; f++) {
+    const z = f < n ? z0s[f] : zSum;
+    const r = f === 0 ? rs[0] : f === n ? rs[n - 1] : Math.max(rs[f - 1], rs[f]);
+    const px = X(z);
+    hits.push({
+      kind: 'face',
+      index: f,
+      field: 'span',
+      x: px - 14,
+      y: Y(r) - 6,
+      w: 28,
+      h: r * scaleR * 2 + 14,
+    });
   }
 
   return hits;
@@ -9331,6 +9445,7 @@ const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
 const shopUi = { i: 0 };
+const spanUi = { on: false, i0: null, i1: null, second: false, face: null };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -9740,6 +9855,59 @@ function applyBuf() {
   }
 }
 
+function spanRange() {
+  if (!spanUi.on || spanUi.i0 == null || spanUi.i1 == null) return null;
+  return spanOf(last || solve(part), spanUi.i0, spanUi.i1);
+}
+
+function pickSpanStep(i) {
+  const n = part.steps.length;
+  if (!(i >= 0 && i < n)) return;
+  if (spanUi.i0 == null || spanUi.second) {
+    spanUi.i0 = i;
+    spanUi.i1 = i;
+    spanUi.second = false;
+    spanUi.face = null;
+  } else {
+    spanUi.i1 = i;
+    spanUi.second = true;
+    spanUi.face = null;
+  }
+}
+
+function pickSpanFace(f) {
+  const n = part.steps.length;
+  if (!(f >= 0 && f <= n)) return;
+  if (spanUi.face == null || spanUi.second) {
+    spanUi.face = f;
+    spanUi.second = false;
+    if (f < n) {
+      spanUi.i0 = f;
+      spanUi.i1 = f;
+    } else if (n) {
+      spanUi.i0 = n - 1;
+      spanUi.i1 = n - 1;
+    }
+  } else {
+    const a = Math.min(spanUi.face, f);
+    const b = Math.max(spanUi.face, f);
+    if (b > a) {
+      spanUi.i0 = a;
+      spanUi.i1 = b - 1;
+    }
+    spanUi.second = true;
+    spanUi.face = null;
+  }
+}
+
+function toggleSpan() {
+  spanUi.on = !spanUi.on;
+  spanUi.second = false;
+  spanUi.face = null;
+  spanUi.i0 = null;
+  spanUi.i1 = null;
+}
+
 function focus(kind, index, field, side) {
   entry.kind = kind;
   entry.index = index || 0;
@@ -9776,6 +9944,32 @@ function applyTurn() {
 function subtitle(solved) {
   if (lockMsg) return { text: lockMsg, cls: 'bad' };
   if (scanHint) return { text: scanHint, cls: 'hint' };
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return { text: 'Ткните ступень или торец на эскизе, потом второй — будет сумма.', cls: 'hint' };
+    if (sp.len == null) return { text: 'На этом участке нет длины. Впишите размер или «остаток».', cls: 'hint' };
+    const bits = [];
+    bits.push(
+      sp.idx
+        .map((i) => {
+          const d = part.steps[i] && part.steps[i].d;
+          const L = solved.steps[i] && solved.steps[i].len;
+          return (d != null ? 'Ø' + smartFmt(d) : 'ступень ' + (i + 1)) + (L != null ? ' ' + smartFmt(L) : '');
+        })
+        .join(' + ')
+    );
+    if (sp.missing) bits.push('частично: не у всех есть длина');
+    if (sp.min != null && sp.max != null && Math.abs(sp.max - sp.min) >= 0.005) {
+      bits.push('поле ' + smartFmt(sp.min) + '…' + smartFmt(sp.max));
+    }
+    if (sp.mid != null && Math.abs(sp.mid - sp.len) >= 0.005) bits.push('держать ' + smartFmt(sp.mid));
+    const neck = sp.idx
+      .map((i) => part.steps[i] && part.steps[i].d)
+      .filter((d) => d != null);
+    if (neck.length) bits.push('тонкое Ø' + smartFmt(Math.min.apply(null, neck)));
+    if (!spanUi.second && sp.i0 === sp.i1) bits.push('ещё ступень или торец — сумма');
+    return { text: bits.join(' · '), cls: 'hint' };
+  }
   if (entry.kind === 'step') {
     const s = step();
     const st = solved.steps[entry.index];
@@ -9858,6 +10052,12 @@ function titleOf() {
     offset: 'отступ паза',
     pitch: 'шаг',
   };
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return 'Замер · ткните ступень или торец';
+    if (sp.i0 === sp.i1) return 'Замер · ступень ' + (sp.i0 + 1);
+    return 'Замер · ступени ' + (sp.i0 + 1) + '–' + (sp.i1 + 1);
+  }
   if (entry.kind === 'none') return 'Деталь';
   if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
   if (entry.kind === 'chamfer') {
@@ -9895,6 +10095,12 @@ function titleOf() {
 }
 
 function valueOf(solved) {
+  if (spanUi.on) {
+    const sp = spanRange();
+    if (!sp) return { text: '…', muted: true, rest: true };
+    if (sp.len == null) return { text: '—', muted: true, rest: true };
+    return { text: smartFmt(sp.len), muted: false, rest: true };
+  }
   if (lengthLocked()) {
     const st = solved.steps[entry.index];
     if (st && st.len != null) return { text: smartFmt(st.len), muted: false, rest: true };
@@ -9917,7 +10123,8 @@ function renderChrome(solved) {
     b.type = 'button';
     const onStep = (entry.kind === 'step' || entry.kind === 'groove' || entry.kind === 'gchamfer' || entry.kind === 'turn' || entry.kind === 'thread') && entry.index === i;
     const onHole = entry.kind === 'hole' && part.hole && part.hole.step === i;
-    b.className = 'stepchip' + (onStep || onHole ? ' on' : '');
+    const inSpan = spanUi.on && spanUi.i0 != null && spanUi.i1 != null && i >= Math.min(spanUi.i0, spanUi.i1) && i <= Math.max(spanUi.i0, spanUi.i1);
+    b.className = 'stepchip' + (onStep || onHole ? ' on' : '') + (inSpan ? ' span' : '');
     b.dataset.act = 'step';
     b.dataset.index = String(i);
     const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '') + (s.thread ? ' ' + (s.thread.chip || 'M') : '');
@@ -10082,6 +10289,7 @@ function renderChrome(solved) {
     b.textContent = label;
     ex.appendChild(b);
   };
+  extra('span', 'замер', spanUi.on);
   if (entry.kind === 'thread') {
     const th = threadOf();
     for (const fam of THREAD_FAMILIES) {
@@ -10102,7 +10310,7 @@ function renderChrome(solved) {
   }
   fillThreadPicker();
 
-  document.getElementById('keypad').classList.toggle('locked', lengthLocked());
+  document.getElementById('keypad').classList.toggle('locked', lengthLocked() || spanUi.on);
 
   const bad = solved.issues.filter((i) => i.level === 'error' || i.level === 'warn').length;
   const badge = document.getElementById('badge');
@@ -10114,13 +10322,23 @@ function render() {
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
-  canvas._hits = drawPart(canvas, part, last, entry);
+  canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
   if (sheet) showSheet();
   save();
 }
 
 function onPad(k) {
   scanHint = '';
+  if (spanUi.on) {
+    if (k === 'ok' || k === 'c') {
+      spanUi.on = false;
+      spanUi.i0 = spanUi.i1 = null;
+      spanUi.second = false;
+      spanUi.face = null;
+      render();
+    }
+    return;
+  }
   if (k === 'ok') {
     if (entry.kind === 'turn') {
       if (entry.field !== 'len') {
@@ -10212,7 +10430,17 @@ function onPad(k) {
 function onAct(act, btn) {
   lockMsg = '';
   if (act === 'step') {
+    if (spanUi.on) {
+      pickSpanStep(Number(btn.dataset.index));
+      render();
+      return;
+    }
     focus('step', Number(btn.dataset.index), 'd');
+    return;
+  }
+  if (act === 'span') {
+    toggleSpan();
+    render();
     return;
   }
   if (act === 'field') {
@@ -11610,7 +11838,7 @@ function showSheet() {
           last = solve(part);
           fillNotes();
           renderChrome(last);
-          document.getElementById('sketch')._hits = drawPart(document.getElementById('sketch'), part, last, entry);
+          document.getElementById('sketch')._hits = drawPart(document.getElementById('sketch'), part, last, entry, spanUi.on ? spanUi : null);
           save();
         }
       });
@@ -11789,6 +12017,19 @@ function init() {
     for (let i = hits.length - 1; i >= 0; i--) {
       const h = hits[i];
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
+        if (spanUi.on) {
+          if (h.kind === 'face') pickSpanFace(h.index);
+          else if (h.kind === 'step' || h.kind === 'span') pickSpanStep(h.index);
+          else if (h.kind === 'overall' && part.steps.length) {
+            spanUi.i0 = 0;
+            spanUi.i1 = part.steps.length - 1;
+            spanUi.second = true;
+            spanUi.face = null;
+          }
+          render();
+          return;
+        }
+        if (h.kind === 'face' || h.kind === 'span') continue;
         focus(h.kind, h.index, h.field, h.side);
         return;
       }
@@ -11810,7 +12051,7 @@ function init() {
   window.addEventListener('resize', () => {
     if (!last) return;
     const canvas = document.getElementById('sketch');
-    canvas._hits = drawPart(canvas, part, last, entry);
+    canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
     if (sheet === 'gcode') paintSim();
     if (sheet === 'gost') paintGost();
   });
