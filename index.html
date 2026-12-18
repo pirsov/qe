@@ -253,6 +253,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  #cutPanel { margin: 0 0 10px; }
+  .cutbar, .metals, .units {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin: 4px 0 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cutbar::-webkit-scrollbar, .metals::-webkit-scrollbar, .units::-webkit-scrollbar { display: none; }
+  .cutbar button, .metals button, .units button {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .cutbar button.on, .metals button.on, .units button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 650;
+  }
+  .cutread {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 0 0 8px;
+    line-height: 1.35;
+  }
+  #cutPanel .tools { margin-top: 0; }
+  #cutManual.tools { margin-top: 8px; }
+  #cutPanel [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -626,6 +659,86 @@ function pos(v, fallback) {
   return v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback;
 }
 
+const METALS = [
+  { id: 'st3', name: 'Ст3', sigma: 380, k: 1.15 },
+  { id: 'st20', name: 'Сталь 20', sigma: 410, k: 1.1 },
+  { id: 'st45', name: 'Сталь 45', sigma: 600, k: 1 },
+  { id: '40x', name: '40Х', sigma: 800, k: 0.85 },
+  { id: '12x18', name: '12Х18Н10Т', sigma: 550, k: 0.55 },
+  { id: 'gray', name: 'Чугун', sigma: 250, k: 0.75 },
+  { id: 'al', name: 'Алюминий', sigma: 180, k: 2.2 },
+  { id: 'brass', name: 'Латунь', sigma: 320, k: 1.8 },
+  { id: 'bronze', name: 'Бронза', sigma: 400, k: 1.05 },
+  { id: 'ti', name: 'Титан', sigma: 900, k: 0.35 },
+  { id: 'custom', name: 'Своё', sigma: 600, k: 1 },
+];
+
+function metalById(id) {
+  return METALS.find((m) => m.id === id) || null;
+}
+
+function sigmaFromInput(n, unit) {
+  if (!(n > 0)) return null;
+  // В цехе 1 кгс/мм² считают как 10 МПа (60 кгс ≈ сталь 45).
+  if (unit === 'kgf') return Math.round(n * 10);
+  return Math.round(n);
+}
+
+function sigmaToInput(mpa, unit) {
+  if (!(mpa > 0)) return '';
+  if (unit === 'kgf') return Math.round((mpa / 10) * 10) / 10;
+  return Math.round(mpa);
+}
+
+function optimalCut(sigma, k, noseR) {
+  const s = Math.max(120, Math.min(1600, Number(sigma) || 600));
+  const kk = Number.isFinite(Number(k)) && Number(k) > 0.05 ? Number(k) : 1;
+  const hardness = s / 600;
+  let vc = (150 * kk) / Math.pow(hardness, 0.55);
+  let doc = 1.2 * Math.pow(1 / hardness, 0.35) * Math.sqrt(Math.min(kk, 1.4));
+  let feedR = 0.18 * Math.pow(1 / hardness, 0.4) * Math.pow(Math.min(kk, 1.5), 0.3);
+  let feedF = 0.08 * Math.pow(1 / hardness, 0.25);
+  vc = Math.max(35, Math.min(420, vc));
+  doc = Math.max(0.4, Math.min(2.8, doc));
+  const nose = pos(noseR, 0.4);
+  if (doc < nose * 1.2) doc = nose * 1.5;
+  feedR = Math.max(0.08, Math.min(0.42, feedR));
+  feedF = Math.max(0.05, Math.min(0.16, feedF));
+  return {
+    vc: Math.round(vc / 5) * 5,
+    doc: Math.round(doc * 10) / 10,
+    feedRough: Math.round(feedR * 100) / 100,
+    feedFinish: Math.round(feedF * 100) / 100,
+  };
+}
+
+function resolveCut(part) {
+  const st = (part && part.settings) || {};
+  const auto = st.cutMode !== 'manual';
+  const metal = metalById(st.metal);
+  let sigma = Number(st.sigma);
+  if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
+  const k = metal ? metal.k : 1;
+  const opt = optimalCut(sigma, k, st.noseR);
+  const smax = k >= 1.6 ? 6000 : k <= 0.4 ? 2500 : 3500;
+  const name = metal ? metal.name : 'своё';
+  if (auto) {
+    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...opt };
+  }
+  return {
+    auto: false,
+    metal: metal ? metal.id : 'custom',
+    name,
+    sigma,
+    k,
+    smax,
+    vc: pos(st.vc, opt.vc),
+    doc: pos(st.doc, opt.doc),
+    feedRough: pos(st.feedRough, opt.feedRough),
+    feedFinish: pos(st.feedFinish, opt.feedFinish),
+  };
+}
+
 function emptyPart() {
   return {
     seq: 1,
@@ -634,7 +747,19 @@ function emptyPart() {
     chamferLeft: null,
     chamferRight: null,
     hole: null,
-    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2 },
+    settings: {
+      chuck: 'left',
+      backCenter: false,
+      noseR: 0.4,
+      doc: 1.2,
+      cutMode: 'auto',
+      metal: 'st45',
+      sigma: 600,
+      sigmaUnit: 'mpa',
+      vc: 150,
+      feedRough: 0.18,
+      feedFinish: 0.08,
+    },
   };
 }
 
@@ -741,7 +866,8 @@ function stepOrder(part) {
 }
 
 function cycleAllowance(part, solved) {
-  const doc = pos(part.settings && part.settings.doc, 1.2);
+  const cut = resolveCut(part);
+  const doc = cut.doc;
   let uUm = 250;
   let limited = null;
   const steps = (solved && solved.steps) || [];
@@ -760,7 +886,7 @@ function cycleAllowance(part, solved) {
       }
     }
   }
-  return { u: fromUm(uUm), doc, limited };
+  return { u: fromUm(uUm), doc, limited, cut };
 }
 
 function solve(part) {
@@ -996,6 +1122,7 @@ function solve(part) {
 
   const allow = cycleAllowance(part, solved);
   solved.cycle = allow;
+  solved.cut = allow.cut;
   for (const st of stepOut) {
     st.passes = null;
     if (st.stockSide == null || toUm(st.stockSide) <= 0) continue;
@@ -1312,6 +1439,28 @@ function solve(part) {
     }
   }
 
+  if (solved.cut) {
+    const cut = solved.cut;
+    issues.push({
+      level: 'info',
+      code: 'cut',
+      text:
+        (cut.auto ? 'Авторежим, ' : 'Режим вручную, ') +
+        cut.name +
+        ', σв ' +
+        Math.round(cut.sigma) +
+        ' МПа: Vc ' +
+        cut.vc +
+        ' м/мин, t ' +
+        smartFmt(cut.doc) +
+        ' мм, подача ' +
+        smartFmt(cut.feedRough) +
+        ' / ' +
+        smartFmt(cut.feedFinish) +
+        '.',
+    });
+  }
+
   const rank = { error: 0, warn: 1, info: 2 };
   issues.sort((a, b) => rank[a.level] - rank[b.level]);
   return solved;
@@ -1515,6 +1664,31 @@ function buildGcode(part) {
     lines.push('(задний центр: не зарезать центр, торец не доводить до оси)');
   }
 
+  const cut = (solved && solved.cut) || resolveCut(part);
+  const kgf = Math.round(cut.sigma / 10);
+  lines.push(
+    '(металл ' +
+      cut.name +
+      ', σв ' +
+      Math.round(cut.sigma) +
+      ' МПа ≈ ' +
+      kgf +
+      ' кгс/мм², ' +
+      (cut.auto ? 'авто' : 'вручную') +
+      ')'
+  );
+  lines.push(
+    '(Vc ' +
+      cut.vc +
+      ' м/мин, t ' +
+      g(cut.doc) +
+      ', Fчерн ' +
+      g(cut.feedRough) +
+      ', Fчист ' +
+      g(cut.feedFinish) +
+      ')'
+  );
+
   if (!prof.moves.length) {
     lines.push('(' + (prof.note || 'Контур не собран') + ')');
     lines.push('M30');
@@ -1524,25 +1698,26 @@ function buildGcode(part) {
 
   const stockD = solved.stockD || prof.moves[0].x;
   const approach = stockD + 4;
-  const doc = solved.cycle.doc;
-  const u = solved.cycle.u;
+  const doc = cut.doc;
+  const u = (solved.cycle && solved.cycle.u) || 0.25;
   const uSide = u / 2;
   const dMin = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
-  const vc = 140;
+  const vc = cut.vc;
   const n = rpm(vc, dMin);
+  const faceF = Math.max(0.08, Math.min(0.2, Math.round(cut.feedFinish * 1.8 * 100) / 100));
 
   lines.push('G21 G18 G40 G99');
   lines.push('(G28 U0 W0 — в ноль станка; если не нужно, уберите строку)');
   lines.push('G28 U0. W0.');
   lines.push('T0101');
-  lines.push('G50 S3500');
+  lines.push('G50 S' + cut.smax);
   lines.push('G96 S' + vc + ' M03');
   if (n) lines.push('(если нет G96: около S' + n + ' на Ø' + smartFmt(dMin) + ')');
   lines.push('G00 X' + g(approach) + ' Z2.000 M08');
 
   const faceTo = part.settings && part.settings.backCenter ? Math.max(4, (dMin || 10) * 0.3) : -0.8;
   lines.push('(торец)');
-  lines.push('G01 Z0.000 F0.150');
+  lines.push('G01 Z0.000 F' + g(faceF));
   lines.push('G01 X' + g(faceTo));
   lines.push('G00 Z2.000');
   lines.push('G00 X' + g(approach));
@@ -1556,7 +1731,7 @@ function buildGcode(part) {
       g(uSide) +
       ')'
   );
-  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F0.180');
+  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F' + g(cut.feedRough));
 
   const m0 = prof.moves[0];
   lines.push('N100 G00 X' + g(m0.x));
@@ -1573,7 +1748,7 @@ function buildGcode(part) {
   }
   if (prof.moves.length === 1) lines.push('N200 G01 X' + g(m0.x) + ' Z' + g(m0.z));
 
-  lines.push('G70 P100 Q200 F0.080');
+  lines.push('G70 P100 Q200 F' + g(cut.feedFinish));
   lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
 
   if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
@@ -1590,16 +1765,20 @@ function buildGcode(part) {
       if (part.hole.from !== freeFrom) {
         lines.push('(отверстие от патрона — сверлить с другой стороны или перевернуть)');
       }
+      const holeVc = Math.max(35, Math.round(((cut.vc * 110) / 140) / 5) * 5);
+      const holeDoc = Math.max(0.4, Math.round(cut.doc * 0.65 * 10) / 10);
+      const holeFeedR = Math.max(0.06, Math.round(cut.feedRough * 0.67 * 100) / 100);
+      const holeFeedF = Math.max(0.04, Math.round(cut.feedFinish * 0.75 * 100) / 100);
       lines.push('(расточка, сверло отдельно)');
       lines.push('T0202');
-      lines.push('G96 S110 M03');
+      lines.push('G96 S' + holeVc + ' M03');
       lines.push('G00 X' + g(Math.max(holeBandMid - 2, 1)) + ' Z2.000');
-      lines.push('G71 U0.800 R0.300');
-      lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F0.120');
+      lines.push('G71 U' + g(holeDoc) + ' R0.300');
+      lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F' + g(holeFeedR));
       lines.push('N300 G00 X' + g(holeBandMid));
       lines.push('G01 Z-' + g(depth));
       lines.push('N400 G01 X' + g(Math.max(holeBandMid - 1, 0.5)));
-      lines.push('G70 P300 Q400 F0.060');
+      lines.push('G70 P300 Q400 F' + g(holeFeedF));
       lines.push('G00 Z2.000');
       lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
     }
@@ -3821,6 +4000,7 @@ function loadPart() {
     const p = JSON.parse(raw);
     if (!p || !Array.isArray(p.steps)) return emptyPart();
     if (!p.settings) p.settings = emptyPart().settings;
+    else p.settings = Object.assign({}, emptyPart().settings, p.settings);
     if (!p.seq) p.seq = p.steps.length + 1;
     return p;
   } catch (e) {
@@ -5051,7 +5231,149 @@ function fillGcode() {
   const built = buildGcode(part);
   pre.textContent = built.text;
   const note = document.getElementById('gcodeNote');
-  note.textContent = built.note || '';
+  if (note && built.note) {
+    note.textContent = built.note;
+    note.hidden = false;
+  }
+}
+
+function fmtCutIn(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  return String(n).replace('.', ',');
+}
+
+function applyCutRefresh() {
+  const cut = resolveCut(part);
+  if (cut.auto) {
+    part.settings.doc = cut.doc;
+    part.settings.vc = cut.vc;
+    part.settings.feedRough = cut.feedRough;
+    part.settings.feedFinish = cut.feedFinish;
+  }
+  last = solve(part);
+  save();
+  paintCutPanel();
+  fillGcode();
+  if (document.getElementById('simView')) resetSim();
+  renderChrome(last);
+}
+
+function paintCutPanel() {
+  const wrap = document.getElementById('cutPanel');
+  if (!wrap) return;
+  const st = part.settings;
+  const cut = resolveCut(part);
+  const auto = st.cutMode !== 'manual';
+  wrap.querySelectorAll('#cutModeBar button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.cut === (auto ? 'auto' : 'manual'));
+  });
+  wrap.querySelectorAll('#cutMetals button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.metal === (st.metal || 'st45'));
+  });
+  wrap.querySelectorAll('#cutUnits button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.unit === (st.sigmaUnit || 'mpa'));
+  });
+  const setIfIdle = (id, val) => {
+    const input = wrap.querySelector('#' + id);
+    if (!input || document.activeElement === input) return;
+    input.value = val;
+  };
+  setIfIdle('sigmaIn', fmtCutIn(sigmaToInput(st.sigma || cut.sigma, st.sigmaUnit || 'mpa')));
+  setIfIdle('vcIn', fmtCutIn(cut.vc));
+  setIfIdle('cutDocIn', fmtCutIn(cut.doc));
+  setIfIdle('feedRIn', fmtCutIn(cut.feedRough));
+  setIfIdle('feedFIn', fmtCutIn(cut.feedFinish));
+  const read = wrap.querySelector('#cutRead');
+  if (read) {
+    read.textContent =
+      (auto ? 'Оптимально под резание: ' : 'Вручную: ') +
+      'Vc ' +
+      cut.vc +
+      ' м/мин, t ' +
+      smartFmt(cut.doc) +
+      ' мм, F ' +
+      smartFmt(cut.feedRough) +
+      ' / ' +
+      smartFmt(cut.feedFinish);
+  }
+  const man = wrap.querySelector('#cutManual');
+  if (man) man.hidden = auto;
+}
+
+function mountCutPanel(parent) {
+  const wrap = document.createElement('div');
+  wrap.id = 'cutPanel';
+  wrap.innerHTML =
+    '<div class="cutbar" id="cutModeBar">' +
+    '<button type="button" data-cut="auto">Авто</button>' +
+    '<button type="button" data-cut="manual">Ручной</button>' +
+    '</div>' +
+    '<div class="metals" id="cutMetals">' +
+    METALS.map((m) => '<button type="button" data-metal="' + m.id + '">' + m.name + '</button>').join('') +
+    '</div>' +
+    '<div class="tools">' +
+    '<label>σв, сопротивление <input id="sigmaIn" inputmode="decimal"></label>' +
+    '</div>' +
+    '<div class="units" id="cutUnits">' +
+    '<button type="button" data-unit="mpa">МПа</button>' +
+    '<button type="button" data-unit="kgf">кгс/мм²</button>' +
+    '</div>' +
+    '<div class="cutread" id="cutRead"></div>' +
+    '<div class="tools" id="cutManual">' +
+    '<label>Vc, м/мин <input id="vcIn" inputmode="decimal"></label>' +
+    '<label>t, мм <input id="cutDocIn" inputmode="decimal"></label>' +
+    '<label>F черн. <input id="feedRIn" inputmode="decimal"></label>' +
+    '<label>F чист. <input id="feedFIn" inputmode="decimal"></label>' +
+    '</div>';
+  parent.appendChild(wrap);
+  wrap.querySelector('#cutModeBar').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cut]');
+    if (!b) return;
+    part.settings.cutMode = b.dataset.cut;
+    applyCutRefresh();
+  });
+  wrap.querySelector('#cutMetals').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-metal]');
+    if (!b) return;
+    const m = metalById(b.dataset.metal);
+    part.settings.metal = b.dataset.metal;
+    if (m && m.id !== 'custom') {
+      part.settings.sigma = m.sigma;
+      part.settings.sigmaUnit = 'mpa';
+    }
+    applyCutRefresh();
+  });
+  wrap.querySelector('#cutUnits').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-unit]');
+    if (!b) return;
+    part.settings.sigmaUnit = b.dataset.unit;
+    applyCutRefresh();
+  });
+  wrap.querySelector('#sigmaIn').addEventListener('input', () => {
+    const p = parseEntry(wrap.querySelector('#sigmaIn').value);
+    if (p.ok && p.n > 0) {
+      const mpa = sigmaFromInput(p.n, part.settings.sigmaUnit || 'mpa');
+      if (mpa) part.settings.sigma = mpa;
+      applyCutRefresh();
+    }
+  });
+  const bindNum = (id, key) => {
+    const input = wrap.querySelector('#' + id);
+    if (!input) return;
+    input.addEventListener('input', () => {
+      const p = parseEntry(input.value);
+      if (p.ok && p.n > 0) {
+        part.settings.cutMode = 'manual';
+        part.settings[key] = p.n;
+        applyCutRefresh();
+      }
+    });
+  };
+  bindNum('vcIn', 'vc');
+  bindNum('cutDocIn', 'doc');
+  bindNum('feedRIn', 'feedRough');
+  bindNum('feedFIn', 'feedFinish');
+  paintCutPanel();
 }
 
 function showSheet() {
@@ -5081,11 +5403,12 @@ function showSheet() {
     const doc = box.querySelector('#docIn');
     nose.value = String(part.settings.noseR).replace('.', ',');
     doc.value = String(part.settings.doc).replace('.', ',');
-    const bind = (input, key) => {
+    const bind = (input, key, asManual) => {
       input.addEventListener('input', () => {
         const p = parseEntry(input.value);
         if (p.ok && p.n > 0) {
           part.settings[key] = p.n;
+          if (asManual) part.settings.cutMode = 'manual';
           last = solve(part);
           fillNotes();
           renderChrome(last);
@@ -5094,10 +5417,12 @@ function showSheet() {
         }
       });
     };
-    bind(nose, 'noseR');
-    bind(doc, 'doc');
+    bind(nose, 'noseR', false);
+    bind(doc, 'doc', true);
+    doc.value = String(resolveCut(part).doc).replace('.', ',');
     fillNotes();
   } else {
+    mountCutPanel(body);
     const box = document.createElement('div');
     box.id = 'simBox';
     const canvas = document.createElement('canvas');

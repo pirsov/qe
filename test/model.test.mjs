@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll } from '../src/sim.js';
 
@@ -308,4 +308,66 @@ test('патрон на тонком конце — цикл не строитс
   const g = buildGcode(part);
   assert.match(g.note, /Патрон|патрон|сужается/);
   assert.doesNotMatch(g.text, /G71/);
+});
+
+test('кгс/мм² в цехе это ×10 к МПа', () => {
+  assert.equal(sigmaFromInput(60, 'kgf'), 600);
+  assert.equal(sigmaToInput(600, 'kgf'), 60);
+  assert.equal(sigmaFromInput(600, 'mpa'), 600);
+});
+
+test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,08', () => {
+  const p = exampleFromPhoto();
+  const cut = resolveCut(p);
+  assert.equal(cut.auto, true);
+  assert.equal(cut.name, 'Сталь 45');
+  assert.equal(cut.vc, 150);
+  assert.equal(cut.doc, 1.2);
+  assert.equal(cut.feedRough, 0.18);
+  assert.equal(cut.feedFinish, 0.08);
+  const g = buildGcode(p).text;
+  assert.match(g, /Сталь 45/);
+  assert.match(g, /G96 S150/);
+  assert.match(g, /G71 U1\.200/);
+  assert.match(g, /F0\.180/);
+  assert.match(g, /G70 P100 Q200 F0\.080/);
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
+});
+
+test('нержавейка медленнее, алюминий быстрее, титан ещё тише', () => {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = '12x18';
+  p.settings.sigma = 550;
+  let c = resolveCut(p);
+  assert.ok(c.vc <= 100, 'stainless vc ' + c.vc);
+  assert.ok(c.doc < 1.2);
+  p.settings.metal = 'al';
+  p.settings.sigma = 180;
+  c = resolveCut(p);
+  assert.ok(c.vc >= 250, 'al vc ' + c.vc);
+  p.settings.metal = 'ti';
+  p.settings.sigma = 900;
+  c = resolveCut(p);
+  assert.ok(c.vc <= 60, 'ti vc ' + c.vc);
+});
+
+test('ручной режим пишет введённые Vc и t в УП', () => {
+  const p = exampleFromPhoto();
+  p.settings.cutMode = 'manual';
+  p.settings.vc = 90;
+  p.settings.doc = 0.8;
+  p.settings.feedRough = 0.12;
+  p.settings.feedFinish = 0.06;
+  const cut = resolveCut(p);
+  assert.equal(cut.auto, false);
+  assert.equal(cut.vc, 90);
+  assert.equal(cut.doc, 0.8);
+  const g = buildGcode(p).text;
+  assert.match(g, /вручную/);
+  assert.match(g, /G96 S90/);
+  assert.match(g, /G71 U0\.800/);
+  assert.match(g, /F0\.120/);
+  assert.match(g, /G70 P100 Q200 F0\.060/);
 });

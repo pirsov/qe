@@ -2,7 +2,7 @@
 // X — диаметр. В профиль попадает середина поля допуска, не край номинала.
 // Справочный наибольший диаметр вдоль оси не точится.
 
-import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan } from './model.js';
+import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut } from './model.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -196,6 +196,31 @@ export function buildGcode(part) {
     lines.push('(задний центр: не зарезать центр, торец не доводить до оси)');
   }
 
+  const cut = (solved && solved.cut) || resolveCut(part);
+  const kgf = Math.round(cut.sigma / 10);
+  lines.push(
+    '(металл ' +
+      cut.name +
+      ', σв ' +
+      Math.round(cut.sigma) +
+      ' МПа ≈ ' +
+      kgf +
+      ' кгс/мм², ' +
+      (cut.auto ? 'авто' : 'вручную') +
+      ')'
+  );
+  lines.push(
+    '(Vc ' +
+      cut.vc +
+      ' м/мин, t ' +
+      g(cut.doc) +
+      ', Fчерн ' +
+      g(cut.feedRough) +
+      ', Fчист ' +
+      g(cut.feedFinish) +
+      ')'
+  );
+
   if (!prof.moves.length) {
     lines.push('(' + (prof.note || 'Контур не собран') + ')');
     lines.push('M30');
@@ -205,25 +230,26 @@ export function buildGcode(part) {
 
   const stockD = solved.stockD || prof.moves[0].x;
   const approach = stockD + 4;
-  const doc = solved.cycle.doc;
-  const u = solved.cycle.u;
+  const doc = cut.doc;
+  const u = (solved.cycle && solved.cycle.u) || 0.25;
   const uSide = u / 2;
   const dMin = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
-  const vc = 140;
+  const vc = cut.vc;
   const n = rpm(vc, dMin);
+  const faceF = Math.max(0.08, Math.min(0.2, Math.round(cut.feedFinish * 1.8 * 100) / 100));
 
   lines.push('G21 G18 G40 G99');
   lines.push('(G28 U0 W0 — в ноль станка; если не нужно, уберите строку)');
   lines.push('G28 U0. W0.');
   lines.push('T0101');
-  lines.push('G50 S3500');
+  lines.push('G50 S' + cut.smax);
   lines.push('G96 S' + vc + ' M03');
   if (n) lines.push('(если нет G96: около S' + n + ' на Ø' + smartFmt(dMin) + ')');
   lines.push('G00 X' + g(approach) + ' Z2.000 M08');
 
   const faceTo = part.settings && part.settings.backCenter ? Math.max(4, (dMin || 10) * 0.3) : -0.8;
   lines.push('(торец)');
-  lines.push('G01 Z0.000 F0.150');
+  lines.push('G01 Z0.000 F' + g(faceF));
   lines.push('G01 X' + g(faceTo));
   lines.push('G00 Z2.000');
   lines.push('G00 X' + g(approach));
@@ -237,7 +263,7 @@ export function buildGcode(part) {
       g(uSide) +
       ')'
   );
-  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F0.180');
+  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F' + g(cut.feedRough));
 
   const m0 = prof.moves[0];
   lines.push('N100 G00 X' + g(m0.x));
@@ -254,7 +280,7 @@ export function buildGcode(part) {
   }
   if (prof.moves.length === 1) lines.push('N200 G01 X' + g(m0.x) + ' Z' + g(m0.z));
 
-  lines.push('G70 P100 Q200 F0.080');
+  lines.push('G70 P100 Q200 F' + g(cut.feedFinish));
   lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
 
   if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
@@ -271,16 +297,20 @@ export function buildGcode(part) {
       if (part.hole.from !== freeFrom) {
         lines.push('(отверстие от патрона — сверлить с другой стороны или перевернуть)');
       }
+      const holeVc = Math.max(35, Math.round(((cut.vc * 110) / 140) / 5) * 5);
+      const holeDoc = Math.max(0.4, Math.round(cut.doc * 0.65 * 10) / 10);
+      const holeFeedR = Math.max(0.06, Math.round(cut.feedRough * 0.67 * 100) / 100);
+      const holeFeedF = Math.max(0.04, Math.round(cut.feedFinish * 0.75 * 100) / 100);
       lines.push('(расточка, сверло отдельно)');
       lines.push('T0202');
-      lines.push('G96 S110 M03');
+      lines.push('G96 S' + holeVc + ' M03');
       lines.push('G00 X' + g(Math.max(holeBandMid - 2, 1)) + ' Z2.000');
-      lines.push('G71 U0.800 R0.300');
-      lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F0.120');
+      lines.push('G71 U' + g(holeDoc) + ' R0.300');
+      lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F' + g(holeFeedR));
       lines.push('N300 G00 X' + g(holeBandMid));
       lines.push('G01 Z-' + g(depth));
       lines.push('N400 G01 X' + g(Math.max(holeBandMid - 1, 0.5)));
-      lines.push('G70 P300 Q400 F0.060');
+      lines.push('G70 P300 Q400 F' + g(holeFeedF));
       lines.push('G00 Z2.000');
       lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
     }

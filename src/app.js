@@ -13,6 +13,11 @@ import {
   holeForStep,
   holeDepthFrom,
   turnDown,
+  METALS,
+  metalById,
+  resolveCut,
+  sigmaFromInput,
+  sigmaToInput,
 } from './model.js';
 import { buildGcode } from './gcode.js';
 import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
@@ -42,6 +47,7 @@ function loadPart() {
     const p = JSON.parse(raw);
     if (!p || !Array.isArray(p.steps)) return emptyPart();
     if (!p.settings) p.settings = emptyPart().settings;
+    else p.settings = Object.assign({}, emptyPart().settings, p.settings);
     if (!p.seq) p.seq = p.steps.length + 1;
     return p;
   } catch (e) {
@@ -1272,7 +1278,149 @@ function fillGcode() {
   const built = buildGcode(part);
   pre.textContent = built.text;
   const note = document.getElementById('gcodeNote');
-  note.textContent = built.note || '';
+  if (note && built.note) {
+    note.textContent = built.note;
+    note.hidden = false;
+  }
+}
+
+function fmtCutIn(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  return String(n).replace('.', ',');
+}
+
+function applyCutRefresh() {
+  const cut = resolveCut(part);
+  if (cut.auto) {
+    part.settings.doc = cut.doc;
+    part.settings.vc = cut.vc;
+    part.settings.feedRough = cut.feedRough;
+    part.settings.feedFinish = cut.feedFinish;
+  }
+  last = solve(part);
+  save();
+  paintCutPanel();
+  fillGcode();
+  if (document.getElementById('simView')) resetSim();
+  renderChrome(last);
+}
+
+function paintCutPanel() {
+  const wrap = document.getElementById('cutPanel');
+  if (!wrap) return;
+  const st = part.settings;
+  const cut = resolveCut(part);
+  const auto = st.cutMode !== 'manual';
+  wrap.querySelectorAll('#cutModeBar button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.cut === (auto ? 'auto' : 'manual'));
+  });
+  wrap.querySelectorAll('#cutMetals button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.metal === (st.metal || 'st45'));
+  });
+  wrap.querySelectorAll('#cutUnits button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.unit === (st.sigmaUnit || 'mpa'));
+  });
+  const setIfIdle = (id, val) => {
+    const input = wrap.querySelector('#' + id);
+    if (!input || document.activeElement === input) return;
+    input.value = val;
+  };
+  setIfIdle('sigmaIn', fmtCutIn(sigmaToInput(st.sigma || cut.sigma, st.sigmaUnit || 'mpa')));
+  setIfIdle('vcIn', fmtCutIn(cut.vc));
+  setIfIdle('cutDocIn', fmtCutIn(cut.doc));
+  setIfIdle('feedRIn', fmtCutIn(cut.feedRough));
+  setIfIdle('feedFIn', fmtCutIn(cut.feedFinish));
+  const read = wrap.querySelector('#cutRead');
+  if (read) {
+    read.textContent =
+      (auto ? 'Оптимально под резание: ' : 'Вручную: ') +
+      'Vc ' +
+      cut.vc +
+      ' м/мин, t ' +
+      smartFmt(cut.doc) +
+      ' мм, F ' +
+      smartFmt(cut.feedRough) +
+      ' / ' +
+      smartFmt(cut.feedFinish);
+  }
+  const man = wrap.querySelector('#cutManual');
+  if (man) man.hidden = auto;
+}
+
+function mountCutPanel(parent) {
+  const wrap = document.createElement('div');
+  wrap.id = 'cutPanel';
+  wrap.innerHTML =
+    '<div class="cutbar" id="cutModeBar">' +
+    '<button type="button" data-cut="auto">Авто</button>' +
+    '<button type="button" data-cut="manual">Ручной</button>' +
+    '</div>' +
+    '<div class="metals" id="cutMetals">' +
+    METALS.map((m) => '<button type="button" data-metal="' + m.id + '">' + m.name + '</button>').join('') +
+    '</div>' +
+    '<div class="tools">' +
+    '<label>σв, сопротивление <input id="sigmaIn" inputmode="decimal"></label>' +
+    '</div>' +
+    '<div class="units" id="cutUnits">' +
+    '<button type="button" data-unit="mpa">МПа</button>' +
+    '<button type="button" data-unit="kgf">кгс/мм²</button>' +
+    '</div>' +
+    '<div class="cutread" id="cutRead"></div>' +
+    '<div class="tools" id="cutManual">' +
+    '<label>Vc, м/мин <input id="vcIn" inputmode="decimal"></label>' +
+    '<label>t, мм <input id="cutDocIn" inputmode="decimal"></label>' +
+    '<label>F черн. <input id="feedRIn" inputmode="decimal"></label>' +
+    '<label>F чист. <input id="feedFIn" inputmode="decimal"></label>' +
+    '</div>';
+  parent.appendChild(wrap);
+  wrap.querySelector('#cutModeBar').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cut]');
+    if (!b) return;
+    part.settings.cutMode = b.dataset.cut;
+    applyCutRefresh();
+  });
+  wrap.querySelector('#cutMetals').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-metal]');
+    if (!b) return;
+    const m = metalById(b.dataset.metal);
+    part.settings.metal = b.dataset.metal;
+    if (m && m.id !== 'custom') {
+      part.settings.sigma = m.sigma;
+      part.settings.sigmaUnit = 'mpa';
+    }
+    applyCutRefresh();
+  });
+  wrap.querySelector('#cutUnits').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-unit]');
+    if (!b) return;
+    part.settings.sigmaUnit = b.dataset.unit;
+    applyCutRefresh();
+  });
+  wrap.querySelector('#sigmaIn').addEventListener('input', () => {
+    const p = parseEntry(wrap.querySelector('#sigmaIn').value);
+    if (p.ok && p.n > 0) {
+      const mpa = sigmaFromInput(p.n, part.settings.sigmaUnit || 'mpa');
+      if (mpa) part.settings.sigma = mpa;
+      applyCutRefresh();
+    }
+  });
+  const bindNum = (id, key) => {
+    const input = wrap.querySelector('#' + id);
+    if (!input) return;
+    input.addEventListener('input', () => {
+      const p = parseEntry(input.value);
+      if (p.ok && p.n > 0) {
+        part.settings.cutMode = 'manual';
+        part.settings[key] = p.n;
+        applyCutRefresh();
+      }
+    });
+  };
+  bindNum('vcIn', 'vc');
+  bindNum('cutDocIn', 'doc');
+  bindNum('feedRIn', 'feedRough');
+  bindNum('feedFIn', 'feedFinish');
+  paintCutPanel();
 }
 
 function showSheet() {
@@ -1302,11 +1450,12 @@ function showSheet() {
     const doc = box.querySelector('#docIn');
     nose.value = String(part.settings.noseR).replace('.', ',');
     doc.value = String(part.settings.doc).replace('.', ',');
-    const bind = (input, key) => {
+    const bind = (input, key, asManual) => {
       input.addEventListener('input', () => {
         const p = parseEntry(input.value);
         if (p.ok && p.n > 0) {
           part.settings[key] = p.n;
+          if (asManual) part.settings.cutMode = 'manual';
           last = solve(part);
           fillNotes();
           renderChrome(last);
@@ -1315,10 +1464,12 @@ function showSheet() {
         }
       });
     };
-    bind(nose, 'noseR');
-    bind(doc, 'doc');
+    bind(nose, 'noseR', false);
+    bind(doc, 'doc', true);
+    doc.value = String(resolveCut(part).doc).replace('.', ',');
     fillNotes();
   } else {
+    mountCutPanel(body);
     const box = document.createElement('div');
     box.id = 'simBox';
     const canvas = document.createElement('canvas');

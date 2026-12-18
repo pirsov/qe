@@ -298,6 +298,86 @@ function pos(v, fallback) {
   return v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback;
 }
 
+export const METALS = [
+  { id: 'st3', name: 'Ст3', sigma: 380, k: 1.15 },
+  { id: 'st20', name: 'Сталь 20', sigma: 410, k: 1.1 },
+  { id: 'st45', name: 'Сталь 45', sigma: 600, k: 1 },
+  { id: '40x', name: '40Х', sigma: 800, k: 0.85 },
+  { id: '12x18', name: '12Х18Н10Т', sigma: 550, k: 0.55 },
+  { id: 'gray', name: 'Чугун', sigma: 250, k: 0.75 },
+  { id: 'al', name: 'Алюминий', sigma: 180, k: 2.2 },
+  { id: 'brass', name: 'Латунь', sigma: 320, k: 1.8 },
+  { id: 'bronze', name: 'Бронза', sigma: 400, k: 1.05 },
+  { id: 'ti', name: 'Титан', sigma: 900, k: 0.35 },
+  { id: 'custom', name: 'Своё', sigma: 600, k: 1 },
+];
+
+export function metalById(id) {
+  return METALS.find((m) => m.id === id) || null;
+}
+
+export function sigmaFromInput(n, unit) {
+  if (!(n > 0)) return null;
+  // В цехе 1 кгс/мм² считают как 10 МПа (60 кгс ≈ сталь 45).
+  if (unit === 'kgf') return Math.round(n * 10);
+  return Math.round(n);
+}
+
+export function sigmaToInput(mpa, unit) {
+  if (!(mpa > 0)) return '';
+  if (unit === 'kgf') return Math.round((mpa / 10) * 10) / 10;
+  return Math.round(mpa);
+}
+
+export function optimalCut(sigma, k, noseR) {
+  const s = Math.max(120, Math.min(1600, Number(sigma) || 600));
+  const kk = Number.isFinite(Number(k)) && Number(k) > 0.05 ? Number(k) : 1;
+  const hardness = s / 600;
+  let vc = (150 * kk) / Math.pow(hardness, 0.55);
+  let doc = 1.2 * Math.pow(1 / hardness, 0.35) * Math.sqrt(Math.min(kk, 1.4));
+  let feedR = 0.18 * Math.pow(1 / hardness, 0.4) * Math.pow(Math.min(kk, 1.5), 0.3);
+  let feedF = 0.08 * Math.pow(1 / hardness, 0.25);
+  vc = Math.max(35, Math.min(420, vc));
+  doc = Math.max(0.4, Math.min(2.8, doc));
+  const nose = pos(noseR, 0.4);
+  if (doc < nose * 1.2) doc = nose * 1.5;
+  feedR = Math.max(0.08, Math.min(0.42, feedR));
+  feedF = Math.max(0.05, Math.min(0.16, feedF));
+  return {
+    vc: Math.round(vc / 5) * 5,
+    doc: Math.round(doc * 10) / 10,
+    feedRough: Math.round(feedR * 100) / 100,
+    feedFinish: Math.round(feedF * 100) / 100,
+  };
+}
+
+export function resolveCut(part) {
+  const st = (part && part.settings) || {};
+  const auto = st.cutMode !== 'manual';
+  const metal = metalById(st.metal);
+  let sigma = Number(st.sigma);
+  if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
+  const k = metal ? metal.k : 1;
+  const opt = optimalCut(sigma, k, st.noseR);
+  const smax = k >= 1.6 ? 6000 : k <= 0.4 ? 2500 : 3500;
+  const name = metal ? metal.name : 'своё';
+  if (auto) {
+    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...opt };
+  }
+  return {
+    auto: false,
+    metal: metal ? metal.id : 'custom',
+    name,
+    sigma,
+    k,
+    smax,
+    vc: pos(st.vc, opt.vc),
+    doc: pos(st.doc, opt.doc),
+    feedRough: pos(st.feedRough, opt.feedRough),
+    feedFinish: pos(st.feedFinish, opt.feedFinish),
+  };
+}
+
 export function emptyPart() {
   return {
     seq: 1,
@@ -306,7 +386,19 @@ export function emptyPart() {
     chamferLeft: null,
     chamferRight: null,
     hole: null,
-    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2 },
+    settings: {
+      chuck: 'left',
+      backCenter: false,
+      noseR: 0.4,
+      doc: 1.2,
+      cutMode: 'auto',
+      metal: 'st45',
+      sigma: 600,
+      sigmaUnit: 'mpa',
+      vc: 150,
+      feedRough: 0.18,
+      feedFinish: 0.08,
+    },
   };
 }
 
@@ -413,7 +505,8 @@ export function stepOrder(part) {
 }
 
 export function cycleAllowance(part, solved) {
-  const doc = pos(part.settings && part.settings.doc, 1.2);
+  const cut = resolveCut(part);
+  const doc = cut.doc;
   let uUm = 250;
   let limited = null;
   const steps = (solved && solved.steps) || [];
@@ -432,7 +525,7 @@ export function cycleAllowance(part, solved) {
       }
     }
   }
-  return { u: fromUm(uUm), doc, limited };
+  return { u: fromUm(uUm), doc, limited, cut };
 }
 
 export function solve(part) {
@@ -668,6 +761,7 @@ export function solve(part) {
 
   const allow = cycleAllowance(part, solved);
   solved.cycle = allow;
+  solved.cut = allow.cut;
   for (const st of stepOut) {
     st.passes = null;
     if (st.stockSide == null || toUm(st.stockSide) <= 0) continue;
@@ -982,6 +1076,28 @@ export function solve(part) {
         text: 'Фаска ' + smartFmt(c.c) + ' больше половины Ø' + smartFmt(dMin) + ' у уступа.',
       });
     }
+  }
+
+  if (solved.cut) {
+    const cut = solved.cut;
+    issues.push({
+      level: 'info',
+      code: 'cut',
+      text:
+        (cut.auto ? 'Авторежим, ' : 'Режим вручную, ') +
+        cut.name +
+        ', σв ' +
+        Math.round(cut.sigma) +
+        ' МПа: Vc ' +
+        cut.vc +
+        ' м/мин, t ' +
+        smartFmt(cut.doc) +
+        ' мм, подача ' +
+        smartFmt(cut.feedRough) +
+        ' / ' +
+        smartFmt(cut.feedFinish) +
+        '.',
+    });
   }
 
   const rank = { error: 0, warn: 1, info: 2 };

@@ -253,6 +253,39 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  #cutPanel { margin: 0 0 10px; }
+  .cutbar, .metals, .units {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    margin: 4px 0 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cutbar::-webkit-scrollbar, .metals::-webkit-scrollbar, .units::-webkit-scrollbar { display: none; }
+  .cutbar button, .metals button, .units button {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .cutbar button.on, .metals button.on, .units button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 650;
+  }
+  .cutread {
+    font-size: 13px;
+    color: var(--muted);
+    margin: 0 0 8px;
+    line-height: 1.35;
+  }
+  #cutPanel .tools { margin-top: 0; }
+  #cutManual.tools { margin-top: 8px; }
+  #cutPanel [hidden] { display: none !important; }
 </style>
 </head>
 <body>
