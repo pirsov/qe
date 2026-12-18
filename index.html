@@ -1,0 +1,2676 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111214">
+<title>Токарь</title>
+<style>
+  :root {
+    --bg: #111214;
+    --panel: #1b1d21;
+    --panel2: #23262b;
+    --txt: #f2f3f5;
+    --muted: #8b9099;
+    --accent: #ff9f0a;
+    --blue: #4da3ff;
+    --warn: #ffd60a;
+    --err: #ff5a4f;
+    --ink: #1c1e22;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    color: var(--txt);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Arial, sans-serif;
+    overflow: hidden;
+  }
+  button { font-family: inherit; }
+  #app {
+    height: 100%;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+  }
+  header, #sheetHead {
+    height: 40px;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  header h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: 0.01em; }
+  .hbtns { display: flex; gap: 4px; }
+  .hbtns button, #sheetHead button {
+    background: var(--panel2);
+    color: var(--txt);
+    border: none;
+    border-radius: 8px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  #paper {
+    flex: 1 1 150px;
+    min-height: 108px;
+    margin: 0 8px;
+    border-radius: 14px;
+    position: relative;
+    overflow: hidden;
+    background: #f3efe4;
+  }
+  #sketch { width: 100%; height: 100%; display: block; touch-action: manipulation; }
+  #stepbar, #fields, #toggles, #extras {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    flex: 0 0 auto;
+    padding: 4px 8px 0;
+  }
+  #stepbar::-webkit-scrollbar, #fields::-webkit-scrollbar, #toggles::-webkit-scrollbar, #extras::-webkit-scrollbar { display: none; }
+  .stepchip {
+    flex: 0 0 auto;
+    min-width: 84px;
+    height: 44px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: var(--panel2);
+    color: var(--txt);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .stepchip .d { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stepchip .l { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stepchip .l.rest { color: var(--blue); }
+  .stepchip.on { border-color: var(--accent); background: #3a2a12; }
+  .stepchip.add { align-items: center; color: var(--accent); font-weight: 650; min-width: 76px; }
+  #readout {
+    flex: 0 0 auto;
+    margin: 6px 8px 0;
+    background: var(--panel2);
+    border-radius: 12px;
+    padding: 4px 10px 5px;
+  }
+  #readK { font-size: 12px; color: var(--muted); }
+  #readV {
+    font-size: 26px;
+    line-height: 1.1;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+    min-height: 28px;
+  }
+  #readV.muted { color: #5c616a; font-weight: 500; }
+  #readV.rest { color: var(--blue); }
+  #readS { font-size: 12px; line-height: 1.3; color: var(--muted); text-align: right; min-height: 16px; }
+  #readS.hint { color: var(--warn); }
+  #readS.bad { color: var(--err); }
+  .chip, .tog {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .chip.on, .tog.on { background: var(--accent); color: #1a1204; font-weight: 650; }
+  .tog.on { background: #1d4e89; color: #fff; }
+  .chip.on { background: var(--accent); color: #1a1204; }
+  #keypad {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 4px 8px 0;
+  }
+  .key {
+    height: clamp(34px, 5.5vh, 50px);
+    background: var(--panel2);
+    color: var(--txt);
+    border: none;
+    border-radius: 10px;
+    font-size: 20px;
+    font-weight: 550;
+  }
+  .key:active { background: #343840; }
+  .key.go { background: var(--accent); color: #1a1204; font-weight: 750; font-size: 16px; grid-column: span 2; }
+  .key.clr { color: var(--err); }
+  #keypad.locked .key:not(.go) { opacity: 0.38; }
+  #bottom {
+    flex: 0 0 auto;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  }
+  #bottom button {
+    height: 36px;
+    border: none;
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--txt);
+    font-size: 13px;
+    position: relative;
+  }
+  #bottom button.accent { color: var(--accent); font-weight: 650; }
+  #badge {
+    position: absolute;
+    top: 3px;
+    right: 6px;
+    background: var(--err);
+    color: #fff;
+    border-radius: 8px;
+    font-size: 10px;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    padding: 0 4px;
+  }
+  #sheet {
+    position: fixed;
+    inset: 0;
+    background: var(--bg);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    padding-top: env(safe-area-inset-top);
+  }
+  #sheet[hidden] { display: none; }
+  #sheetBody {
+    flex: 1;
+    overflow: auto;
+    padding: 4px 14px calc(16px + env(safe-area-inset-bottom));
+  }
+  .note { padding: 9px 0; border-bottom: 1px solid #2a2e34; font-size: 14px; line-height: 1.35; }
+  .note.error { color: #ff8d86; }
+  .note.warn { color: var(--warn); }
+  .note.info { color: #d7dae0; }
+  .tools { display: grid; gap: 8px; margin-top: 14px; }
+  .tools label { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .tools input {
+    width: 88px;
+    background: var(--panel2);
+    color: var(--txt);
+    border: none;
+    border-radius: 8px;
+    height: 36px;
+    padding: 0 8px;
+    font-size: 16px;
+    text-align: right;
+  }
+  #gcodePre {
+    white-space: pre-wrap;
+    font-family: ui-monospace, "Liberation Mono", Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    user-select: text;
+    -webkit-user-select: text;
+    margin: 8px 0 0;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Токарь</h1>
+    <div class="hbtns">
+      <button type="button" data-act="example">Как на фото</button>
+      <button type="button" data-act="new">Новая</button>
+      <button type="button" data-act="undo">Назад</button>
+    </div>
+  </header>
+  <div id="paper">
+    <canvas id="sketch"></canvas>
+  </div>
+  <div id="stepbar"></div>
+  <div id="readout">
+    <div id="readK"></div>
+    <div id="readV"></div>
+    <div id="readS"></div>
+  </div>
+  <div id="fields"></div>
+  <div id="toggles"></div>
+  <div id="extras"></div>
+  <div id="keypad">
+    <button type="button" class="key" data-k="7">7</button>
+    <button type="button" class="key" data-k="8">8</button>
+    <button type="button" class="key" data-k="9">9</button>
+    <button type="button" class="key" data-k="bs">←</button>
+    <button type="button" class="key" data-k="4">4</button>
+    <button type="button" class="key" data-k="5">5</button>
+    <button type="button" class="key" data-k="6">6</button>
+    <button type="button" class="key clr" data-k="c">C</button>
+    <button type="button" class="key" data-k="1">1</button>
+    <button type="button" class="key" data-k="2">2</button>
+    <button type="button" class="key" data-k="3">3</button>
+    <button type="button" class="key" data-k="sign">±</button>
+    <button type="button" class="key" data-k="0">0</button>
+    <button type="button" class="key" data-k=",">,</button>
+    <button type="button" class="key go" data-k="ok">Готово</button>
+  </div>
+  <div id="bottom">
+    <button type="button" class="accent" data-act="add">Ступень</button>
+    <button type="button" data-act="overall">Общая</button>
+    <button type="button" data-act="notes">Замечания <span id="badge" hidden>0</span></button>
+    <button type="button" data-act="gcode">УП</button>
+  </div>
+</div>
+<div id="sheet" hidden>
+  <div id="sheetHead">
+    <button type="button" id="sheetBack">Назад</button>
+    <span id="sheetTitle"></span>
+    <button type="button" id="sheetAction" hidden>Копировать</button>
+  </div>
+  <div id="sheetBody"></div>
+</div>
+<script>
+
+// Расчёт ступенчатого вала по тем размерам, которые стоят на чертеже.
+// Недостающая длина — один остаток. Допуски не выдумываются.
+
+const UM = 1000;
+
+function toUm(mm) {
+  if (mm == null || !Number.isFinite(Number(mm))) return null;
+  return Math.round(Number(mm) * UM);
+}
+
+function fromUm(um) {
+  if (um == null) return null;
+  return um / UM;
+}
+
+function smartFmt(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const neg = n < -1e-9;
+  const um = Math.round(Math.abs(n) * UM);
+  let s = (um / UM).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  s = s.replace('.', ',');
+  if (s === '') s = '0';
+  return (neg ? '−' : '') + s;
+}
+
+function inferDec(n) {
+  if (n == null || !Number.isFinite(Number(n))) return 0;
+  const um = Math.abs(Math.round(Number(n) * UM));
+  if (um % 1000 === 0) return 0;
+  if (um % 100 === 0) return 1;
+  if (um % 10 === 0) return 2;
+  return 3;
+}
+
+function fmtDec(n, dec) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  const neg = n < -1e-9;
+  const d = dec == null ? inferDec(n) : dec;
+  const s = Math.abs(n).toFixed(d).replace('.', ',');
+  return (neg ? '−' : '') + s;
+}
+
+function fmtDev(n, dec) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  if (Math.abs(n) < 5e-7) return '0';
+  const d = dec == null ? inferDec(n) : dec;
+  return (n > 0 ? '+' : '−') + fmtDec(Math.abs(n), d);
+}
+
+function parseEntry(buf) {
+  if (buf == null) return { ok: false, empty: true };
+  const t = String(buf).trim().replace(',', '.');
+  if (t === '') return { ok: true, empty: true, n: null, dec: 0 };
+  const sign = t[0] === '+' || t[0] === '-' || t[0] === '−' ? t[0] : '';
+  const body = sign ? t.slice(1) : t;
+  const normSign = sign === '−' ? '-' : sign;
+  if (body === '' || body === '.') return { ok: true, partial: true, n: null, dec: 0 };
+  if (!/^\d*\.?\d*$/.test(body)) return { ok: false };
+  const dec = body.includes('.') ? (body.split('.')[1] || '').length : 0;
+  const numBody = body.endsWith('.') ? body.slice(0, -1) : body;
+  if (numBody === '' || numBody === '.') return { ok: true, partial: true, n: null, dec: 0 };
+  const n = Number(normSign + numBody);
+  if (!Number.isFinite(n)) return { ok: false };
+  return { ok: true, n, dec, partial: body.endsWith('.') };
+}
+
+const IT_BOUNDS = [3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500];
+const IT = {
+  6: [6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40],
+  7: [10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63],
+  8: [14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97],
+  9: [25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155],
+  10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250],
+  11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400],
+};
+
+function itMm(d, grade) {
+  const row = IT[grade];
+  if (!row || d == null || !Number.isFinite(d) || d <= 0) return null;
+  const i = IT_BOUNDS.findIndex((b) => d <= b + 1e-9);
+  if (i < 0) return null;
+  return row[i] / 1000;
+}
+
+function fitTol(d, code) {
+  const m = String(code || '').trim().match(/^([hH])(\d+)$/);
+  if (!m) return null;
+  const grade = Number(m[2]);
+  const it = itMm(d, grade);
+  if (it == null) return null;
+  const dec = Math.max(inferDec(it), 3);
+  if (m[1] === 'H') return { es: it, ei: 0, dec };
+  return { es: 0, ei: -it, dec };
+}
+
+function pos(v, fallback) {
+  return v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback;
+}
+
+function emptyPart() {
+  return {
+    seq: 1,
+    steps: [],
+    overall: null,
+    chamferLeft: null,
+    chamferRight: null,
+    hole: null,
+    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2 },
+  };
+}
+
+function newStep(part) {
+  return {
+    id: 's' + part.seq++,
+    d: null,
+    dDec: 1,
+    tol: null,
+    ref: false,
+    tech: false,
+    lenMode: null,
+    len: null,
+    lenDec: 0,
+    lenTol: null,
+    lenTech: false,
+    fillet: null,
+    filletDec: 1,
+  };
+}
+
+function exampleFromPhoto() {
+  const p = emptyPart();
+  p.steps.push({
+    id: 's1',
+    d: 18.3,
+    dDec: 1,
+    tol: null,
+    ref: true,
+    tech: false,
+    lenMode: 'draw',
+    len: 85,
+    lenDec: 0,
+    lenTol: { es: 0.2, ei: 0, dec: 1 },
+    lenTech: true,
+    fillet: 0.3,
+    filletDec: 1,
+  });
+  p.steps.push({
+    id: 's2',
+    d: 10.5,
+    dDec: 1,
+    tol: { es: 0.1, ei: -0.1, dec: 1 },
+    ref: false,
+    tech: false,
+    lenMode: 'rest',
+    len: null,
+    lenDec: 0,
+    lenTol: null,
+    lenTech: false,
+    fillet: null,
+    filletDec: 1,
+  });
+  p.seq = 3;
+  p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  return p;
+}
+
+function band(nom, tol) {
+  if (nom == null || !Number.isFinite(Number(nom))) return null;
+  const es = tol && tol.es != null ? tol.es : 0;
+  const ei = tol && tol.ei != null ? tol.ei : 0;
+  const nomU = toUm(nom);
+  const esU = toUm(es) ?? 0;
+  const eiU = toUm(ei) ?? 0;
+  return {
+    nom: fromUm(nomU),
+    es: fromUm(esU),
+    ei: fromUm(eiU),
+    min: fromUm(nomU + eiU),
+    max: fromUm(nomU + esU),
+    mid: fromUm(nomU + Math.round((esU + eiU) / 2)),
+  };
+}
+
+function pushHold(issues, label, b, code) {
+  if (!b) return;
+  if (Math.abs(toUm(b.mid) - toUm(b.nom)) < 5) return;
+  issues.push({
+    level: 'info',
+    code,
+    text:
+      label +
+      ': номинал ' +
+      smartFmt(b.nom) +
+      ' на краю поля. Держать ' +
+      smartFmt(b.mid) +
+      ' (поле ' +
+      smartFmt(b.min) +
+      '…' +
+      smartFmt(b.max) +
+      ').',
+  });
+}
+
+function stepOrder(part) {
+  const n = (part.steps || []).length;
+  const idx = [];
+  for (let i = 0; i < n; i++) idx.push(i);
+  return part.settings && part.settings.chuck === 'right' ? idx : idx.slice().reverse();
+}
+
+function cycleAllowance(part, solved) {
+  const doc = pos(part.settings && part.settings.doc, 1.2);
+  let uUm = 250;
+  let limited = null;
+  const steps = (solved && solved.steps) || [];
+  for (let i = 0; i < part.steps.length; i++) {
+    const s = part.steps[i];
+    const out = steps[i];
+    if (!s || s.d == null || s.ref) continue;
+    if (out && out.stockSide === 0) continue;
+    if (!s.tol) continue;
+    const bandUm = (toUm(s.tol.es) ?? 0) - (toUm(s.tol.ei) ?? 0);
+    if (bandUm > 0 && bandUm < uUm) {
+      const next = Math.max(50, Math.round(bandUm * 0.4));
+      if (next < uUm) {
+        uUm = next;
+        limited = { index: i, d: s.d, band: fromUm(bandUm), u: fromUm(next) };
+      }
+    }
+  }
+  return { u: fromUm(uUm), doc, limited };
+}
+
+function solve(part) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  const issues = [];
+  const lenNom = new Array(n).fill(null);
+  const lenTolOut = new Array(n).fill(null);
+  const lenSource = new Array(n).fill('missing');
+
+  const restIdxs = [];
+  const knownIdxs = [];
+  const missingIdxs = [];
+  for (let i = 0; i < n; i++) {
+    const s = steps[i];
+    if (s.lenMode === 'rest') restIdxs.push(i);
+    else if (s.len != null && Number.isFinite(Number(s.len))) knownIdxs.push(i);
+    else missingIdxs.push(i);
+  }
+
+  let overallSource = null;
+  let overallLen = null;
+  let overallTol = null;
+  if (part.overall && part.overall.len != null && Number.isFinite(Number(part.overall.len))) {
+    overallSource = 'draw';
+    overallLen = part.overall.len;
+    overallTol = part.overall.tol || null;
+  }
+
+  const sumKnown = () => knownIdxs.reduce((a, i) => a + toUm(steps[i].len), 0);
+
+  if (restIdxs.length > 1) {
+    issues.push({
+      level: 'error',
+      code: 'rest-many',
+      text: 'Остаток может быть только один. Вторую длину возьмите с чертежа — вычитать её не нужно.',
+    });
+  }
+
+  if (restIdxs.length <= 1) {
+    for (const i of knownIdxs) {
+      lenNom[i] = steps[i].len;
+      lenTolOut[i] = steps[i].lenTol || null;
+      lenSource[i] = 'draw';
+    }
+  }
+
+  if (restIdxs.length === 1) {
+    const ri = restIdxs[0];
+    lenSource[ri] = 'rest';
+    if (missingIdxs.length) {
+      issues.push({
+        level: 'info',
+        code: 'len-missing',
+        text: 'Есть ступень без длины. Впишите размер, который стоит на чертеже, либо общую длину.',
+      });
+    } else if (overallLen == null) {
+      issues.push({
+        level: 'info',
+        code: 'rest-needs-overall',
+        text: 'Ступень ' + (ri + 1) + ' — остаток. Напишите общую длину, и он посчитается сам.',
+      });
+    } else {
+      const ov = band(overallLen, overallTol);
+      let sumMin = 0;
+      let sumMax = 0;
+      let sumNom = 0;
+      for (const i of knownIdxs) {
+        const b = band(steps[i].len, steps[i].lenTol);
+        sumMin += toUm(b.min);
+        sumMax += toUm(b.max);
+        sumNom += toUm(b.nom);
+      }
+      const restNom = toUm(ov.nom) - sumNom;
+      const restMax = toUm(ov.max) - sumMin;
+      const restMin = toUm(ov.min) - sumMax;
+      const es = restMax - restNom;
+      const ei = restMin - restNom;
+      lenNom[ri] = fromUm(restNom);
+      lenTolOut[ri] = { es: fromUm(es), ei: fromUm(ei), dec: Math.max(inferDec(fromUm(es)), inferDec(fromUm(ei)), 1) };
+      if (restNom < -1) {
+        issues.push({
+          level: 'error',
+          code: 'rest-negative',
+          text:
+            'Остаток получился ' +
+            smartFmt(fromUm(restNom)) +
+            ' мм — проставленные длины больше общей. Проверьте чертёж.',
+        });
+      } else {
+        const mid = fromUm(restNom + Math.round((es + ei) / 2));
+        issues.push({
+          level: 'info',
+          code: 'rest',
+          text:
+            'Остаток ступени ' +
+            (ri + 1) +
+            ': ' +
+            smartFmt(fromUm(restNom)) +
+            ' (поле ' +
+            smartFmt(fromUm(restMin)) +
+            '…' +
+            smartFmt(fromUm(restMax)) +
+            '). На чертеже этой длины нет. Держать ' +
+            smartFmt(mid) +
+            '.',
+        });
+      }
+    }
+  }
+
+  if (restIdxs.length === 0 && missingIdxs.length && n) {
+    issues.push({
+      level: 'info',
+      code: 'len-missing',
+      text: 'Не у всех ступеней есть длина. Если на чертеже её нет — нажмите «остаток», считать самому не нужно.',
+    });
+  }
+
+  if (restIdxs.length === 0 && missingIdxs.length === 0 && n && knownIdxs.length === n) {
+    const sumUm = sumKnown();
+    if (overallLen == null) {
+      let es = 0;
+      let ei = 0;
+      let any = false;
+      for (const i of knownIdxs) {
+        if (steps[i].lenTol) {
+          any = true;
+          es += toUm(steps[i].lenTol.es) ?? 0;
+          ei += toUm(steps[i].lenTol.ei) ?? 0;
+        }
+      }
+      overallSource = 'sum';
+      overallLen = fromUm(sumUm);
+      overallTol = any ? { es: fromUm(es), ei: fromUm(ei), dec: 3 } : null;
+      issues.push({
+        level: 'info',
+        code: 'overall-sum',
+        text: 'Общей длины на чертеже нет — по сумме ступеней ' + smartFmt(overallLen) + ' мм.',
+      });
+    } else {
+      const diff = toUm(overallLen) - sumUm;
+      const ov = band(overallLen, overallTol);
+      let sumMin = 0;
+      let sumMax = 0;
+      for (const i of knownIdxs) {
+        const b = band(steps[i].len, steps[i].lenTol);
+        sumMin += toUm(b.min);
+        sumMax += toUm(b.max);
+      }
+      if (Math.abs(diff) > 2) {
+        issues.push({
+          level: 'error',
+          code: 'sum-mismatch',
+          text:
+            'Сумма длин ' +
+            smartFmt(fromUm(sumUm)) +
+            ' не равна общей ' +
+            smartFmt(overallLen) +
+            '. Ту, которой нет на чертеже, отметьте «остаток».',
+        });
+      }
+      if (sumMax < toUm(ov.min) - 1 || sumMin > toUm(ov.max) + 1) {
+        issues.push({
+          level: 'error',
+          code: 'tol-clash',
+          text:
+            'Допуски длин не сходятся с общей: сумма даёт ' +
+            smartFmt(fromUm(sumMin)) +
+            '…' +
+            smartFmt(fromUm(sumMax)) +
+            ', общая ' +
+            smartFmt(ov.min) +
+            '…' +
+            smartFmt(ov.max) +
+            '.',
+        });
+      } else if (sumMax - sumMin > toUm(ov.max) - toUm(ov.min) + 2) {
+        issues.push({
+          level: 'warn',
+          code: 'tol-stack',
+          text:
+            'Допуски ступеней шире общей длины. Вместе их не выдержать — одну длину оставьте остатком, поле посчитается само.',
+        });
+      }
+    }
+  }
+
+  let stockD = null;
+  for (const s of steps) {
+    if (s.d == null || !Number.isFinite(Number(s.d))) continue;
+    if (stockD == null || toUm(s.d) > toUm(stockD)) stockD = s.d;
+  }
+
+  const stepOut = steps.map((s, i) => {
+    const dBand = s.d == null ? null : band(s.d, s.tol);
+    const lBand = lenNom[i] == null ? null : band(lenNom[i], lenTolOut[i]);
+    let stockSide = null;
+    if (s.d != null && s.ref && stockD != null && toUm(s.d) === toUm(stockD)) stockSide = 0;
+    else if (s.d != null && stockD != null && dBand && toUm(s.d) < toUm(stockD)) {
+      stockSide = fromUm(Math.round((toUm(stockD) - toUm(dBand.mid)) / 2));
+    }
+    const machined = s.d != null && !(s.ref && stockD != null && toUm(s.d) === toUm(stockD));
+    return {
+      index: i,
+      len: lenNom[i],
+      lenTol: lenTolOut[i],
+      lenSource: lenSource[i],
+      lenLimits: lBand,
+      dLimits: dBand,
+      dHold: dBand ? dBand.mid : null,
+      stockSide,
+      machined,
+      ref: !!s.ref,
+    };
+  });
+
+  const overallBand = overallLen == null ? null : band(overallLen, overallTol);
+  const solved = {
+    steps: stepOut,
+    overall: overallLen == null
+      ? null
+      : {
+          len: overallLen,
+          tol: overallTol,
+          source: overallSource,
+          limits: overallBand,
+          hold: overallBand ? overallBand.mid : overallLen,
+        },
+    stockD,
+    issues,
+  };
+
+  const allow = cycleAllowance(part, solved);
+  solved.cycle = allow;
+  for (const st of stepOut) {
+    st.passes = null;
+    if (st.stockSide == null || toUm(st.stockSide) <= 0) continue;
+    const rough = toUm(st.stockSide) - Math.round(toUm(allow.u) / 2);
+    if (rough > 20) st.passes = Math.ceil(rough / toUm(allow.doc));
+    else st.passes = 0;
+  }
+
+  if (stockD != null) {
+    const refStock = steps.find((s) => s.ref && s.d != null && toUm(s.d) === toUm(stockD));
+    if (refStock) {
+      issues.push({
+        level: 'info',
+        code: 'ref-d',
+        text:
+          'Ø' +
+          smartFmt(stockD) +
+          ' справочный — в допуск его не гнать. Сколько снимать на меньших диаметрах, считается от него.',
+      });
+    } else if (steps.some((s) => s.d != null && !s.ref && toUm(s.d) === toUm(stockD))) {
+      issues.push({
+        level: 'info',
+        code: 'bar-unknown',
+        text:
+          'Припуск на наибольший Ø' +
+          smartFmt(stockD) +
+          ' с прутка неизвестен и для длин не нужен. Заготовку больше этого диаметра программа не спрашивает.',
+      });
+    }
+  }
+
+  for (const st of stepOut) {
+    if (st.stockSide != null && toUm(st.stockSide) > 0) {
+      const passes = st.passes || 0;
+      issues.push({
+        level: 'info',
+        code: 'stock',
+        text:
+          'Ø' +
+          smartFmt(steps[st.index].d) +
+          ': снять ' +
+          smartFmt(st.stockSide) +
+          ' мм на сторону с Ø' +
+          smartFmt(stockD) +
+          '. Вводить это не нужно.' +
+          (passes ? ' Черновых проходов ' + passes + ' при t=' + smartFmt(allow.doc) + ' мм, затем чистовой.' : ''),
+      });
+    }
+    if (st.dLimits) pushHold(issues, 'Ø' + smartFmt(steps[st.index].d), st.dLimits, 'hold-d');
+    if (st.lenSource === 'draw' && st.lenLimits) {
+      pushHold(issues, 'Длина ступени ' + (st.index + 1) + ' ' + smartFmt(st.len), st.lenLimits, 'hold-l');
+    }
+  }
+  if (solved.overall && solved.overall.source === 'draw') {
+    pushHold(issues, 'Общая ' + smartFmt(solved.overall.len), solved.overall.limits, 'hold-o');
+  }
+
+  if (allow.limited) {
+    issues.push({
+      level: 'warn',
+      code: 'finish-u',
+      text:
+        'Поле Ø' +
+        smartFmt(allow.limited.d) +
+        ' всего ' +
+        smartFmt(allow.limited.band) +
+        ' мм. Чистовой припуск в цикле ' +
+        smartFmt(allow.u) +
+        ' на диаметр. Больший припуск оставит черновой размер за допуском, если чистовой проход пропустить.',
+    });
+  }
+
+  const nose = pos(part.settings && part.settings.noseR, 0.4);
+  solved.noseR = nose;
+  let sharp = false;
+  for (let i = 0; i < n - 1; i++) {
+    const a = steps[i];
+    const b = steps[i + 1];
+    if (a.d == null || b.d == null) continue;
+    if (Math.abs(toUm(a.d) - toUm(b.d)) < 20) continue;
+    const f = a.fillet;
+    const radial = Math.abs(a.d - b.d) / 2;
+    if (f == null || !(f > 0)) {
+      sharp = true;
+      continue;
+    }
+    if (toUm(f) + 5 < toUm(nose)) {
+      issues.push({
+        level: 'warn',
+        code: 'nose',
+        text:
+          'Галтель R' +
+          smartFmt(f) +
+          ' меньше радиуса пластины ' +
+          smartFmt(nose) +
+          '. Нужна пластина не больше R' +
+          smartFmt(f) +
+          ', иначе на детали останется радиус пластины.',
+      });
+    }
+    if (f > radial + 1e-6) {
+      issues.push({
+        level: 'warn',
+        code: 'fillet-fit',
+        text:
+          'Галтель R' +
+          smartFmt(f) +
+          ' больше перепада диаметров ' +
+          smartFmt(radial) +
+          ' на сторону — в угол она не встанет.',
+      });
+    }
+    const l1 = stepOut[i].len;
+    const l2 = stepOut[i + 1].len;
+    if ((l1 != null && f >= l1) || (l2 != null && f >= l2)) {
+      issues.push({
+        level: 'warn',
+        code: 'fillet-len',
+        text: 'Галтель R' + smartFmt(f) + ' длиннее ступени, на которой стоит.',
+      });
+    }
+  }
+  if (sharp) {
+    issues.push({
+      level: 'warn',
+      code: 'sharp',
+      text:
+        'Уступ без галтели. Пластина острый угол не снимет и оставит свой радиус. Поставьте R не меньше радиуса пластины или фаску.',
+    });
+  }
+
+  const dMin = steps.reduce((m, s) => (s.d != null && (m == null || s.d < m) ? s.d : m), null);
+  const L = solved.overall ? solved.overall.len : null;
+  solved.ld = L && dMin ? L / dMin : null;
+  if (solved.ld && solved.ld > 4) {
+    const back = !!(part.settings && part.settings.backCenter);
+    const ldTxt = (Math.round(solved.ld * 10) / 10).toFixed(1).replace('.', ',');
+    if (!back && solved.ld > 4) {
+      issues.push({
+        level: 'warn',
+        code: 'ld',
+        text:
+          'Вылет ' +
+          smartFmt(L) +
+          ' мм на Ø' +
+          smartFmt(dMin) +
+          ' — это ' +
+          ldTxt +
+          ' диаметра. Без заднего центра будет отжим.',
+      });
+    } else if (back && solved.ld > 10) {
+      issues.push({
+        level: 'warn',
+        code: 'ld-long',
+        text:
+          'Даже с задним центром вылет ' +
+          ldTxt +
+          ' диаметра. Подачу не завышать, люнет иметь в виду.',
+      });
+    }
+  }
+
+  const order = stepOrder(part);
+  let prevD = null;
+  let reverse = false;
+  for (const i of order) {
+    const d = steps[i].d;
+    if (d == null) continue;
+    if (prevD != null && toUm(d) < toUm(prevD) - 20) reverse = true;
+    prevD = d;
+  }
+  solved.reverse = reverse;
+  if (reverse) {
+    issues.push({
+      level: 'warn',
+      code: 'reverse',
+      text: 'Диаметр уменьшается в сторону патрона. Так проходным резцом не взять. Патрон поставьте на больший диаметр и точите с тонкого торца.',
+    });
+  }
+
+  const restStep = stepOut.find((s) => s.lenSource === 'rest' && s.len != null && toUm(s.len) >= 0);
+  if (restStep && solved.overall && !reverse) {
+    const other = stepOut.filter((s) => s.index !== restStep.index && s.lenLimits);
+    const otherTxt = other.map((s) => smartFmt(s.lenLimits.mid)).join(' и ');
+    issues.push({
+      level: 'info',
+      code: 'sequence',
+      text:
+        'Сначала торец в общую ' +
+        smartFmt(solved.overall.hold) +
+        '. Уступ держать на ' +
+        smartFmt(restStep.lenLimits.mid) +
+        ' от этого торца' +
+        (otherTxt ? ' — вторая длина выйдет ' + otherTxt : '') +
+        '.',
+    });
+  }
+
+  if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
+    const hd = part.hole.d;
+    let worst = null;
+    for (const s of steps) {
+      if (s.d == null) continue;
+      const wall = (s.d - hd) / 2;
+      if (worst == null || wall < worst.wall) worst = { d: s.d, wall };
+    }
+    if (worst && worst.wall <= 0) {
+      issues.push({
+        level: 'error',
+        code: 'hole-through-wall',
+        text: 'Отверстие Ø' + smartFmt(hd) + ' больше наружного Ø' + smartFmt(worst.d) + '.',
+      });
+    } else if (worst && worst.wall < 1.5) {
+      issues.push({
+        level: 'warn',
+        code: 'wall',
+        text: 'Стенка ' + smartFmt(worst.wall) + ' мм. Зажим ослабить, иначе деталь сожмёт.',
+      });
+    }
+    if (!part.hole.through && part.hole.depth != null && solved.overall && toUm(part.hole.depth) > toUm(solved.overall.len)) {
+      issues.push({
+        level: 'warn',
+        code: 'hole-deep',
+        text: 'Глубина отверстия больше длины детали.',
+      });
+    }
+  }
+
+  for (const side of ['chamferLeft', 'chamferRight']) {
+    const c = part[side];
+    if (!c || !(c.c > 0)) continue;
+    const idx = side === 'chamferLeft' ? 0 : n - 1;
+    const s = steps[idx];
+    if (s && s.d != null && c.c * 2 >= s.d) {
+      issues.push({
+        level: 'warn',
+        code: 'chamfer',
+        text: 'Фаска ' + smartFmt(c.c) + ' больше половины Ø' + smartFmt(s.d) + '.',
+      });
+    }
+  }
+
+  const rank = { error: 0, warn: 1, info: 2 };
+  issues.sort((a, b) => rank[a.level] - rank[b.level]);
+  return solved;
+}
+
+// Управляющая программа по контуру детали.
+// X — диаметр. В профиль попадает середина поля допуска, не край номинала.
+// Справочный наибольший диаметр вдоль оси не точится.
+
+
+
+function g(n) {
+  if (!Number.isFinite(Number(n))) return '0.000';
+  return (Math.round(Number(n) * 1000) / 1000).toFixed(3);
+}
+
+function rpm(vc, d) {
+  if (!d || d <= 0) return null;
+  return Math.round((1000 * vc) / (Math.PI * d));
+}
+
+function filletOf(part, a, b) {
+  const left = Math.min(a, b);
+  const right = Math.max(a, b);
+  if (right !== left + 1) return 0;
+  const f = part.steps[left].fillet;
+  return f != null && f > 0 ? f : 0;
+}
+
+function chamferAtFree(part) {
+  const chuck = part.settings && part.settings.chuck === 'right' ? 'right' : 'left';
+  return chuck === 'left' ? part.chamferRight : part.chamferLeft;
+}
+
+function legs(ch) {
+  if (!ch || !(ch.c > 0)) return null;
+  let ang = ch.ang == null ? 45 : Number(ch.ang);
+  if (!Number.isFinite(ang) || ang <= 1 || ang >= 89) ang = 45;
+  const radial = ch.c * Math.tan((ang * Math.PI) / 180);
+  return { axial: ch.c, radial, ang };
+}
+
+// Чистовой контур от свободного торца к патрону. x — диаметр, z — в минус от торца.
+function finishMoves(part, solved) {
+  const steps = part.steps || [];
+  if (!steps.length) return { moves: [], note: 'Нет ступеней.' };
+  if (!solved.overall || solved.overall.hold == null) return { moves: [], note: 'Нет общей длины — контур не из чего собрать.' };
+  if (solved.steps.some((s) => s.len == null || toUm(s.len) < 0)) {
+    return { moves: [], note: 'Не все длины известны. Остаток считается из общей и проставленных размеров.' };
+  }
+  if (solved.reverse) {
+    return {
+      moves: [],
+      note: 'Контур к патрону сужается. Цикл не строю: переверните деталь, патрон на больший диаметр.',
+    };
+  }
+
+  const order = stepOrder(part);
+  const holdLen = (i) => solved.steps[i].lenLimits.mid;
+  const holdD = (i) => {
+    const s = steps[i];
+    if (s.d == null) return null;
+    return solved.steps[i].dHold;
+  };
+
+  for (const i of order) {
+    if (holdD(i) == null) return { moves: [], note: 'У ступени ' + (i + 1) + ' нет диаметра.' };
+  }
+
+  const moves = [];
+  const comments = [];
+  let cum = 0;
+  const placed = order.map((idx) => {
+    const len = holdLen(idx);
+    const zNear = -cum;
+    cum += len;
+    const zFar = -cum;
+    return { idx, zNear, zFar, d: holdD(idx) };
+  });
+
+  const first = placed[0];
+  const cham = legs(chamferAtFree(part));
+  let zCursor = 0;
+
+  if (cham && cham.radial * 2 < first.d - 0.2) {
+    const x0 = first.d - 2 * cham.radial;
+    moves.push({ t: 'line', x: x0, z: 0 });
+    moves.push({ t: 'line', x: first.d, z: -cham.axial });
+    zCursor = -cham.axial;
+    comments.push('Фаска ' + smartFmt(cham.axial) + '×' + smartFmt(cham.ang) + '° на свободном торце.');
+  } else {
+    moves.push({ t: 'line', x: first.d, z: 0 });
+  }
+
+  for (let k = 0; k < placed.length; k++) {
+    const cur = placed[k];
+    const next = placed[k + 1] || null;
+    const stopAlong = steps[cur.idx].ref && solved.steps[cur.idx].stockSide === 0;
+
+    if (!next) {
+      if (!stopAlong && toUm(zCursor) > toUm(cur.zFar) + 2) {
+        moves.push({ t: 'line', x: cur.d, z: cur.zFar });
+      }
+      break;
+    }
+
+    const R = filletOf(part, cur.idx, next.idx);
+    const zShoulder = cur.zFar;
+    const rising = toUm(next.d) > toUm(cur.d) + 2;
+
+    if (Math.abs(toUm(next.d) - toUm(cur.d)) <= 2) {
+      if (!stopAlong) moves.push({ t: 'line', x: cur.d, z: zShoulder });
+      zCursor = zShoulder;
+      continue;
+    }
+
+    if (rising && R > 0.02 && toUm(R) * 2 < toUm(Math.abs(next.d - cur.d))) {
+      const zTan = zShoulder + R;
+      if (toUm(zTan) < toUm(zCursor) - 2) {
+        moves.push({ t: 'line', x: cur.d, z: zTan });
+      }
+      const xArc = cur.d + 2 * R;
+      moves.push({ t: 'arc', x: xArc, z: zShoulder, r: R, cw: true });
+      if (toUm(next.d) > toUm(xArc) + 2) {
+        moves.push({ t: 'line', x: next.d, z: zShoulder });
+      }
+      comments.push('Галтель R' + smartFmt(R) + ' у уступа Z' + g(zShoulder) + '.');
+    } else {
+      if (toUm(zCursor) > toUm(zShoulder) + 2) moves.push({ t: 'line', x: cur.d, z: zShoulder });
+      moves.push({ t: 'line', x: next.d, z: zShoulder });
+    }
+    zCursor = zShoulder;
+
+    const nextIsStock = steps[next.idx].ref && solved.steps[next.idx].stockSide === 0;
+    if (nextIsStock) {
+      comments.push('Ø' + smartFmt(steps[next.idx].d) + ' справочный — вдоль него резец не идёт.');
+      break;
+    }
+  }
+
+  return { moves, comments };
+}
+
+function buildGcode(part) {
+  const solved = solve(part);
+  const prof = finishMoves(part, solved);
+  const lines = [];
+  lines.push('%');
+  lines.push('O0001 (val)');
+  lines.push('(X — диаметр)');
+
+  if (solved.overall && solved.overall.hold != null) {
+    lines.push('(держать общую длину ' + g(solved.overall.hold) + ' — торец от базы у патрона)');
+  }
+  const rest = solved.steps.find((s) => s.lenSource === 'rest' && s.lenLimits);
+  if (rest) {
+    lines.push('(уступ держать Z' + g(-rest.lenLimits.mid) + ' от торца, это середина остатка)');
+  }
+  for (const c of prof.comments || []) lines.push('(' + c + ')');
+  if (part.settings && part.settings.backCenter) {
+    lines.push('(задний центр: не зарезать центр, торец не доводить до оси)');
+  }
+
+  if (!prof.moves.length) {
+    lines.push('(' + (prof.note || 'Контур не собран') + ')');
+    lines.push('M30');
+    lines.push('%');
+    return { text: lines.join('\n'), note: prof.note || '', solved };
+  }
+
+  const stockD = solved.stockD || prof.moves[0].x;
+  const approach = stockD + 4;
+  const doc = solved.cycle.doc;
+  const u = solved.cycle.u;
+  const uSide = u / 2;
+  const dMin = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
+  const vc = 140;
+  const n = rpm(vc, dMin);
+
+  lines.push('G21 G18 G40 G99');
+  lines.push('(G28 U0 W0 — в ноль станка; если не нужно, уберите строку)');
+  lines.push('G28 U0. W0.');
+  lines.push('T0101');
+  lines.push('G50 S3500');
+  lines.push('G96 S' + vc + ' M03');
+  if (n) lines.push('(если нет G96: около S' + n + ' на Ø' + smartFmt(dMin) + ')');
+  lines.push('G00 X' + g(approach) + ' Z2.000 M08');
+
+  const faceTo = part.settings && part.settings.backCenter ? Math.max(4, (dMin || 10) * 0.3) : -0.8;
+  lines.push('(торец)');
+  lines.push('G01 Z0.000 F0.150');
+  lines.push('G01 X' + g(faceTo));
+  lines.push('G00 Z2.000');
+  lines.push('G00 X' + g(approach));
+
+  lines.push('(черновой цикл, U глубины — на радиус)');
+  lines.push('G71 U' + g(doc) + ' R0.400');
+  lines.push(
+    '(чистовой U' +
+      g(u) +
+      ' — на диаметр, как у Fanuc. Если стойка берёт U на радиус, поставьте U' +
+      g(uSide) +
+      ')'
+  );
+  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F0.180');
+
+  const m0 = prof.moves[0];
+  lines.push('N100 G00 X' + g(m0.x));
+  lines.push('G01 Z' + g(m0.z));
+  for (let i = 1; i < prof.moves.length; i++) {
+    const m = prof.moves[i];
+    const last = i === prof.moves.length - 1;
+    const head = last ? 'N200 ' : '';
+    if (m.t === 'arc') {
+      lines.push(head + (m.cw ? 'G02' : 'G03') + ' X' + g(m.x) + ' Z' + g(m.z) + ' R' + g(m.r));
+    } else {
+      lines.push(head + 'G01 X' + g(m.x) + ' Z' + g(m.z));
+    }
+  }
+  if (prof.moves.length === 1) lines.push('N200 G01 X' + g(m0.x) + ' Z' + g(m0.z));
+
+  lines.push('G70 P100 Q200 F0.080');
+  lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
+
+  if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
+    const holeBandMid = (() => {
+      const es = part.hole.tol ? part.hole.tol.es || 0 : 0;
+      const ei = part.hole.tol ? part.hole.tol.ei || 0 : 0;
+      return fromUm(toUm(part.hole.d) + Math.round((toUm(es) + toUm(ei)) / 2));
+    })();
+    let depth = part.hole.through && solved.overall ? solved.overall.hold : part.hole.depth;
+    if (depth != null && depth > 0) {
+      const uHole = Math.min(u, 0.2);
+      lines.push('(расточка, сверло отдельно)');
+      lines.push('T0202');
+      lines.push('G96 S110 M03');
+      lines.push('G00 X' + g(Math.max(holeBandMid - 2, 1)) + ' Z2.000');
+      lines.push('G71 U0.800 R0.300');
+      lines.push('G71 P300 Q400 U-' + g(uHole) + ' W0.050 F0.120');
+      lines.push('N300 G00 X' + g(holeBandMid));
+      lines.push('G01 Z-' + g(depth));
+      lines.push('N400 G01 X' + g(Math.max(holeBandMid - 1, 0.5)));
+      lines.push('G70 P300 Q400 F0.060');
+      lines.push('G00 Z2.000');
+      lines.push('G00 X' + g(Math.max(80, approach + 20)) + ' Z80.000');
+    }
+  }
+
+  lines.push('M09');
+  lines.push('M05');
+  lines.push('M30');
+  lines.push('%');
+  return { text: lines.join('\n'), note: '', solved };
+}
+
+const INK = '#1c1e22';
+const REST = '#1a4f8a';
+const PAPER = '#f3efe4';
+const FONT = 'Arial, "Liberation Sans", sans-serif';
+
+function lensOf(part, solved) {
+  return part.steps.map((s, i) => {
+    const L = solved.steps[i] && solved.steps[i].len;
+    if (L != null && L > 0.2) return L;
+    return 24;
+  });
+}
+
+function radiiOf(part) {
+  return part.steps.map((s) => (s.d != null && s.d > 0 ? s.d / 2 : 7));
+}
+
+function pushFillet(pts, xFace, yHigh, yLow, rad) {
+  // Вертикальный уступ сверху вниз и вогнутая четверть окружности в угол.
+  const span = Math.abs(yLow - yHigh);
+  const room = Math.max(0, span - 1);
+  const r = Math.max(0, Math.min(rad, room * 0.85));
+  pts.push({ x: xFace, y: yHigh });
+  if (r < 1.5) {
+    pts.push({ x: xFace, y: yLow });
+    return;
+  }
+  const yArc = yLow - r;
+  pts.push({ x: xFace, y: yArc });
+  const cx = xFace + r;
+  const cy = yArc;
+  const steps = 7;
+  for (let k = 1; k <= steps; k++) {
+    const a = Math.PI - (k / steps) * (Math.PI / 2);
+    pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+  }
+}
+
+function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
+  const pts = [];
+  const n = part.steps.length;
+  const angOf = (c) => ((c.ang == null ? 45 : Number(c.ang)) * Math.PI) / 180;
+  const r0 = rs[0];
+  const cL = part.chamferLeft;
+  if (cL && cL.c > 0) {
+    const radial = Math.min(r0 - 0.15, cL.c * Math.tan(angOf(cL)));
+    const axial = Math.min(cL.c, lens[0] * 0.45);
+    pts.push({ x: X(0), y: Y(Math.max(0.15, r0 - Math.max(0, radial))) });
+    pts.push({ x: X(axial), y: Y(r0) });
+  } else {
+    pts.push({ x: X(0), y: Y(r0) });
+  }
+  let z = 0;
+  for (let i = 0; i < n; i++) {
+    const zNext = z + lens[i];
+    const r = rs[i];
+    if (i < n - 1) {
+      const r2 = rs[i + 1];
+      const f = part.steps[i].fillet > 0 ? part.steps[i].fillet : 0;
+      const vis = f > 0 ? Math.max(5, Math.min(f * Math.min(scaleZ, scaleR) * 4, 14)) : 0;
+      if (Math.abs(r2 - r) < 0.02 || vis < 1.5) {
+        pts.push({ x: X(zNext), y: Y(r) });
+        if (Math.abs(r2 - r) >= 0.02) pts.push({ x: X(zNext), y: Y(r2) });
+      } else if (Y(r2) > Y(r)) {
+        pushFillet(pts, X(zNext), Y(r), Y(r2), vis);
+      } else {
+        // Диаметр растёт вправо: галтель в нижнем углу уступа.
+        const yHigh = Y(r2);
+        const yLow = Y(r);
+        const span = Math.abs(yLow - yHigh);
+        const rad = Math.max(0, Math.min(vis, span * 0.85));
+        if (rad < 1.5) {
+          pts.push({ x: X(zNext), y: yLow });
+          pts.push({ x: X(zNext), y: yHigh });
+        } else {
+          const xArc = X(zNext);
+          pts.push({ x: xArc - rad, y: yLow });
+          const cx = xArc - rad;
+          const cy = yLow - rad;
+          const steps = 7;
+          for (let k = 1; k <= steps; k++) {
+            const a = Math.PI / 2 - (k / steps) * (Math.PI / 2);
+            pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) });
+          }
+          pts.push({ x: xArc, y: yHigh });
+        }
+      }
+    } else {
+      const cR = part.chamferRight;
+      if (cR && cR.c > 0) {
+        const radial = Math.min(r - 0.15, cR.c * Math.tan(angOf(cR)));
+        const axial = Math.min(cR.c, lens[i] * 0.45);
+        pts.push({ x: X(zNext - axial), y: Y(r) });
+        pts.push({ x: X(zNext), y: Y(Math.max(0.15, r - Math.max(0, radial))) });
+      } else pts.push({ x: X(zNext), y: Y(r) });
+    }
+    z = zNext;
+  }
+  return pts;
+}
+
+function blockMetrics(ctx, o) {
+  const px = o.px || 13;
+  ctx.font = '600 ' + px + 'px ' + FONT;
+  let w = ctx.measureText(o.text).width;
+  const devPx = Math.max(9, Math.round(px * 0.62));
+  const showEs = o.es != null && Math.abs(o.es) >= 0.0005;
+  const showEi = o.ei != null && Math.abs(o.ei) >= 0.0005;
+  let dw = 0;
+  ctx.font = '600 ' + devPx + 'px ' + FONT;
+  if (showEs) dw = Math.max(dw, ctx.measureText(fmtDev(o.es, o.dec)).width);
+  if (showEi) dw = Math.max(dw, ctx.measureText(fmtDev(o.ei, o.dec)).width);
+  if (dw) w += dw + 2;
+  let starW = 0;
+  if (o.ref) {
+    ctx.font = '700 ' + (px - 1) + 'px ' + FONT;
+    starW = ctx.measureText('*').width + 1;
+    w += starW;
+  }
+  if (o.tech) {
+    ctx.font = '500 ' + devPx + 'px ' + FONT;
+    w += ctx.measureText('(техн.)').width + 4;
+  }
+  return { w, px, devPx, showEs, showEi, dw };
+}
+
+function paintBlock(ctx, left, y, o, m) {
+  ctx.fillStyle = o.color || INK;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 ' + m.px + 'px ' + FONT;
+  ctx.fillText(o.text, left, y);
+  let x = left + ctx.measureText(o.text).width + 1;
+  if (m.showEs || m.showEi) {
+    ctx.font = '600 ' + m.devPx + 'px ' + FONT;
+    if (m.showEs) ctx.fillText(fmtDev(o.es, o.dec), x, y - m.devPx * 0.58);
+    if (m.showEi) ctx.fillText(fmtDev(o.ei, o.dec), x, y + m.devPx * 0.58);
+    x += m.dw + 1;
+  }
+  if (o.ref) {
+    ctx.font = '700 ' + (m.px - 1) + 'px ' + FONT;
+    ctx.fillText('*', x, y - m.px * 0.28);
+    x += ctx.measureText('*').width + 1;
+  }
+  if (o.tech) {
+    ctx.font = '500 ' + m.devPx + 'px ' + FONT;
+    ctx.fillText('(техн.)', x + 2, y);
+  }
+}
+
+function arrow(ctx, x, y, dir) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + dir * 8, y - 2.5);
+  ctx.lineTo(x + dir * 8, y + 2.5);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawPart(canvas, part, solved, sel) {
+  const dpr = window.devicePixelRatio || 1;
+  const wrap = canvas.parentElement;
+  const w = Math.max(280, wrap.clientWidth || 320);
+  const h = Math.max(150, wrap.clientHeight || 200);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, w, h);
+  const hits = [];
+
+  if (!part.steps.length) {
+    ctx.fillStyle = '#6a645b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 15px ' + FONT;
+    ctx.fillText('Добавьте ступень', w / 2, h / 2 - 16);
+    ctx.font = '12px ' + FONT;
+    ctx.fillText('Диаметр — как на чертеже.', w / 2, h / 2 + 6);
+    ctx.fillText('Длину, которой нет, отметьте «остаток».', w / 2, h / 2 + 24);
+    return hits;
+  }
+
+  const lens = lensOf(part, solved);
+  const rs = radiiOf(part);
+  const n = part.steps.length;
+  const zSum = lens.reduce((a, b) => a + b, 0);
+  const rMax = Math.max(...rs, 4);
+  const foot = 18;
+  const topRoom = 70;
+  const botRoom = 36;
+  const scaleZ = (w - 40) / Math.max(zSum, 1);
+  const scaleRfit = (h - topRoom - botRoom) / (2 * rMax);
+  const scaleR = Math.min(scaleRfit, scaleZ * 2.2);
+  const drawW = zSum * scaleZ;
+  const ox = (w - drawW) / 2;
+  const cy = topRoom + (h - topRoom - botRoom) / 2;
+  const X = (z) => ox + z * scaleZ;
+  const Y = (r) => cy - r * scaleR;
+
+  const z0s = [];
+  let acc = 0;
+  for (const L of lens) {
+    z0s.push(acc);
+    acc += L;
+  }
+
+  if (sel && sel.kind === 'step' && part.steps[sel.index]) {
+    const i = sel.index;
+    ctx.fillStyle = 'rgba(255, 159, 10, 0.16)';
+    ctx.fillRect(X(z0s[i]), 2, Math.max(3, X(z0s[i] + lens[i]) - X(z0s[i])), h - foot);
+  }
+
+  const upper = upperPoints(part, lens, rs, X, Y, scaleZ, scaleR);
+  if (upper.length >= 2) {
+    ctx.beginPath();
+    ctx.moveTo(upper[0].x, upper[0].y);
+    for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i].x, upper[i].y);
+    const last = upper[upper.length - 1];
+    ctx.lineTo(last.x, 2 * cy - last.y);
+    for (let i = upper.length - 2; i >= 0; i--) ctx.lineTo(upper[i].x, 2 * cy - upper[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#e3dccb';
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (solved.steps[i].len != null) continue;
+    const zm = z0s[i] + lens[i] / 2;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(X(zm - 1.6), Y(rs[i]));
+    ctx.lineTo(X(zm - 0.5), Y(rs[i] * 0.35));
+    ctx.lineTo(X(zm + 0.7), Y(-rs[i] * 0.35));
+    ctx.lineTo(X(zm + 1.6), Y(-rs[i]));
+    ctx.stroke();
+  }
+
+  if (part.hole && part.hole.d > 0) {
+    const hr = part.hole.d / 2;
+    let zA = 0;
+    let zB = zSum;
+    if (!part.hole.through && part.hole.depth > 0) {
+      const depth = Math.min(part.hole.depth, zSum);
+      if (part.hole.from === 'left') zB = depth;
+      else zA = zSum - depth;
+    }
+    ctx.save();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = '#4d6274';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(X(zA), Y(hr));
+    ctx.lineTo(X(zB), Y(hr));
+    ctx.moveTo(X(zA), Y(-hr));
+    ctx.lineTo(X(zB), Y(-hr));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.strokeStyle = '#6d675e';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([12, 3, 2, 3]);
+  ctx.beginPath();
+  ctx.moveTo(X(0) - 10, cy);
+  ctx.lineTo(X(zSum) + 10, cy);
+  ctx.stroke();
+  ctx.restore();
+
+  const chuckRight = part.settings && part.settings.chuck === 'right';
+  const cx = chuckRight ? X(zSum) : X(0);
+  const dir = chuckRight ? 1 : -1;
+  const rEnd = chuckRight ? rs[n - 1] : rs[0];
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  const ticks = Math.max(3, Math.round((rEnd * scaleR * 2) / 8));
+  for (let t = 0; t < ticks; t++) {
+    const y = Y(rEnd) + 4 + t * ((rEnd * scaleR * 2 - 4) / Math.max(1, ticks - 1));
+    ctx.beginPath();
+    ctx.moveTo(cx, y);
+    ctx.lineTo(cx + dir * 9, y - 6);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#6a645b';
+  ctx.font = '11px ' + FONT;
+  ctx.textAlign = chuckRight ? 'right' : 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('патрон', cx + dir * 12, h - foot + 2);
+
+  function ext(z, r, yDim) {
+    ctx.beginPath();
+    ctx.moveTo(X(z), Y(r) - 3);
+    ctx.lineTo(X(z), yDim - 4);
+    ctx.stroke();
+  }
+
+  function drawDim(x1, x2, y, o, hit) {
+    if (x2 - x1 < 8) return;
+    const m = blockMetrics(ctx, o);
+    ctx.strokeStyle = o.color || INK;
+    ctx.fillStyle = o.color || INK;
+    ctx.lineWidth = o.hot ? 1.6 : 1;
+    const mid = (x1 + x2) / 2;
+    const gap = x2 - x1 > m.w + 18;
+    ctx.beginPath();
+    if (gap) {
+      ctx.moveTo(x1, y);
+      ctx.lineTo(mid - m.w / 2 - 3, y);
+      ctx.moveTo(mid + m.w / 2 + 3, y);
+      ctx.lineTo(x2, y);
+    } else {
+      ctx.moveTo(x1, y);
+      ctx.lineTo(x2, y);
+    }
+    ctx.stroke();
+    arrow(ctx, x1, y, 1);
+    arrow(ctx, x2, y, -1);
+    const yText = gap ? y : y - 12;
+    paintBlock(ctx, mid - m.w / 2, yText, o, m);
+    hits.push({ ...hit, x: mid - m.w / 2 - 6, y: yText - 14, w: m.w + 12, h: 28 });
+  }
+
+  const partTop = cy - rMax * scaleR;
+  const laneY = (lane) => partTop - 16 - lane * 24;
+
+  const lengthBlocks = part.steps.map((s, i) => {
+    const st = solved.steps[i];
+    const hot = sel && sel.kind === 'step' && sel.index === i && String(sel.field || '').startsWith('len');
+    if (st.lenSource === 'rest' && st.len != null) {
+      return {
+        text: smartFmt(st.len),
+        es: st.lenTol ? st.lenTol.es : 0,
+        ei: st.lenTol ? st.lenTol.ei : 0,
+        dec: st.lenTol ? st.lenTol.dec : 1,
+        ref: true,
+        tech: false,
+        color: REST,
+        px: 13,
+        hot,
+      };
+    }
+    if (st.lenSource === 'draw') {
+      return {
+        text: fmtDec(s.len, s.lenDec),
+        es: s.lenTol ? s.lenTol.es : null,
+        ei: s.lenTol ? s.lenTol.ei : null,
+        dec: s.lenTol ? s.lenTol.dec : 1,
+        ref: false,
+        tech: !!s.lenTech,
+        color: INK,
+        px: 13,
+        hot,
+      };
+    }
+    return {
+      text: s.lenMode === 'rest' ? 'остаток' : '?',
+      es: null,
+      ei: null,
+      ref: s.lenMode === 'rest',
+      tech: false,
+      color: s.lenMode === 'rest' ? REST : '#6a645b',
+      px: 12,
+      hot,
+    };
+  });
+
+  const used = [];
+  lengthBlocks.forEach((block, i) => {
+    const m = blockMetrics(ctx, block);
+    const mid = X(z0s[i] + lens[i] / 2);
+    let lane = 0;
+    let guard = 0;
+    while (
+      used.some((u) => u.lane === lane && !(mid + m.w / 2 < u.x0 || mid - m.w / 2 > u.x1)) &&
+      guard < 4
+    ) {
+      lane++;
+      guard++;
+    }
+    used.push({ lane, x0: mid - m.w / 2 - 4, x1: mid + m.w / 2 + 4 });
+    const y = laneY(lane);
+    const rL = i === 0 ? rs[0] : Math.max(rs[i - 1], rs[i]);
+    const rR = i === n - 1 ? rs[n - 1] : Math.max(rs[i], rs[i + 1]);
+    ctx.strokeStyle = block.color;
+    ext(z0s[i], rL, y);
+    ext(z0s[i] + lens[i], rR, y);
+    drawDim(X(z0s[i]), X(z0s[i] + lens[i]), y, block, { kind: 'step', index: i, field: 'len' });
+  });
+
+  if (solved.overall && solved.overall.len != null) {
+    const ov = part.overall;
+    const computed = solved.overall.source === 'sum';
+    const block = {
+      text: computed ? smartFmt(solved.overall.len) : fmtDec(ov.len, ov.lenDec),
+      es: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.es : ov.tol.es) : null,
+      ei: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.ei : ov.tol.ei) : null,
+      dec: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.dec : ov.tol.dec) : 1,
+      ref: computed,
+      tech: !!(ov && ov.tech) && !computed,
+      color: computed ? REST : INK,
+      px: 13,
+      hot: sel && sel.kind === 'overall',
+    };
+    if (!block.es && block.es !== 0) block.es = null;
+    const topLane = used.reduce((m, u) => Math.max(m, u.lane), -1) + 1;
+    const y = laneY(topLane);
+    ctx.strokeStyle = block.color;
+    ext(0, rs[0], y);
+    ext(zSum, rs[n - 1], y);
+    drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
+  }
+
+  part.steps.forEach((s, i) => {
+    const block = {
+      text: 'Ø' + (s.d == null ? '?' : fmtDec(s.d, s.dDec == null ? 1 : s.dDec)),
+      es: s.tol ? s.tol.es : null,
+      ei: s.tol ? s.tol.ei : null,
+      dec: s.tol && s.tol.dec != null ? s.tol.dec : 3,
+      ref: !!s.ref,
+      tech: !!s.tech,
+      color: INK,
+      px: 13,
+      hot: sel && sel.kind === 'step' && sel.index === i && (sel.field === 'd' || sel.field === 'es' || sel.field === 'ei'),
+    };
+    const m = blockMetrics(ctx, block);
+    const mid = X(z0s[i] + lens[i] / 2);
+    const y = Y(-rs[i]) + 15;
+    paintBlock(ctx, mid - m.w / 2, y, block, m);
+    hits.push({ kind: 'step', index: i, field: 'd', x: mid - m.w / 2 - 4, y: y - 12, w: m.w + 8, h: 24 });
+    hits.push({
+      kind: 'step',
+      index: i,
+      field: 'd',
+      x: X(z0s[i]),
+      y: Y(rs[i]),
+      w: Math.max(8, X(z0s[i] + lens[i]) - X(z0s[i])),
+      h: rs[i] * scaleR * 2,
+    });
+  });
+
+  for (let i = 0; i < n - 1; i++) {
+    const f = part.steps[i].fillet;
+    if (!(f > 0)) continue;
+    const z = z0s[i] + lens[i];
+    const rSmall = Math.min(rs[i], rs[i + 1]);
+    const px = X(z);
+    const py = Y(rSmall);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1;
+    const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 12, yLabel);
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = '600 12px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const rText = 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec);
+    ctx.fillText(rText, px + 14, yLabel);
+    hits.push({ kind: 'step', index: i, field: 'fillet', x: px + 8, y: yLabel - 12, w: 46, h: 24 });
+  }
+
+  const anyRef = part.steps.some((s) => s.ref) || solved.steps.some((s) => s.lenSource === 'rest') || (solved.overall && solved.overall.source === 'sum');
+  if (anyRef) {
+    ctx.fillStyle = '#3e3a34';
+    ctx.font = '11px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    const rest = solved.steps.some((s) => s.lenSource === 'rest');
+    ctx.fillText(rest ? '* справочный. Синий размер посчитан — на чертеже его нет.' : '* размер для справок', 8, h - 5);
+  }
+
+  return hits;
+}
+
+const STORAGE = 'tokar.part.v1';
+
+let part = loadPart();
+let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+let undo = [];
+let typed = false;
+let lockMsg = '';
+let sheet = null;
+let sheetBuilt = null;
+let last = null;
+
+function loadPart() {
+  try {
+    const raw = localStorage.getItem(STORAGE);
+    if (!raw) return emptyPart();
+    const p = JSON.parse(raw);
+    if (!p || !Array.isArray(p.steps)) return emptyPart();
+    if (!p.settings) p.settings = emptyPart().settings;
+    if (!p.seq) p.seq = p.steps.length + 1;
+    return p;
+  } catch (e) {
+    return emptyPart();
+  }
+}
+
+function save() {
+  try {
+    localStorage.setItem(STORAGE, JSON.stringify(part));
+  } catch (e) {}
+}
+
+function remember(action) {
+  if (action === 'type' && typed) return;
+  undo.push(JSON.stringify(part));
+  if (undo.length > 40) undo.shift();
+  typed = action === 'type';
+}
+
+function step() {
+  return entry.kind === 'step' ? part.steps[entry.index] : null;
+}
+
+function storedString() {
+  const s = step();
+  const f = entry.field;
+  if (entry.kind === 'step' && s) {
+    if (f === 'd') return s.d == null ? '' : fmtDec(s.d, s.dDec == null ? 1 : s.dDec);
+    if (f === 'es') return s.tol ? fmtDev(s.tol.es, s.tol.dec) : '';
+    if (f === 'ei') return s.tol ? fmtDev(s.tol.ei, s.tol.dec) : '';
+    if (f === 'len') return s.len == null ? '' : fmtDec(s.len, s.lenDec || 0);
+    if (f === 'lenEs') return s.lenTol ? fmtDev(s.lenTol.es, s.lenTol.dec) : '';
+    if (f === 'lenEi') return s.lenTol ? fmtDev(s.lenTol.ei, s.lenTol.dec) : '';
+    if (f === 'fillet') return s.fillet == null ? '' : fmtDec(s.fillet, s.filletDec == null ? 1 : s.filletDec);
+  }
+  if (entry.kind === 'overall' && part.overall) {
+    const o = part.overall;
+    if (f === 'len') return o.len == null ? '' : fmtDec(o.len, o.lenDec || 0);
+    if (f === 'es') return o.tol ? fmtDev(o.tol.es, o.tol.dec) : '';
+    if (f === 'ei') return o.tol ? fmtDev(o.tol.ei, o.tol.dec) : '';
+  }
+  if (entry.kind === 'chamfer') {
+    const c = entry.side === 'left' ? part.chamferLeft : part.chamferRight;
+    if (!c) return '';
+    if (f === 'ang') return c.ang == null ? '' : fmtDec(c.ang, c.angDec || 0);
+    return c.c == null ? '' : fmtDec(c.c, c.cDec || 0);
+  }
+  if (entry.kind === 'hole' && part.hole) {
+    const h = part.hole;
+    if (f === 'd') return h.d == null ? '' : fmtDec(h.d, h.dDec == null ? 1 : h.dDec);
+    if (f === 'es') return h.tol ? fmtDev(h.tol.es, h.tol.dec) : '';
+    if (f === 'ei') return h.tol ? fmtDev(h.tol.ei, h.tol.dec) : '';
+    if (f === 'depth') return h.depth == null ? '' : fmtDec(h.depth, h.depthDec || 0);
+  }
+  return '';
+}
+
+function syncBuf() {
+  entry.buf = storedString();
+  entry.replace = true;
+}
+
+function lengthLocked() {
+  const s = step();
+  return !!(s && entry.field === 'len' && s.lenMode === 'rest');
+}
+
+function activeGroup() {
+  if (entry.kind === 'overall') return 'overall';
+  if (entry.kind === 'hole') return 'hole';
+  if (entry.field === 'len' || entry.field === 'lenEs' || entry.field === 'lenEi') return 'len';
+  return 'dia';
+}
+
+function getTol(group) {
+  if (group === 'dia') return step() && step().tol;
+  if (group === 'len') return step() && step().lenTol;
+  if (group === 'overall') return part.overall && part.overall.tol;
+  if (group === 'hole') return part.hole && part.hole.tol;
+  return null;
+}
+
+function setTol(group, tol) {
+  if (group === 'dia' && step()) step().tol = tol;
+  else if (group === 'len' && step()) step().lenTol = tol;
+  else if (group === 'overall') {
+    if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
+    part.overall.tol = tol;
+  } else if (group === 'hole' && part.hole) part.hole.tol = tol;
+}
+
+function writeSide(obj, key, side, n, dec) {
+  if (!obj[key]) obj[key] = { es: 0, ei: 0, dec: dec || 1 };
+  obj[key][side] = n == null ? 0 : n;
+  if (n != null) obj[key].dec = Math.max(obj[key].dec || 0, dec || 0);
+}
+
+function deviationSign(field, buf, n) {
+  if (n == null) return null;
+  const explicit = buf.startsWith('+') || buf.startsWith('-') || buf.startsWith('−');
+  if (explicit) return n;
+  if (field === 'ei' || field === 'lenEi') return n === 0 ? 0 : -Math.abs(n);
+  if (field === 'es' || field === 'lenEs') return Math.abs(n);
+  return n;
+}
+
+function applyBuf() {
+  const parsed = parseEntry(entry.buf);
+  const n = parsed.ok && !parsed.empty && !parsed.partial ? parsed.n : parsed.ok && parsed.n != null ? parsed.n : null;
+  const empty = !parsed.ok || parsed.empty || parsed.n == null;
+  const dec = parsed.ok ? parsed.dec || 0 : 0;
+  const value = empty ? null : deviationSign(entry.field, entry.buf, n);
+  if (entry.kind === 'step') {
+    const s = step();
+    if (!s) return;
+    const f = entry.field;
+    if (f === 'd') {
+      s.d = value;
+      if (value != null) s.dDec = dec;
+    } else if (f === 'es' || f === 'ei') {
+      writeSide(s, 'tol', f === 'es' ? 'es' : 'ei', value, dec);
+      if (entry.mirror && f === 'es' && value != null) {
+        s.tol.ei = -Math.abs(value);
+        s.tol.es = Math.abs(value);
+        s.tol.dec = dec;
+      }
+    } else if (f === 'len') {
+      s.len = value;
+      if (value != null) {
+        s.lenDec = dec;
+        s.lenMode = 'draw';
+      }
+    } else if (f === 'lenEs' || f === 'lenEi') {
+      writeSide(s, 'lenTol', f === 'lenEs' ? 'es' : 'ei', value, dec);
+      if (entry.mirror && f === 'lenEs' && value != null) {
+        s.lenTol.ei = -Math.abs(value);
+        s.lenTol.es = Math.abs(value);
+        s.lenTol.dec = dec;
+      }
+    } else if (f === 'fillet') {
+      s.fillet = value;
+      if (value != null) s.filletDec = dec;
+    }
+  } else if (entry.kind === 'overall') {
+    if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
+    if (entry.field === 'len') {
+      part.overall.len = value;
+      if (value != null) part.overall.lenDec = dec;
+    } else if (entry.field === 'es' || entry.field === 'ei') {
+      writeSide(part.overall, 'tol', entry.field, value, dec);
+      if (entry.mirror && entry.field === 'es' && value != null) {
+        part.overall.tol.ei = -Math.abs(value);
+        part.overall.tol.es = Math.abs(value);
+      }
+    }
+  } else if (entry.kind === 'chamfer') {
+    const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
+    const c = part[key];
+    if (!c) return;
+    if (entry.field === 'ang') {
+      c.ang = value == null ? 45 : value;
+      c.angDec = dec;
+    } else {
+      c.c = value;
+      if (value != null) c.cDec = dec;
+    }
+  } else if (entry.kind === 'hole' && part.hole) {
+    const h = part.hole;
+    if (entry.field === 'd') {
+      h.d = value;
+      if (value != null) h.dDec = dec;
+    } else if (entry.field === 'depth') {
+      h.depth = value;
+      if (value != null) {
+        h.depthDec = dec;
+        h.through = false;
+      }
+    } else if (entry.field === 'es' || entry.field === 'ei') {
+      writeSide(h, 'tol', entry.field, value, dec);
+    }
+  }
+}
+
+function focus(kind, index, field, side) {
+  entry.kind = kind;
+  entry.index = index || 0;
+  entry.field = field || 'd';
+  if (side) entry.side = side;
+  entry.mirror = false;
+  lockMsg = '';
+  syncBuf();
+  render();
+}
+
+function subtitle(solved) {
+  if (lockMsg) return { text: lockMsg, cls: 'bad' };
+  if (entry.kind === 'step') {
+    const s = step();
+    const st = solved.steps[entry.index];
+    if (!s || !st) return { text: '', cls: '' };
+    const bits = [];
+    if (s.tol && st.dLimits) {
+      bits.push('поле Ø ' + smartFmt(st.dLimits.min) + '…' + smartFmt(st.dLimits.max));
+      if (Math.abs(st.dLimits.mid - st.dLimits.nom) >= 0.005) bits.push('держать ' + smartFmt(st.dLimits.mid));
+    }
+    if (st.stockSide > 0) bits.push('снять ' + smartFmt(st.stockSide) + ' на сторону — вводить не нужно');
+    if (st.lenSource === 'rest' && st.lenLimits) {
+      bits.push('остаток ' + smartFmt(st.len) + ', держать ' + smartFmt(st.lenLimits.mid));
+    } else     if (st.lenSource === 'missing') {
+      bits.push('если этой длины нет на чертеже — «остаток»');
+    } else if (entry.field === 'fillet' && entry.index === part.steps.length - 1) {
+      bits.push('галтель справа ставится на ступень, после которой есть ещё одна');
+    } else if (st.lenLimits && Math.abs(st.lenLimits.mid - st.lenLimits.nom) >= 0.005) {
+      bits.push('длину держать ' + smartFmt(st.lenLimits.mid));
+    }
+    return { text: bits.join(' · '), cls: 'hint' };
+  }
+  if (entry.kind === 'overall' && solved.overall && solved.overall.limits) {
+    const b = solved.overall.limits;
+    let t = 'поле ' + smartFmt(b.min) + '…' + smartFmt(b.max);
+    if (Math.abs(b.mid - b.nom) >= 0.005) t += ' · держать ' + smartFmt(b.mid);
+    return { text: t, cls: 'hint' };
+  }
+  if (entry.kind === 'none') return { text: 'Диаметр как на чертеже. Сколько снимать и остаток программа посчитает.', cls: '' };
+  return { text: '', cls: '' };
+}
+
+function titleOf() {
+  const s = step();
+  const n = s ? 'Ступень ' + (entry.index + 1) + ' · ' : '';
+  const names = {
+    d: 'диаметр',
+    es: 'верхнее отклонение',
+    ei: 'нижнее отклонение',
+    len: 'длина',
+    lenEs: 'верхнее длины',
+    lenEi: 'нижнее длины',
+    fillet: 'галтель справа',
+    c: 'катет фаски',
+    ang: 'угол фаски',
+    depth: 'глубина отверстия',
+  };
+  if (entry.kind === 'none') return 'Деталь';
+  if (entry.kind === 'overall') return 'Общая длина · ' + (names[entry.field] || 'длина');
+  if (entry.kind === 'chamfer') return (entry.side === 'left' ? 'Фаска слева' : 'Фаска справа') + ' · ' + (names[entry.field] || '');
+  if (entry.kind === 'hole') return 'Отверстие · ' + (names[entry.field] || 'диаметр');
+  if (entry.field === 'len' && s && s.lenMode === 'rest') return n + 'длина, остаток';
+  return n + (names[entry.field] || '');
+}
+
+function valueOf(solved) {
+  if (lengthLocked()) {
+    const st = solved.steps[entry.index];
+    if (st && st.len != null) return { text: smartFmt(st.len), muted: false, rest: true };
+    return { text: '…', muted: true, rest: true };
+  }
+  if (!entry.buf) return { text: '—', muted: true, rest: false };
+  const shown = deviationSign(entry.field, entry.buf, parseEntry(entry.buf).n);
+  const text = shown == null ? entry.buf : (entry.field === 'es' || entry.field === 'ei' || entry.field === 'lenEs' || entry.field === 'lenEi')
+    ? fmtDev(shown, parseEntry(entry.buf).dec || 0)
+    : entry.buf;
+  return { text, muted: false, rest: false };
+}
+
+function renderChrome(solved) {
+  const bar = document.getElementById('stepbar');
+  bar.innerHTML = '';
+  part.steps.forEach((s, i) => {
+    const st = solved.steps[i];
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'stepchip' + (entry.kind === 'step' && entry.index === i ? ' on' : '');
+    b.dataset.act = 'step';
+    b.dataset.index = String(i);
+    const d = s.d == null ? 'Ø…' : 'Ø' + fmtDec(s.d, s.dDec == null ? 1 : s.dDec) + (s.ref ? '*' : '');
+    let l = 'длина?';
+    let rest = false;
+    if (st.lenSource === 'rest' && st.len != null) {
+      l = 'остаток ' + smartFmt(st.len);
+      rest = true;
+    } else if (s.lenMode === 'rest') {
+      l = 'остаток';
+      rest = true;
+    } else if (s.len != null) l = 'L ' + fmtDec(s.len, s.lenDec || 0);
+    b.innerHTML = '<span class="d">' + d + '</span><span class="l' + (rest ? ' rest' : '') + '">' + l + '</span>';
+    bar.appendChild(b);
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'stepchip add';
+  add.dataset.act = 'add';
+  add.textContent = '+ ступень';
+  bar.appendChild(add);
+
+  document.getElementById('readK').textContent = titleOf();
+  const val = valueOf(solved);
+  const rv = document.getElementById('readV');
+  rv.textContent = val.text;
+  rv.className = (val.muted ? 'muted' : '') + (val.rest ? ' rest' : '');
+  const sub = subtitle(solved);
+  const rs = document.getElementById('readS');
+  rs.textContent = sub.text;
+  rs.className = sub.cls || '';
+
+  const fields = document.getElementById('fields');
+  fields.innerHTML = '';
+  let spec = [];
+  if (entry.kind === 'step') {
+    spec = [
+      ['d', 'Ø'],
+      ['es', 'верх Ø'],
+      ['ei', 'низ Ø'],
+      ['len', 'длина'],
+      ['lenEs', 'верх L'],
+      ['lenEi', 'низ L'],
+      ['fillet', 'R'],
+    ];
+  } else if (entry.kind === 'overall') spec = [['len', 'L'], ['es', 'верх'], ['ei', 'низ']];
+  else if (entry.kind === 'chamfer') spec = [['c', 'катет'], ['ang', 'угол']];
+  else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глубина']];
+  for (const [id, label] of spec) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip' + (entry.field === id ? ' on' : '');
+    b.dataset.act = 'field';
+    b.dataset.field = id;
+    b.textContent = label;
+    fields.appendChild(b);
+  }
+
+  const tg = document.getElementById('toggles');
+  tg.innerHTML = '';
+  const addBtn = (act, label, on, extra) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tog' + (on ? ' on' : '');
+    b.dataset.act = act;
+    if (extra) Object.assign(b.dataset, extra);
+    b.textContent = label;
+    tg.appendChild(b);
+  };
+  const s = step();
+  if (s) {
+    addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
+    addBtn('ref', 'справ. *', s.ref);
+    const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
+    addBtn('tech', 'техн.', techOn);
+    addBtn('sym', '±', entry.mirror);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'убрать допуск', false);
+    if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
+      for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
+    }
+    if (part.steps.length > 1) {
+      addBtn('left', '←', false);
+      addBtn('right', '→', false);
+    }
+    addBtn('del', 'удалить', false);
+  } else if (entry.kind === 'overall') {
+    addBtn('tech', 'техн.', !!(part.overall && part.overall.tech));
+    addBtn('sym', '±', entry.mirror);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'убрать допуск', false);
+    addBtn('clearoverall', 'убрать общую', false);
+  } else if (entry.kind === 'hole') {
+    addBtn('through', part.hole && part.hole.through ? 'сквозное' : 'глухое', !!(part.hole && part.hole.through));
+    addBtn('holefrom', part.hole && part.hole.from === 'left' ? 'от левого' : 'от правого', false);
+    addBtn('sym', '±', entry.mirror);
+    addBtn('cleartol', 'убрать допуск', false);
+    addBtn('delhole', 'убрать отверстие', false);
+  } else if (entry.kind === 'chamfer') {
+    addBtn('delchamfer', 'убрать фаску', false);
+  }
+
+  const ex = document.getElementById('extras');
+  ex.innerHTML = '';
+  const extra = (act, label, on, data) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tog' + (on ? ' on' : '');
+    b.dataset.act = act;
+    if (data) Object.assign(b.dataset, data);
+    b.textContent = label;
+    ex.appendChild(b);
+  };
+  extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
+  extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+  extra('hole', 'отверстие', !!part.hole);
+  extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
+  extra('center', 'задний центр', !!part.settings.backCenter);
+
+  document.getElementById('keypad').classList.toggle('locked', lengthLocked());
+
+  const bad = solved.issues.filter((i) => i.level === 'error' || i.level === 'warn').length;
+  const badge = document.getElementById('badge');
+  badge.hidden = bad === 0;
+  badge.textContent = String(bad);
+}
+
+function render() {
+  last = solve(part);
+  renderChrome(last);
+  const canvas = document.getElementById('sketch');
+  canvas._hits = drawPart(canvas, part, last, entry);
+  if (sheet) showSheet();
+  save();
+}
+
+function onPad(k) {
+  if (k === 'ok') {
+    const map = {
+      step: { d: 'es', es: 'ei', ei: 'len', len: 'lenEs', lenEs: 'lenEi', lenEi: 'fillet', fillet: 'fillet' },
+      overall: { len: 'es', es: 'ei', ei: 'ei' },
+      chamfer: { c: 'ang', ang: 'ang' },
+      hole: { d: 'es', es: 'ei', ei: 'depth', depth: 'depth' },
+    };
+    let next = (map[entry.kind] || {})[entry.field] || entry.field;
+    const s = step();
+    if (s && s.lenMode === 'rest' && (next === 'len' || next === 'lenEs' || next === 'lenEi')) next = 'fillet';
+    entry.field = next;
+    entry.mirror = false;
+    lockMsg = '';
+    syncBuf();
+    render();
+    return;
+  }
+  if (k === 'sign') {
+    if (!/es|ei|Es|Ei/.test(entry.field) && entry.field !== 'es' && entry.field !== 'ei') return;
+    remember('type');
+    if (entry.replace) entry.replace = false;
+    if (entry.buf.startsWith('−')) entry.buf = '+' + entry.buf.slice(1);
+    else if (entry.buf.startsWith('-')) entry.buf = '+' + entry.buf.slice(1);
+    else if (entry.buf.startsWith('+')) entry.buf = '−' + entry.buf.slice(1);
+    else entry.buf = '−' + entry.buf;
+    applyBuf();
+    render();
+    return;
+  }
+  if (lengthLocked() && k !== 'ok') {
+    lockMsg = 'Эта длина на чертеже не стоит. Она остаток — вводить её не нужно.';
+    render();
+    return;
+  }
+  if (entry.kind === 'none') {
+    remember('type');
+    const s = newStep(part);
+    part.steps.push(s);
+    entry = { kind: 'step', index: 0, field: 'd', side: 'left', buf: '', replace: false, mirror: false };
+  } else {
+    remember('type');
+  }
+  if (k === 'c') {
+    entry.buf = '';
+    entry.replace = false;
+    applyBuf();
+    render();
+    return;
+  }
+  if (k === 'bs') {
+    entry.buf = entry.replace ? '' : entry.buf.slice(0, -1);
+    entry.replace = false;
+    applyBuf();
+    render();
+    return;
+  }
+  if (entry.replace) {
+    entry.buf = '';
+    entry.replace = false;
+  }
+  if (k === ',') {
+    if (!entry.buf.includes(',')) entry.buf += entry.buf ? ',' : '0,';
+  } else if (/^[0-9]$/.test(k)) {
+    entry.buf += k;
+  }
+  if (entry.buf.length > 14) entry.buf = entry.buf.slice(0, 14);
+  applyBuf();
+  render();
+}
+
+function onAct(act, btn) {
+  lockMsg = '';
+  if (act === 'step') {
+    focus('step', Number(btn.dataset.index), 'd');
+    return;
+  }
+  if (act === 'field') {
+    entry.field = btn.dataset.field;
+    entry.mirror = false;
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'add') {
+    remember('tap');
+    const s = newStep(part);
+    part.steps.push(s);
+    entry = { kind: 'step', index: part.steps.length - 1, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+    render();
+    return;
+  }
+  if (act === 'overall') {
+    if (!part.overall) {
+      remember('tap');
+      part.overall = { len: null, lenDec: 0, tol: null, tech: false };
+    }
+    focus('overall', 0, 'len');
+    return;
+  }
+  if (act === 'rest') {
+    const s = step();
+    if (!s) return;
+    remember('tap');
+    if (s.lenMode === 'rest') {
+      s.lenMode = null;
+      entry.field = 'len';
+    } else {
+      part.steps.forEach((other, i) => {
+        if (i !== entry.index && other.lenMode === 'rest') other.lenMode = null;
+      });
+      s.lenMode = 'rest';
+      s.len = null;
+      entry.field = 'len';
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'ref') {
+    const s = step();
+    if (!s) return;
+    remember('tap');
+    s.ref = !s.ref;
+    render();
+    return;
+  }
+  if (act === 'tech') {
+    remember('tap');
+    if (entry.kind === 'overall') {
+      if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
+      part.overall.tech = !part.overall.tech;
+    } else if (step()) {
+      if (entry.field.startsWith('len')) step().lenTech = !step().lenTech;
+      else step().tech = !step().tech;
+    }
+    render();
+    return;
+  }
+  if (act === 'sym') {
+    remember('tap');
+    entry.mirror = true;
+    const g = activeGroup();
+    const cur = getTol(g);
+    if (cur && cur.es != null) {
+      cur.es = Math.abs(cur.es);
+      cur.ei = -Math.abs(cur.es);
+      setTol(g, cur);
+    }
+    entry.field = g === 'len' ? 'lenEs' : 'es';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'up' || act === 'down') {
+    remember('tap');
+    const g = activeGroup();
+    const cur = getTol(g) || { es: 0, ei: 0, dec: 1 };
+    if (act === 'up') cur.ei = 0;
+    else cur.es = 0;
+    setTol(g, cur);
+    entry.mirror = false;
+    entry.field = g === 'len' ? (act === 'up' ? 'lenEs' : 'lenEi') : act === 'up' ? 'es' : 'ei';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'cleartol') {
+    remember('tap');
+    setTol(activeGroup(), null);
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'fit') {
+    const s = step();
+    if (!s) return;
+    const t = fitTol(s.d, btn.dataset.fit);
+    if (!t) {
+      lockMsg = 'Сначала введите диаметр — поле посадки от него зависит.';
+      render();
+      return;
+    }
+    remember('tap');
+    s.tol = t;
+    entry.field = 'es';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'del') {
+    if (!step()) return;
+    remember('tap');
+    part.steps.splice(entry.index, 1);
+    if (!part.steps.length) entry.kind = 'none';
+    else entry.index = Math.min(entry.index, part.steps.length - 1);
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'left' || act === 'right') {
+    const i = entry.index;
+    const j = act === 'left' ? i - 1 : i + 1;
+    if (!part.steps[j]) return;
+    remember('tap');
+    const tmp = part.steps[i];
+    part.steps[i] = part.steps[j];
+    part.steps[j] = tmp;
+    entry.index = j;
+    render();
+    return;
+  }
+  if (act === 'chamfer') {
+    const side = btn.dataset.side;
+    const key = side === 'left' ? 'chamferLeft' : 'chamferRight';
+    remember('tap');
+    if (part[key]) {
+      part[key] = null;
+      if (entry.kind === 'chamfer' && entry.side === side) {
+        entry.kind = part.steps.length ? 'step' : 'none';
+        entry.field = 'd';
+      }
+    } else {
+      part[key] = { c: 1, cDec: 0, ang: 45, angDec: 0 };
+      entry.kind = 'chamfer';
+      entry.side = side;
+      entry.field = 'c';
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delchamfer') {
+    const key = entry.side === 'left' ? 'chamferLeft' : 'chamferRight';
+    remember('tap');
+    part[key] = null;
+    entry.kind = part.steps.length ? 'step' : 'none';
+    entry.field = 'd';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'hole') {
+    remember('tap');
+    if (part.hole) {
+      part.hole = null;
+      if (entry.kind === 'hole') {
+        entry.kind = part.steps.length ? 'step' : 'none';
+        entry.field = 'd';
+      }
+    } else {
+      part.hole = { d: null, dDec: 1, tol: null, depth: null, depthDec: 0, through: false, from: 'right' };
+      entry.kind = 'hole';
+      entry.field = 'd';
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delhole') {
+    remember('tap');
+    part.hole = null;
+    entry.kind = part.steps.length ? 'step' : 'none';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'through') {
+    if (!part.hole) return;
+    remember('tap');
+    part.hole.through = !part.hole.through;
+    render();
+    return;
+  }
+  if (act === 'holefrom') {
+    if (!part.hole) return;
+    remember('tap');
+    part.hole.from = part.hole.from === 'left' ? 'right' : 'left';
+    render();
+    return;
+  }
+  if (act === 'clearoverall') {
+    remember('tap');
+    part.overall = null;
+    entry.kind = part.steps.length ? 'step' : 'none';
+    entry.field = 'd';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'chuck') {
+    remember('tap');
+    part.settings.chuck = part.settings.chuck === 'right' ? 'left' : 'right';
+    render();
+    return;
+  }
+  if (act === 'center') {
+    remember('tap');
+    part.settings.backCenter = !part.settings.backCenter;
+    render();
+    return;
+  }
+  if (act === 'undo') {
+    const raw = undo.pop();
+    if (!raw) return;
+    part = JSON.parse(raw);
+    typed = false;
+    if (entry.kind === 'step' && !part.steps[entry.index]) {
+      entry.kind = part.steps.length ? 'step' : 'none';
+      entry.index = 0;
+    }
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'new') {
+    if (part.steps.length && !confirm('Стереть деталь?')) return;
+    part = emptyPart();
+    undo = [];
+    entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false };
+    closeSheet();
+    render();
+    return;
+  }
+  if (act === 'example') {
+    if (part.steps.length && !confirm('Подставить деталь с фото?')) return;
+    part = exampleFromPhoto();
+    undo = [];
+    entry = { kind: 'step', index: 1, field: 'len', side: 'left', buf: '', replace: true, mirror: false };
+    closeSheet();
+    render();
+    return;
+  }
+  if (act === 'notes') {
+    openSheet('notes');
+    return;
+  }
+  if (act === 'gcode') {
+    openSheet('gcode');
+    return;
+  }
+}
+
+function closeSheet() {
+  sheet = null;
+  sheetBuilt = null;
+  document.getElementById('sheet').hidden = true;
+}
+
+function fillNotes() {
+  const list = document.getElementById('noteList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!last.issues.length) {
+    const row = document.createElement('div');
+    row.className = 'note info';
+    row.textContent = 'Замечаний нет. Размеры сходятся, припуск посчитан.';
+    list.appendChild(row);
+    return;
+  }
+  for (const issue of last.issues) {
+    const row = document.createElement('div');
+    row.className = 'note ' + issue.level;
+    row.textContent = issue.text;
+    list.appendChild(row);
+  }
+}
+
+function fillGcode() {
+  const pre = document.getElementById('gcodePre');
+  if (!pre) return;
+  const built = buildGcode(part);
+  pre.textContent = built.text;
+  const note = document.getElementById('gcodeNote');
+  note.textContent = built.note || '';
+}
+
+function showSheet() {
+  const el = document.getElementById('sheet');
+  el.hidden = false;
+  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'Программа';
+  const action = document.getElementById('sheetAction');
+  action.textContent = sheet === 'gcode' ? 'Копировать' : '';
+  action.hidden = sheet !== 'gcode';
+  if (sheetBuilt === sheet) {
+    if (sheet === 'notes') fillNotes();
+    else fillGcode();
+    return;
+  }
+  sheetBuilt = sheet;
+  const body = document.getElementById('sheetBody');
+  body.innerHTML = '';
+  if (sheet === 'notes') {
+    const list = document.createElement('div');
+    list.id = 'noteList';
+    body.appendChild(list);
+    const box = document.createElement('div');
+    box.className = 'tools';
+    box.innerHTML = '<label>Радиус пластины, мм <input id="noseIn" inputmode="decimal"></label><label>Глубина резания t, мм <input id="docIn" inputmode="decimal"></label>';
+    body.appendChild(box);
+    const nose = box.querySelector('#noseIn');
+    const doc = box.querySelector('#docIn');
+    nose.value = String(part.settings.noseR).replace('.', ',');
+    doc.value = String(part.settings.doc).replace('.', ',');
+    const bind = (input, key) => {
+      input.addEventListener('input', () => {
+        const p = parseEntry(input.value);
+        if (p.ok && p.n > 0) {
+          part.settings[key] = p.n;
+          last = solve(part);
+          fillNotes();
+          renderChrome(last);
+          document.getElementById('sketch')._hits = drawPart(document.getElementById('sketch'), part, last, entry);
+          save();
+        }
+      });
+    };
+    bind(nose, 'noseR');
+    bind(doc, 'doc');
+    fillNotes();
+  } else {
+    const note = document.createElement('div');
+    note.id = 'gcodeNote';
+    note.className = 'note warn';
+    body.appendChild(note);
+    const pre = document.createElement('pre');
+    pre.id = 'gcodePre';
+    body.appendChild(pre);
+    fillGcode();
+  }
+}
+
+function openSheet(name) {
+  sheet = name;
+  sheetBuilt = null;
+  last = solve(part);
+  showSheet();
+}
+
+async function copyCode() {
+  const text = buildGcode(part).text;
+  const btn = document.getElementById('sheetAction');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  btn.textContent = 'Скопировано';
+  setTimeout(() => {
+    if (sheet === 'gcode') btn.textContent = 'Копировать';
+  }, 1200);
+}
+
+function init() {
+  if (part.steps.length) {
+    const rest = part.steps.findIndex((s) => s.lenMode === 'rest');
+    entry = { kind: 'step', index: rest >= 0 ? rest : 0, field: rest >= 0 ? 'len' : 'd', side: 'left', buf: '', replace: true, mirror: false };
+    syncBuf();
+  }
+  document.body.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    if (btn.dataset.k) {
+      onPad(btn.dataset.k);
+      return;
+    }
+    if (btn.id === 'sheetBack') {
+      closeSheet();
+      return;
+    }
+    if (btn.id === 'sheetAction') {
+      copyCode();
+      return;
+    }
+    if (btn.dataset.act) onAct(btn.dataset.act, btn);
+  });
+  document.getElementById('sketch').addEventListener('pointerdown', (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hits = e.currentTarget._hits || [];
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const h = hits[i];
+      if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
+        focus(h.kind, h.index, h.field);
+        return;
+      }
+    }
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, textarea')) return;
+    if (e.key === 'Escape') {
+      closeSheet();
+      return;
+    }
+    if (sheet) return;
+    if (/^[0-9]$/.test(e.key)) onPad(e.key);
+    else if (e.key === ',' || e.key === '.') onPad(',');
+    else if (e.key === 'Backspace') onPad('bs');
+    else if (e.key === 'Enter') onPad('ok');
+    else if (e.key === '+' || e.key === '-') onPad('sign');
+  });
+  window.addEventListener('resize', () => {
+    if (!last) return;
+    const canvas = document.getElementById('sketch');
+    canvas._hits = drawPart(canvas, part, last, entry);
+  });
+  render();
+}
+
+init();
+
+</script>
+</body>
+</html>

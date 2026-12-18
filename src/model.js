@@ -1,0 +1,712 @@
+// Расчёт ступенчатого вала по тем размерам, которые стоят на чертеже.
+// Недостающая длина — один остаток. Допуски не выдумываются.
+
+const UM = 1000;
+
+export function toUm(mm) {
+  if (mm == null || !Number.isFinite(Number(mm))) return null;
+  return Math.round(Number(mm) * UM);
+}
+
+export function fromUm(um) {
+  if (um == null) return null;
+  return um / UM;
+}
+
+export function smartFmt(n) {
+  if (n == null || !Number.isFinite(Number(n))) return '—';
+  const neg = n < -1e-9;
+  const um = Math.round(Math.abs(n) * UM);
+  let s = (um / UM).toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  s = s.replace('.', ',');
+  if (s === '') s = '0';
+  return (neg ? '−' : '') + s;
+}
+
+export function inferDec(n) {
+  if (n == null || !Number.isFinite(Number(n))) return 0;
+  const um = Math.abs(Math.round(Number(n) * UM));
+  if (um % 1000 === 0) return 0;
+  if (um % 100 === 0) return 1;
+  if (um % 10 === 0) return 2;
+  return 3;
+}
+
+export function fmtDec(n, dec) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  const neg = n < -1e-9;
+  const d = dec == null ? inferDec(n) : dec;
+  const s = Math.abs(n).toFixed(d).replace('.', ',');
+  return (neg ? '−' : '') + s;
+}
+
+export function fmtDev(n, dec) {
+  if (n == null || !Number.isFinite(Number(n))) return '';
+  if (Math.abs(n) < 5e-7) return '0';
+  const d = dec == null ? inferDec(n) : dec;
+  return (n > 0 ? '+' : '−') + fmtDec(Math.abs(n), d);
+}
+
+export function parseEntry(buf) {
+  if (buf == null) return { ok: false, empty: true };
+  const t = String(buf).trim().replace(',', '.');
+  if (t === '') return { ok: true, empty: true, n: null, dec: 0 };
+  const sign = t[0] === '+' || t[0] === '-' || t[0] === '−' ? t[0] : '';
+  const body = sign ? t.slice(1) : t;
+  const normSign = sign === '−' ? '-' : sign;
+  if (body === '' || body === '.') return { ok: true, partial: true, n: null, dec: 0 };
+  if (!/^\d*\.?\d*$/.test(body)) return { ok: false };
+  const dec = body.includes('.') ? (body.split('.')[1] || '').length : 0;
+  const numBody = body.endsWith('.') ? body.slice(0, -1) : body;
+  if (numBody === '' || numBody === '.') return { ok: true, partial: true, n: null, dec: 0 };
+  const n = Number(normSign + numBody);
+  if (!Number.isFinite(n)) return { ok: false };
+  return { ok: true, n, dec, partial: body.endsWith('.') };
+}
+
+const IT_BOUNDS = [3, 6, 10, 18, 30, 50, 80, 120, 180, 250, 315, 400, 500];
+const IT = {
+  6: [6, 8, 9, 11, 13, 16, 19, 22, 25, 29, 32, 36, 40],
+  7: [10, 12, 15, 18, 21, 25, 30, 35, 40, 46, 52, 57, 63],
+  8: [14, 18, 22, 27, 33, 39, 46, 54, 63, 72, 81, 89, 97],
+  9: [25, 30, 36, 43, 52, 62, 74, 87, 100, 115, 130, 140, 155],
+  10: [40, 48, 58, 70, 84, 100, 120, 140, 160, 185, 210, 230, 250],
+  11: [60, 75, 90, 110, 130, 160, 190, 220, 250, 290, 320, 360, 400],
+};
+
+export function itMm(d, grade) {
+  const row = IT[grade];
+  if (!row || d == null || !Number.isFinite(d) || d <= 0) return null;
+  const i = IT_BOUNDS.findIndex((b) => d <= b + 1e-9);
+  if (i < 0) return null;
+  return row[i] / 1000;
+}
+
+export function fitTol(d, code) {
+  const m = String(code || '').trim().match(/^([hH])(\d+)$/);
+  if (!m) return null;
+  const grade = Number(m[2]);
+  const it = itMm(d, grade);
+  if (it == null) return null;
+  const dec = Math.max(inferDec(it), 3);
+  if (m[1] === 'H') return { es: it, ei: 0, dec };
+  return { es: 0, ei: -it, dec };
+}
+
+function pos(v, fallback) {
+  return v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback;
+}
+
+export function emptyPart() {
+  return {
+    seq: 1,
+    steps: [],
+    overall: null,
+    chamferLeft: null,
+    chamferRight: null,
+    hole: null,
+    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2 },
+  };
+}
+
+export function newStep(part) {
+  return {
+    id: 's' + part.seq++,
+    d: null,
+    dDec: 1,
+    tol: null,
+    ref: false,
+    tech: false,
+    lenMode: null,
+    len: null,
+    lenDec: 0,
+    lenTol: null,
+    lenTech: false,
+    fillet: null,
+    filletDec: 1,
+  };
+}
+
+export function exampleFromPhoto() {
+  const p = emptyPart();
+  p.steps.push({
+    id: 's1',
+    d: 18.3,
+    dDec: 1,
+    tol: null,
+    ref: true,
+    tech: false,
+    lenMode: 'draw',
+    len: 85,
+    lenDec: 0,
+    lenTol: { es: 0.2, ei: 0, dec: 1 },
+    lenTech: true,
+    fillet: 0.3,
+    filletDec: 1,
+  });
+  p.steps.push({
+    id: 's2',
+    d: 10.5,
+    dDec: 1,
+    tol: { es: 0.1, ei: -0.1, dec: 1 },
+    ref: false,
+    tech: false,
+    lenMode: 'rest',
+    len: null,
+    lenDec: 0,
+    lenTol: null,
+    lenTech: false,
+    fillet: null,
+    filletDec: 1,
+  });
+  p.seq = 3;
+  p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  return p;
+}
+
+function band(nom, tol) {
+  if (nom == null || !Number.isFinite(Number(nom))) return null;
+  const es = tol && tol.es != null ? tol.es : 0;
+  const ei = tol && tol.ei != null ? tol.ei : 0;
+  const nomU = toUm(nom);
+  const esU = toUm(es) ?? 0;
+  const eiU = toUm(ei) ?? 0;
+  return {
+    nom: fromUm(nomU),
+    es: fromUm(esU),
+    ei: fromUm(eiU),
+    min: fromUm(nomU + eiU),
+    max: fromUm(nomU + esU),
+    mid: fromUm(nomU + Math.round((esU + eiU) / 2)),
+  };
+}
+
+function pushHold(issues, label, b, code) {
+  if (!b) return;
+  if (Math.abs(toUm(b.mid) - toUm(b.nom)) < 5) return;
+  issues.push({
+    level: 'info',
+    code,
+    text:
+      label +
+      ': номинал ' +
+      smartFmt(b.nom) +
+      ' на краю поля. Держать ' +
+      smartFmt(b.mid) +
+      ' (поле ' +
+      smartFmt(b.min) +
+      '…' +
+      smartFmt(b.max) +
+      ').',
+  });
+}
+
+export function stepOrder(part) {
+  const n = (part.steps || []).length;
+  const idx = [];
+  for (let i = 0; i < n; i++) idx.push(i);
+  return part.settings && part.settings.chuck === 'right' ? idx : idx.slice().reverse();
+}
+
+export function cycleAllowance(part, solved) {
+  const doc = pos(part.settings && part.settings.doc, 1.2);
+  let uUm = 250;
+  let limited = null;
+  const steps = (solved && solved.steps) || [];
+  for (let i = 0; i < part.steps.length; i++) {
+    const s = part.steps[i];
+    const out = steps[i];
+    if (!s || s.d == null || s.ref) continue;
+    if (out && out.stockSide === 0) continue;
+    if (!s.tol) continue;
+    const bandUm = (toUm(s.tol.es) ?? 0) - (toUm(s.tol.ei) ?? 0);
+    if (bandUm > 0 && bandUm < uUm) {
+      const next = Math.max(50, Math.round(bandUm * 0.4));
+      if (next < uUm) {
+        uUm = next;
+        limited = { index: i, d: s.d, band: fromUm(bandUm), u: fromUm(next) };
+      }
+    }
+  }
+  return { u: fromUm(uUm), doc, limited };
+}
+
+export function solve(part) {
+  const steps = part.steps || [];
+  const n = steps.length;
+  const issues = [];
+  const lenNom = new Array(n).fill(null);
+  const lenTolOut = new Array(n).fill(null);
+  const lenSource = new Array(n).fill('missing');
+
+  const restIdxs = [];
+  const knownIdxs = [];
+  const missingIdxs = [];
+  for (let i = 0; i < n; i++) {
+    const s = steps[i];
+    if (s.lenMode === 'rest') restIdxs.push(i);
+    else if (s.len != null && Number.isFinite(Number(s.len))) knownIdxs.push(i);
+    else missingIdxs.push(i);
+  }
+
+  let overallSource = null;
+  let overallLen = null;
+  let overallTol = null;
+  if (part.overall && part.overall.len != null && Number.isFinite(Number(part.overall.len))) {
+    overallSource = 'draw';
+    overallLen = part.overall.len;
+    overallTol = part.overall.tol || null;
+  }
+
+  const sumKnown = () => knownIdxs.reduce((a, i) => a + toUm(steps[i].len), 0);
+
+  if (restIdxs.length > 1) {
+    issues.push({
+      level: 'error',
+      code: 'rest-many',
+      text: 'Остаток может быть только один. Вторую длину возьмите с чертежа — вычитать её не нужно.',
+    });
+  }
+
+  if (restIdxs.length <= 1) {
+    for (const i of knownIdxs) {
+      lenNom[i] = steps[i].len;
+      lenTolOut[i] = steps[i].lenTol || null;
+      lenSource[i] = 'draw';
+    }
+  }
+
+  if (restIdxs.length === 1) {
+    const ri = restIdxs[0];
+    lenSource[ri] = 'rest';
+    if (missingIdxs.length) {
+      issues.push({
+        level: 'info',
+        code: 'len-missing',
+        text: 'Есть ступень без длины. Впишите размер, который стоит на чертеже, либо общую длину.',
+      });
+    } else if (overallLen == null) {
+      issues.push({
+        level: 'info',
+        code: 'rest-needs-overall',
+        text: 'Ступень ' + (ri + 1) + ' — остаток. Напишите общую длину, и он посчитается сам.',
+      });
+    } else {
+      const ov = band(overallLen, overallTol);
+      let sumMin = 0;
+      let sumMax = 0;
+      let sumNom = 0;
+      for (const i of knownIdxs) {
+        const b = band(steps[i].len, steps[i].lenTol);
+        sumMin += toUm(b.min);
+        sumMax += toUm(b.max);
+        sumNom += toUm(b.nom);
+      }
+      const restNom = toUm(ov.nom) - sumNom;
+      const restMax = toUm(ov.max) - sumMin;
+      const restMin = toUm(ov.min) - sumMax;
+      const es = restMax - restNom;
+      const ei = restMin - restNom;
+      lenNom[ri] = fromUm(restNom);
+      lenTolOut[ri] = { es: fromUm(es), ei: fromUm(ei), dec: Math.max(inferDec(fromUm(es)), inferDec(fromUm(ei)), 1) };
+      if (restNom < -1) {
+        issues.push({
+          level: 'error',
+          code: 'rest-negative',
+          text:
+            'Остаток получился ' +
+            smartFmt(fromUm(restNom)) +
+            ' мм — проставленные длины больше общей. Проверьте чертёж.',
+        });
+      } else {
+        const mid = fromUm(restNom + Math.round((es + ei) / 2));
+        issues.push({
+          level: 'info',
+          code: 'rest',
+          text:
+            'Остаток ступени ' +
+            (ri + 1) +
+            ': ' +
+            smartFmt(fromUm(restNom)) +
+            ' (поле ' +
+            smartFmt(fromUm(restMin)) +
+            '…' +
+            smartFmt(fromUm(restMax)) +
+            '). На чертеже этой длины нет. Держать ' +
+            smartFmt(mid) +
+            '.',
+        });
+      }
+    }
+  }
+
+  if (restIdxs.length === 0 && missingIdxs.length && n) {
+    issues.push({
+      level: 'info',
+      code: 'len-missing',
+      text: 'Не у всех ступеней есть длина. Если на чертеже её нет — нажмите «остаток», считать самому не нужно.',
+    });
+  }
+
+  if (restIdxs.length === 0 && missingIdxs.length === 0 && n && knownIdxs.length === n) {
+    const sumUm = sumKnown();
+    if (overallLen == null) {
+      let es = 0;
+      let ei = 0;
+      let any = false;
+      for (const i of knownIdxs) {
+        if (steps[i].lenTol) {
+          any = true;
+          es += toUm(steps[i].lenTol.es) ?? 0;
+          ei += toUm(steps[i].lenTol.ei) ?? 0;
+        }
+      }
+      overallSource = 'sum';
+      overallLen = fromUm(sumUm);
+      overallTol = any ? { es: fromUm(es), ei: fromUm(ei), dec: 3 } : null;
+      issues.push({
+        level: 'info',
+        code: 'overall-sum',
+        text: 'Общей длины на чертеже нет — по сумме ступеней ' + smartFmt(overallLen) + ' мм.',
+      });
+    } else {
+      const diff = toUm(overallLen) - sumUm;
+      const ov = band(overallLen, overallTol);
+      let sumMin = 0;
+      let sumMax = 0;
+      for (const i of knownIdxs) {
+        const b = band(steps[i].len, steps[i].lenTol);
+        sumMin += toUm(b.min);
+        sumMax += toUm(b.max);
+      }
+      if (Math.abs(diff) > 2) {
+        issues.push({
+          level: 'error',
+          code: 'sum-mismatch',
+          text:
+            'Сумма длин ' +
+            smartFmt(fromUm(sumUm)) +
+            ' не равна общей ' +
+            smartFmt(overallLen) +
+            '. Ту, которой нет на чертеже, отметьте «остаток».',
+        });
+      }
+      if (sumMax < toUm(ov.min) - 1 || sumMin > toUm(ov.max) + 1) {
+        issues.push({
+          level: 'error',
+          code: 'tol-clash',
+          text:
+            'Допуски длин не сходятся с общей: сумма даёт ' +
+            smartFmt(fromUm(sumMin)) +
+            '…' +
+            smartFmt(fromUm(sumMax)) +
+            ', общая ' +
+            smartFmt(ov.min) +
+            '…' +
+            smartFmt(ov.max) +
+            '.',
+        });
+      } else if (sumMax - sumMin > toUm(ov.max) - toUm(ov.min) + 2) {
+        issues.push({
+          level: 'warn',
+          code: 'tol-stack',
+          text:
+            'Допуски ступеней шире общей длины. Вместе их не выдержать — одну длину оставьте остатком, поле посчитается само.',
+        });
+      }
+    }
+  }
+
+  let stockD = null;
+  for (const s of steps) {
+    if (s.d == null || !Number.isFinite(Number(s.d))) continue;
+    if (stockD == null || toUm(s.d) > toUm(stockD)) stockD = s.d;
+  }
+
+  const stepOut = steps.map((s, i) => {
+    const dBand = s.d == null ? null : band(s.d, s.tol);
+    const lBand = lenNom[i] == null ? null : band(lenNom[i], lenTolOut[i]);
+    let stockSide = null;
+    if (s.d != null && s.ref && stockD != null && toUm(s.d) === toUm(stockD)) stockSide = 0;
+    else if (s.d != null && stockD != null && dBand && toUm(s.d) < toUm(stockD)) {
+      stockSide = fromUm(Math.round((toUm(stockD) - toUm(dBand.mid)) / 2));
+    }
+    const machined = s.d != null && !(s.ref && stockD != null && toUm(s.d) === toUm(stockD));
+    return {
+      index: i,
+      len: lenNom[i],
+      lenTol: lenTolOut[i],
+      lenSource: lenSource[i],
+      lenLimits: lBand,
+      dLimits: dBand,
+      dHold: dBand ? dBand.mid : null,
+      stockSide,
+      machined,
+      ref: !!s.ref,
+    };
+  });
+
+  const overallBand = overallLen == null ? null : band(overallLen, overallTol);
+  const solved = {
+    steps: stepOut,
+    overall: overallLen == null
+      ? null
+      : {
+          len: overallLen,
+          tol: overallTol,
+          source: overallSource,
+          limits: overallBand,
+          hold: overallBand ? overallBand.mid : overallLen,
+        },
+    stockD,
+    issues,
+  };
+
+  const allow = cycleAllowance(part, solved);
+  solved.cycle = allow;
+  for (const st of stepOut) {
+    st.passes = null;
+    if (st.stockSide == null || toUm(st.stockSide) <= 0) continue;
+    const rough = toUm(st.stockSide) - Math.round(toUm(allow.u) / 2);
+    if (rough > 20) st.passes = Math.ceil(rough / toUm(allow.doc));
+    else st.passes = 0;
+  }
+
+  if (stockD != null) {
+    const refStock = steps.find((s) => s.ref && s.d != null && toUm(s.d) === toUm(stockD));
+    if (refStock) {
+      issues.push({
+        level: 'info',
+        code: 'ref-d',
+        text:
+          'Ø' +
+          smartFmt(stockD) +
+          ' справочный — в допуск его не гнать. Сколько снимать на меньших диаметрах, считается от него.',
+      });
+    } else if (steps.some((s) => s.d != null && !s.ref && toUm(s.d) === toUm(stockD))) {
+      issues.push({
+        level: 'info',
+        code: 'bar-unknown',
+        text:
+          'Припуск на наибольший Ø' +
+          smartFmt(stockD) +
+          ' с прутка неизвестен и для длин не нужен. Заготовку больше этого диаметра программа не спрашивает.',
+      });
+    }
+  }
+
+  for (const st of stepOut) {
+    if (st.stockSide != null && toUm(st.stockSide) > 0) {
+      const passes = st.passes || 0;
+      issues.push({
+        level: 'info',
+        code: 'stock',
+        text:
+          'Ø' +
+          smartFmt(steps[st.index].d) +
+          ': снять ' +
+          smartFmt(st.stockSide) +
+          ' мм на сторону с Ø' +
+          smartFmt(stockD) +
+          '. Вводить это не нужно.' +
+          (passes ? ' Черновых проходов ' + passes + ' при t=' + smartFmt(allow.doc) + ' мм, затем чистовой.' : ''),
+      });
+    }
+    if (st.dLimits) pushHold(issues, 'Ø' + smartFmt(steps[st.index].d), st.dLimits, 'hold-d');
+    if (st.lenSource === 'draw' && st.lenLimits) {
+      pushHold(issues, 'Длина ступени ' + (st.index + 1) + ' ' + smartFmt(st.len), st.lenLimits, 'hold-l');
+    }
+  }
+  if (solved.overall && solved.overall.source === 'draw') {
+    pushHold(issues, 'Общая ' + smartFmt(solved.overall.len), solved.overall.limits, 'hold-o');
+  }
+
+  if (allow.limited) {
+    issues.push({
+      level: 'warn',
+      code: 'finish-u',
+      text:
+        'Поле Ø' +
+        smartFmt(allow.limited.d) +
+        ' всего ' +
+        smartFmt(allow.limited.band) +
+        ' мм. Чистовой припуск в цикле ' +
+        smartFmt(allow.u) +
+        ' на диаметр. Больший припуск оставит черновой размер за допуском, если чистовой проход пропустить.',
+    });
+  }
+
+  const nose = pos(part.settings && part.settings.noseR, 0.4);
+  solved.noseR = nose;
+  let sharp = false;
+  for (let i = 0; i < n - 1; i++) {
+    const a = steps[i];
+    const b = steps[i + 1];
+    if (a.d == null || b.d == null) continue;
+    if (Math.abs(toUm(a.d) - toUm(b.d)) < 20) continue;
+    const f = a.fillet;
+    const radial = Math.abs(a.d - b.d) / 2;
+    if (f == null || !(f > 0)) {
+      sharp = true;
+      continue;
+    }
+    if (toUm(f) + 5 < toUm(nose)) {
+      issues.push({
+        level: 'warn',
+        code: 'nose',
+        text:
+          'Галтель R' +
+          smartFmt(f) +
+          ' меньше радиуса пластины ' +
+          smartFmt(nose) +
+          '. Нужна пластина не больше R' +
+          smartFmt(f) +
+          ', иначе на детали останется радиус пластины.',
+      });
+    }
+    if (f > radial + 1e-6) {
+      issues.push({
+        level: 'warn',
+        code: 'fillet-fit',
+        text:
+          'Галтель R' +
+          smartFmt(f) +
+          ' больше перепада диаметров ' +
+          smartFmt(radial) +
+          ' на сторону — в угол она не встанет.',
+      });
+    }
+    const l1 = stepOut[i].len;
+    const l2 = stepOut[i + 1].len;
+    if ((l1 != null && f >= l1) || (l2 != null && f >= l2)) {
+      issues.push({
+        level: 'warn',
+        code: 'fillet-len',
+        text: 'Галтель R' + smartFmt(f) + ' длиннее ступени, на которой стоит.',
+      });
+    }
+  }
+  if (sharp) {
+    issues.push({
+      level: 'warn',
+      code: 'sharp',
+      text:
+        'Уступ без галтели. Пластина острый угол не снимет и оставит свой радиус. Поставьте R не меньше радиуса пластины или фаску.',
+    });
+  }
+
+  const dMin = steps.reduce((m, s) => (s.d != null && (m == null || s.d < m) ? s.d : m), null);
+  const L = solved.overall ? solved.overall.len : null;
+  solved.ld = L && dMin ? L / dMin : null;
+  if (solved.ld && solved.ld > 4) {
+    const back = !!(part.settings && part.settings.backCenter);
+    const ldTxt = (Math.round(solved.ld * 10) / 10).toFixed(1).replace('.', ',');
+    if (!back && solved.ld > 4) {
+      issues.push({
+        level: 'warn',
+        code: 'ld',
+        text:
+          'Вылет ' +
+          smartFmt(L) +
+          ' мм на Ø' +
+          smartFmt(dMin) +
+          ' — это ' +
+          ldTxt +
+          ' диаметра. Без заднего центра будет отжим.',
+      });
+    } else if (back && solved.ld > 10) {
+      issues.push({
+        level: 'warn',
+        code: 'ld-long',
+        text:
+          'Даже с задним центром вылет ' +
+          ldTxt +
+          ' диаметра. Подачу не завышать, люнет иметь в виду.',
+      });
+    }
+  }
+
+  const order = stepOrder(part);
+  let prevD = null;
+  let reverse = false;
+  for (const i of order) {
+    const d = steps[i].d;
+    if (d == null) continue;
+    if (prevD != null && toUm(d) < toUm(prevD) - 20) reverse = true;
+    prevD = d;
+  }
+  solved.reverse = reverse;
+  if (reverse) {
+    issues.push({
+      level: 'warn',
+      code: 'reverse',
+      text: 'Диаметр уменьшается в сторону патрона. Так проходным резцом не взять. Патрон поставьте на больший диаметр и точите с тонкого торца.',
+    });
+  }
+
+  const restStep = stepOut.find((s) => s.lenSource === 'rest' && s.len != null && toUm(s.len) >= 0);
+  if (restStep && solved.overall && !reverse) {
+    const other = stepOut.filter((s) => s.index !== restStep.index && s.lenLimits);
+    const otherTxt = other.map((s) => smartFmt(s.lenLimits.mid)).join(' и ');
+    issues.push({
+      level: 'info',
+      code: 'sequence',
+      text:
+        'Сначала торец в общую ' +
+        smartFmt(solved.overall.hold) +
+        '. Уступ держать на ' +
+        smartFmt(restStep.lenLimits.mid) +
+        ' от этого торца' +
+        (otherTxt ? ' — вторая длина выйдет ' + otherTxt : '') +
+        '.',
+    });
+  }
+
+  if (part.hole && part.hole.d != null && Number.isFinite(Number(part.hole.d))) {
+    const hd = part.hole.d;
+    let worst = null;
+    for (const s of steps) {
+      if (s.d == null) continue;
+      const wall = (s.d - hd) / 2;
+      if (worst == null || wall < worst.wall) worst = { d: s.d, wall };
+    }
+    if (worst && worst.wall <= 0) {
+      issues.push({
+        level: 'error',
+        code: 'hole-through-wall',
+        text: 'Отверстие Ø' + smartFmt(hd) + ' больше наружного Ø' + smartFmt(worst.d) + '.',
+      });
+    } else if (worst && worst.wall < 1.5) {
+      issues.push({
+        level: 'warn',
+        code: 'wall',
+        text: 'Стенка ' + smartFmt(worst.wall) + ' мм. Зажим ослабить, иначе деталь сожмёт.',
+      });
+    }
+    if (!part.hole.through && part.hole.depth != null && solved.overall && toUm(part.hole.depth) > toUm(solved.overall.len)) {
+      issues.push({
+        level: 'warn',
+        code: 'hole-deep',
+        text: 'Глубина отверстия больше длины детали.',
+      });
+    }
+  }
+
+  for (const side of ['chamferLeft', 'chamferRight']) {
+    const c = part[side];
+    if (!c || !(c.c > 0)) continue;
+    const idx = side === 'chamferLeft' ? 0 : n - 1;
+    const s = steps[idx];
+    if (s && s.d != null && c.c * 2 >= s.d) {
+      issues.push({
+        level: 'warn',
+        code: 'chamfer',
+        text: 'Фаска ' + smartFmt(c.c) + ' больше половины Ø' + smartFmt(s.d) + '.',
+      });
+    }
+  }
+
+  const rank = { error: 0, warn: 1, info: 2 };
+  issues.sort((a, b) => rank[a.level] - rank[b.level]);
+  return solved;
+}

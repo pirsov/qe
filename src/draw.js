@@ -1,0 +1,486 @@
+import { fmtDec, fmtDev, smartFmt } from './model.js';
+
+const INK = '#1c1e22';
+const REST = '#1a4f8a';
+const PAPER = '#f3efe4';
+const FONT = 'Arial, "Liberation Sans", sans-serif';
+
+function lensOf(part, solved) {
+  return part.steps.map((s, i) => {
+    const L = solved.steps[i] && solved.steps[i].len;
+    if (L != null && L > 0.2) return L;
+    return 24;
+  });
+}
+
+function radiiOf(part) {
+  return part.steps.map((s) => (s.d != null && s.d > 0 ? s.d / 2 : 7));
+}
+
+function pushFillet(pts, xFace, yHigh, yLow, rad) {
+  // Вертикальный уступ сверху вниз и вогнутая четверть окружности в угол.
+  const span = Math.abs(yLow - yHigh);
+  const room = Math.max(0, span - 1);
+  const r = Math.max(0, Math.min(rad, room * 0.85));
+  pts.push({ x: xFace, y: yHigh });
+  if (r < 1.5) {
+    pts.push({ x: xFace, y: yLow });
+    return;
+  }
+  const yArc = yLow - r;
+  pts.push({ x: xFace, y: yArc });
+  const cx = xFace + r;
+  const cy = yArc;
+  const steps = 7;
+  for (let k = 1; k <= steps; k++) {
+    const a = Math.PI - (k / steps) * (Math.PI / 2);
+    pts.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
+  }
+}
+
+function upperPoints(part, lens, rs, X, Y, scaleZ, scaleR) {
+  const pts = [];
+  const n = part.steps.length;
+  const angOf = (c) => ((c.ang == null ? 45 : Number(c.ang)) * Math.PI) / 180;
+  const r0 = rs[0];
+  const cL = part.chamferLeft;
+  if (cL && cL.c > 0) {
+    const radial = Math.min(r0 - 0.15, cL.c * Math.tan(angOf(cL)));
+    const axial = Math.min(cL.c, lens[0] * 0.45);
+    pts.push({ x: X(0), y: Y(Math.max(0.15, r0 - Math.max(0, radial))) });
+    pts.push({ x: X(axial), y: Y(r0) });
+  } else {
+    pts.push({ x: X(0), y: Y(r0) });
+  }
+  let z = 0;
+  for (let i = 0; i < n; i++) {
+    const zNext = z + lens[i];
+    const r = rs[i];
+    if (i < n - 1) {
+      const r2 = rs[i + 1];
+      const f = part.steps[i].fillet > 0 ? part.steps[i].fillet : 0;
+      const vis = f > 0 ? Math.max(5, Math.min(f * Math.min(scaleZ, scaleR) * 4, 14)) : 0;
+      if (Math.abs(r2 - r) < 0.02 || vis < 1.5) {
+        pts.push({ x: X(zNext), y: Y(r) });
+        if (Math.abs(r2 - r) >= 0.02) pts.push({ x: X(zNext), y: Y(r2) });
+      } else if (Y(r2) > Y(r)) {
+        pushFillet(pts, X(zNext), Y(r), Y(r2), vis);
+      } else {
+        // Диаметр растёт вправо: галтель в нижнем углу уступа.
+        const yHigh = Y(r2);
+        const yLow = Y(r);
+        const span = Math.abs(yLow - yHigh);
+        const rad = Math.max(0, Math.min(vis, span * 0.85));
+        if (rad < 1.5) {
+          pts.push({ x: X(zNext), y: yLow });
+          pts.push({ x: X(zNext), y: yHigh });
+        } else {
+          const xArc = X(zNext);
+          pts.push({ x: xArc - rad, y: yLow });
+          const cx = xArc - rad;
+          const cy = yLow - rad;
+          const steps = 7;
+          for (let k = 1; k <= steps; k++) {
+            const a = Math.PI / 2 - (k / steps) * (Math.PI / 2);
+            pts.push({ x: cx + rad * Math.cos(a), y: cy + rad * Math.sin(a) });
+          }
+          pts.push({ x: xArc, y: yHigh });
+        }
+      }
+    } else {
+      const cR = part.chamferRight;
+      if (cR && cR.c > 0) {
+        const radial = Math.min(r - 0.15, cR.c * Math.tan(angOf(cR)));
+        const axial = Math.min(cR.c, lens[i] * 0.45);
+        pts.push({ x: X(zNext - axial), y: Y(r) });
+        pts.push({ x: X(zNext), y: Y(Math.max(0.15, r - Math.max(0, radial))) });
+      } else pts.push({ x: X(zNext), y: Y(r) });
+    }
+    z = zNext;
+  }
+  return pts;
+}
+
+function blockMetrics(ctx, o) {
+  const px = o.px || 13;
+  ctx.font = '600 ' + px + 'px ' + FONT;
+  let w = ctx.measureText(o.text).width;
+  const devPx = Math.max(9, Math.round(px * 0.62));
+  const showEs = o.es != null && Math.abs(o.es) >= 0.0005;
+  const showEi = o.ei != null && Math.abs(o.ei) >= 0.0005;
+  let dw = 0;
+  ctx.font = '600 ' + devPx + 'px ' + FONT;
+  if (showEs) dw = Math.max(dw, ctx.measureText(fmtDev(o.es, o.dec)).width);
+  if (showEi) dw = Math.max(dw, ctx.measureText(fmtDev(o.ei, o.dec)).width);
+  if (dw) w += dw + 2;
+  let starW = 0;
+  if (o.ref) {
+    ctx.font = '700 ' + (px - 1) + 'px ' + FONT;
+    starW = ctx.measureText('*').width + 1;
+    w += starW;
+  }
+  if (o.tech) {
+    ctx.font = '500 ' + devPx + 'px ' + FONT;
+    w += ctx.measureText('(техн.)').width + 4;
+  }
+  return { w, px, devPx, showEs, showEi, dw };
+}
+
+function paintBlock(ctx, left, y, o, m) {
+  ctx.fillStyle = o.color || INK;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 ' + m.px + 'px ' + FONT;
+  ctx.fillText(o.text, left, y);
+  let x = left + ctx.measureText(o.text).width + 1;
+  if (m.showEs || m.showEi) {
+    ctx.font = '600 ' + m.devPx + 'px ' + FONT;
+    if (m.showEs) ctx.fillText(fmtDev(o.es, o.dec), x, y - m.devPx * 0.58);
+    if (m.showEi) ctx.fillText(fmtDev(o.ei, o.dec), x, y + m.devPx * 0.58);
+    x += m.dw + 1;
+  }
+  if (o.ref) {
+    ctx.font = '700 ' + (m.px - 1) + 'px ' + FONT;
+    ctx.fillText('*', x, y - m.px * 0.28);
+    x += ctx.measureText('*').width + 1;
+  }
+  if (o.tech) {
+    ctx.font = '500 ' + m.devPx + 'px ' + FONT;
+    ctx.fillText('(техн.)', x + 2, y);
+  }
+}
+
+function arrow(ctx, x, y, dir) {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + dir * 8, y - 2.5);
+  ctx.lineTo(x + dir * 8, y + 2.5);
+  ctx.closePath();
+  ctx.fill();
+}
+
+export function drawPart(canvas, part, solved, sel) {
+  const dpr = window.devicePixelRatio || 1;
+  const wrap = canvas.parentElement;
+  const w = Math.max(280, wrap.clientWidth || 320);
+  const h = Math.max(150, wrap.clientHeight || 200);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, w, h);
+  const hits = [];
+
+  if (!part.steps.length) {
+    ctx.fillStyle = '#6a645b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 15px ' + FONT;
+    ctx.fillText('Добавьте ступень', w / 2, h / 2 - 16);
+    ctx.font = '12px ' + FONT;
+    ctx.fillText('Диаметр — как на чертеже.', w / 2, h / 2 + 6);
+    ctx.fillText('Длину, которой нет, отметьте «остаток».', w / 2, h / 2 + 24);
+    return hits;
+  }
+
+  const lens = lensOf(part, solved);
+  const rs = radiiOf(part);
+  const n = part.steps.length;
+  const zSum = lens.reduce((a, b) => a + b, 0);
+  const rMax = Math.max(...rs, 4);
+  const foot = 18;
+  const topRoom = 70;
+  const botRoom = 36;
+  const scaleZ = (w - 40) / Math.max(zSum, 1);
+  const scaleRfit = (h - topRoom - botRoom) / (2 * rMax);
+  const scaleR = Math.min(scaleRfit, scaleZ * 2.2);
+  const drawW = zSum * scaleZ;
+  const ox = (w - drawW) / 2;
+  const cy = topRoom + (h - topRoom - botRoom) / 2;
+  const X = (z) => ox + z * scaleZ;
+  const Y = (r) => cy - r * scaleR;
+
+  const z0s = [];
+  let acc = 0;
+  for (const L of lens) {
+    z0s.push(acc);
+    acc += L;
+  }
+
+  if (sel && sel.kind === 'step' && part.steps[sel.index]) {
+    const i = sel.index;
+    ctx.fillStyle = 'rgba(255, 159, 10, 0.16)';
+    ctx.fillRect(X(z0s[i]), 2, Math.max(3, X(z0s[i] + lens[i]) - X(z0s[i])), h - foot);
+  }
+
+  const upper = upperPoints(part, lens, rs, X, Y, scaleZ, scaleR);
+  if (upper.length >= 2) {
+    ctx.beginPath();
+    ctx.moveTo(upper[0].x, upper[0].y);
+    for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i].x, upper[i].y);
+    const last = upper[upper.length - 1];
+    ctx.lineTo(last.x, 2 * cy - last.y);
+    for (let i = upper.length - 2; i >= 0; i--) ctx.lineTo(upper[i].x, 2 * cy - upper[i].y);
+    ctx.closePath();
+    ctx.fillStyle = '#e3dccb';
+    ctx.fill();
+    ctx.lineWidth = 1.7;
+    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < n; i++) {
+    if (solved.steps[i].len != null) continue;
+    const zm = z0s[i] + lens[i] / 2;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(X(zm - 1.6), Y(rs[i]));
+    ctx.lineTo(X(zm - 0.5), Y(rs[i] * 0.35));
+    ctx.lineTo(X(zm + 0.7), Y(-rs[i] * 0.35));
+    ctx.lineTo(X(zm + 1.6), Y(-rs[i]));
+    ctx.stroke();
+  }
+
+  if (part.hole && part.hole.d > 0) {
+    const hr = part.hole.d / 2;
+    let zA = 0;
+    let zB = zSum;
+    if (!part.hole.through && part.hole.depth > 0) {
+      const depth = Math.min(part.hole.depth, zSum);
+      if (part.hole.from === 'left') zB = depth;
+      else zA = zSum - depth;
+    }
+    ctx.save();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = '#4d6274';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(X(zA), Y(hr));
+    ctx.lineTo(X(zB), Y(hr));
+    ctx.moveTo(X(zA), Y(-hr));
+    ctx.lineTo(X(zB), Y(-hr));
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.strokeStyle = '#6d675e';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([12, 3, 2, 3]);
+  ctx.beginPath();
+  ctx.moveTo(X(0) - 10, cy);
+  ctx.lineTo(X(zSum) + 10, cy);
+  ctx.stroke();
+  ctx.restore();
+
+  const chuckRight = part.settings && part.settings.chuck === 'right';
+  const cx = chuckRight ? X(zSum) : X(0);
+  const dir = chuckRight ? 1 : -1;
+  const rEnd = chuckRight ? rs[n - 1] : rs[0];
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  const ticks = Math.max(3, Math.round((rEnd * scaleR * 2) / 8));
+  for (let t = 0; t < ticks; t++) {
+    const y = Y(rEnd) + 4 + t * ((rEnd * scaleR * 2 - 4) / Math.max(1, ticks - 1));
+    ctx.beginPath();
+    ctx.moveTo(cx, y);
+    ctx.lineTo(cx + dir * 9, y - 6);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#6a645b';
+  ctx.font = '11px ' + FONT;
+  ctx.textAlign = chuckRight ? 'right' : 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('патрон', cx + dir * 12, h - foot + 2);
+
+  function ext(z, r, yDim) {
+    ctx.beginPath();
+    ctx.moveTo(X(z), Y(r) - 3);
+    ctx.lineTo(X(z), yDim - 4);
+    ctx.stroke();
+  }
+
+  function drawDim(x1, x2, y, o, hit) {
+    if (x2 - x1 < 8) return;
+    const m = blockMetrics(ctx, o);
+    ctx.strokeStyle = o.color || INK;
+    ctx.fillStyle = o.color || INK;
+    ctx.lineWidth = o.hot ? 1.6 : 1;
+    const mid = (x1 + x2) / 2;
+    const gap = x2 - x1 > m.w + 18;
+    ctx.beginPath();
+    if (gap) {
+      ctx.moveTo(x1, y);
+      ctx.lineTo(mid - m.w / 2 - 3, y);
+      ctx.moveTo(mid + m.w / 2 + 3, y);
+      ctx.lineTo(x2, y);
+    } else {
+      ctx.moveTo(x1, y);
+      ctx.lineTo(x2, y);
+    }
+    ctx.stroke();
+    arrow(ctx, x1, y, 1);
+    arrow(ctx, x2, y, -1);
+    const yText = gap ? y : y - 12;
+    paintBlock(ctx, mid - m.w / 2, yText, o, m);
+    hits.push({ ...hit, x: mid - m.w / 2 - 6, y: yText - 14, w: m.w + 12, h: 28 });
+  }
+
+  const partTop = cy - rMax * scaleR;
+  const laneY = (lane) => partTop - 16 - lane * 24;
+
+  const lengthBlocks = part.steps.map((s, i) => {
+    const st = solved.steps[i];
+    const hot = sel && sel.kind === 'step' && sel.index === i && String(sel.field || '').startsWith('len');
+    if (st.lenSource === 'rest' && st.len != null) {
+      return {
+        text: smartFmt(st.len),
+        es: st.lenTol ? st.lenTol.es : 0,
+        ei: st.lenTol ? st.lenTol.ei : 0,
+        dec: st.lenTol ? st.lenTol.dec : 1,
+        ref: true,
+        tech: false,
+        color: REST,
+        px: 13,
+        hot,
+      };
+    }
+    if (st.lenSource === 'draw') {
+      return {
+        text: fmtDec(s.len, s.lenDec),
+        es: s.lenTol ? s.lenTol.es : null,
+        ei: s.lenTol ? s.lenTol.ei : null,
+        dec: s.lenTol ? s.lenTol.dec : 1,
+        ref: false,
+        tech: !!s.lenTech,
+        color: INK,
+        px: 13,
+        hot,
+      };
+    }
+    return {
+      text: s.lenMode === 'rest' ? 'остаток' : '?',
+      es: null,
+      ei: null,
+      ref: s.lenMode === 'rest',
+      tech: false,
+      color: s.lenMode === 'rest' ? REST : '#6a645b',
+      px: 12,
+      hot,
+    };
+  });
+
+  const used = [];
+  lengthBlocks.forEach((block, i) => {
+    const m = blockMetrics(ctx, block);
+    const mid = X(z0s[i] + lens[i] / 2);
+    let lane = 0;
+    let guard = 0;
+    while (
+      used.some((u) => u.lane === lane && !(mid + m.w / 2 < u.x0 || mid - m.w / 2 > u.x1)) &&
+      guard < 4
+    ) {
+      lane++;
+      guard++;
+    }
+    used.push({ lane, x0: mid - m.w / 2 - 4, x1: mid + m.w / 2 + 4 });
+    const y = laneY(lane);
+    const rL = i === 0 ? rs[0] : Math.max(rs[i - 1], rs[i]);
+    const rR = i === n - 1 ? rs[n - 1] : Math.max(rs[i], rs[i + 1]);
+    ctx.strokeStyle = block.color;
+    ext(z0s[i], rL, y);
+    ext(z0s[i] + lens[i], rR, y);
+    drawDim(X(z0s[i]), X(z0s[i] + lens[i]), y, block, { kind: 'step', index: i, field: 'len' });
+  });
+
+  if (solved.overall && solved.overall.len != null) {
+    const ov = part.overall;
+    const computed = solved.overall.source === 'sum';
+    const block = {
+      text: computed ? smartFmt(solved.overall.len) : fmtDec(ov.len, ov.lenDec),
+      es: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.es : ov.tol.es) : null,
+      ei: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.ei : ov.tol.ei) : null,
+      dec: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.dec : ov.tol.dec) : 1,
+      ref: computed,
+      tech: !!(ov && ov.tech) && !computed,
+      color: computed ? REST : INK,
+      px: 13,
+      hot: sel && sel.kind === 'overall',
+    };
+    if (!block.es && block.es !== 0) block.es = null;
+    const topLane = used.reduce((m, u) => Math.max(m, u.lane), -1) + 1;
+    const y = laneY(topLane);
+    ctx.strokeStyle = block.color;
+    ext(0, rs[0], y);
+    ext(zSum, rs[n - 1], y);
+    drawDim(X(0), X(zSum), y, block, { kind: 'overall', field: 'len' });
+  }
+
+  part.steps.forEach((s, i) => {
+    const block = {
+      text: 'Ø' + (s.d == null ? '?' : fmtDec(s.d, s.dDec == null ? 1 : s.dDec)),
+      es: s.tol ? s.tol.es : null,
+      ei: s.tol ? s.tol.ei : null,
+      dec: s.tol && s.tol.dec != null ? s.tol.dec : 3,
+      ref: !!s.ref,
+      tech: !!s.tech,
+      color: INK,
+      px: 13,
+      hot: sel && sel.kind === 'step' && sel.index === i && (sel.field === 'd' || sel.field === 'es' || sel.field === 'ei'),
+    };
+    const m = blockMetrics(ctx, block);
+    const mid = X(z0s[i] + lens[i] / 2);
+    const y = Y(-rs[i]) + 15;
+    paintBlock(ctx, mid - m.w / 2, y, block, m);
+    hits.push({ kind: 'step', index: i, field: 'd', x: mid - m.w / 2 - 4, y: y - 12, w: m.w + 8, h: 24 });
+    hits.push({
+      kind: 'step',
+      index: i,
+      field: 'd',
+      x: X(z0s[i]),
+      y: Y(rs[i]),
+      w: Math.max(8, X(z0s[i] + lens[i]) - X(z0s[i])),
+      h: rs[i] * scaleR * 2,
+    });
+  });
+
+  for (let i = 0; i < n - 1; i++) {
+    const f = part.steps[i].fillet;
+    if (!(f > 0)) continue;
+    const z = z0s[i] + lens[i];
+    const rSmall = Math.min(rs[i], rs[i + 1]);
+    const px = X(z);
+    const py = Y(rSmall);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1;
+    const yLabel = (Y(rs[i]) + Y(rs[i + 1])) / 2;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + 12, yLabel);
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = '600 12px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const rText = 'R' + fmtDec(f, part.steps[i].filletDec == null ? 1 : part.steps[i].filletDec);
+    ctx.fillText(rText, px + 14, yLabel);
+    hits.push({ kind: 'step', index: i, field: 'fillet', x: px + 8, y: yLabel - 12, w: 46, h: 24 });
+  }
+
+  const anyRef = part.steps.some((s) => s.ref) || solved.steps.some((s) => s.lenSource === 'rest') || (solved.overall && solved.overall.source === 'sum');
+  if (anyRef) {
+    ctx.fillStyle = '#3e3a34';
+    ctx.font = '11px ' + FONT;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    const rest = solved.steps.some((s) => s.lenSource === 'rest');
+    ctx.fillText(rest ? '* справочный. Синий размер посчитан — на чертеже его нет.' : '* размер для справок', 8, h - 5);
+  }
+
+  return hits;
+}

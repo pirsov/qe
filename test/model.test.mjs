@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep } from '../src/model.js';
+import { buildGcode, finishMoves } from '../src/gcode.js';
+
+test('допуск IT и посадки h/H не путают вал с отверстием', () => {
+  assert.equal(itMm(10.5, 7), 0.018);
+  assert.equal(itMm(10, 7), 0.015);
+  assert.equal(itMm(18, 7), 0.018);
+  assert.equal(itMm(18.3, 7), 0.021);
+  const h = fitTol(10.5, 'h7');
+  assert.equal(h.es, 0);
+  assert.equal(h.ei, -0.018);
+  const H = fitTol(10.5, 'H7');
+  assert.equal(H.es, 0.018);
+  assert.equal(H.ei, 0);
+});
+
+test('пример с фото: остаток 45, поле 44,6…45, держать середины', () => {
+  const solved = solve(exampleFromPhoto());
+  const big = solved.steps[0];
+  const small = solved.steps[1];
+  assert.equal(big.lenSource, 'draw');
+  assert.equal(big.len, 85);
+  assert.equal(small.lenSource, 'rest');
+  assert.equal(small.len, 45);
+  assert.equal(small.lenLimits.min, 44.6);
+  assert.equal(small.lenLimits.max, 45);
+  assert.equal(small.lenLimits.mid, 44.8);
+  assert.equal(big.lenLimits.mid, 85.1);
+  assert.equal(solved.overall.hold, 129.9);
+  assert.equal(small.stockSide, 3.9);
+  assert.equal(small.passes, 4);
+  assert.equal(big.stockSide, 0);
+  assert.equal(big.machined, false);
+  assert.equal(solved.cycle.u, 0.08);
+  assert.equal(smartFmt(small.lenLimits.mid), '44,8');
+  const codes = solved.issues.map((i) => i.code);
+  assert.ok(codes.includes('rest'));
+  assert.ok(codes.includes('finish-u'));
+  assert.ok(codes.includes('ld'));
+  assert.ok(codes.includes('nose'));
+  assert.ok(codes.includes('ref-d'));
+  assert.ok(codes.includes('stock'));
+  assert.ok(!codes.includes('reverse'));
+  assert.ok(!codes.includes('sharp'));
+  const rest = solved.issues.find((i) => i.code === 'rest');
+  assert.match(rest.text, /44,8/);
+  assert.match(rest.text, /На чертеже этой длины нет/);
+});
+
+test('остаток не требуют вводить, пока нет общей длины', () => {
+  const p = exampleFromPhoto();
+  p.overall = null;
+  const solved = solve(p);
+  assert.equal(solved.steps[1].len, null);
+  assert.ok(solved.issues.some((i) => i.code === 'rest-needs-overall'));
+});
+
+test('отрицательный остаток — ошибка, а не молчаливая длина', () => {
+  const p = exampleFromPhoto();
+  p.steps[0].len = 140;
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'rest-negative'));
+});
+
+test('два остатка нельзя', () => {
+  const p = exampleFromPhoto();
+  p.steps[0].lenMode = 'rest';
+  p.steps[0].len = null;
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'rest-many' && i.level === 'error'));
+});
+
+test('все длины с чертежа дают общую суммой', () => {
+  const p = emptyPart();
+  const a = newStep(p);
+  a.d = 20;
+  a.lenMode = 'draw';
+  a.len = 40;
+  a.lenTol = { es: 0.1, ei: -0.1, dec: 1 };
+  const b = newStep(p);
+  b.d = 12;
+  b.lenMode = 'draw';
+  b.len = 25;
+  b.lenDec = 0;
+  p.steps = [a, b];
+  const solved = solve(p);
+  assert.equal(solved.overall.source, 'sum');
+  assert.equal(solved.overall.len, 65);
+  assert.equal(solved.overall.tol.es, 0.1);
+  assert.equal(solved.overall.tol.ei, -0.1);
+});
+
+test('сумма не равна общей — просят отметить остаток', () => {
+  const p = exampleFromPhoto();
+  p.steps[1].lenMode = 'draw';
+  p.steps[1].len = 50;
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'sum-mismatch'));
+});
+
+test('контур точит Ø10,5, галтель и выход на справочный Ø18,3', () => {
+  const part = exampleFromPhoto();
+  const solved = solve(part);
+  const { moves, note } = finishMoves(part, solved);
+  assert.equal(note || '', '');
+  assert.ok(moves.length >= 3);
+  const xs = moves.map((m) => m.x);
+  assert.ok(xs.includes(10.5));
+  assert.ok(xs.includes(18.3));
+  const arc = moves.find((m) => m.t === 'arc');
+  assert.ok(arc);
+  assert.equal(arc.cw, true);
+  assert.equal(arc.r, 0.3);
+  assert.equal(arc.z, -44.8);
+  assert.equal(arc.x, 11.1);
+  const alongStock = moves.some((m) => m.x === 18.3 && m.z < -50);
+  assert.equal(alongStock, false);
+  const gcode = buildGcode(part).text;
+  assert.match(gcode, /G71/);
+  assert.match(gcode, /G70/);
+  assert.match(gcode, /G96/);
+  assert.match(gcode, /G02 X11\.100 Z-44\.800 R0\.300/);
+  assert.match(gcode, /U0\.080/);
+  assert.doesNotMatch(gcode, /Z-129\.900/);
+  assert.match(gcode, /129\.900/);
+});
+
+test('патрон на тонком конце — цикл не строится', () => {
+  const part = exampleFromPhoto();
+  part.settings.chuck = 'right';
+  const solved = solve(part);
+  assert.ok(solved.issues.some((i) => i.code === 'reverse'));
+  const g = buildGcode(part);
+  assert.match(g.note, /Патрон|патрон|сужается/);
+  assert.doesNotMatch(g.text, /G71/);
+});
