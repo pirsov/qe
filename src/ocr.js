@@ -8,15 +8,49 @@ function modelUrl(file) {
   return new URL(file, document.baseURI).href;
 }
 
+function b64ToU8(b64) {
+  const step = 1048576;
+  const pads = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  const out = new Uint8Array((b64.length >> 2) * 3 - pads);
+  let at = 0;
+  for (let i = 0; i < b64.length; i += step) {
+    const bin = atob(b64.slice(i, Math.min(b64.length, i + step)));
+    for (let j = 0; j < bin.length; j++) out[at++] = bin.charCodeAt(j);
+  }
+  return out;
+}
+
+async function gunzip(bytes) {
+  if (typeof DecompressionStream !== 'function') throw new Error('движок');
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
 function session() {
   if (sessionPromise) return sessionPromise;
   sessionPromise = (async () => {
     if (typeof ort === 'undefined') throw new Error('движок');
-    ort.env.wasm.wasmPaths = modelUrl('vendor/');
     ort.env.wasm.numThreads = 1;
-    const res = await fetch(modelUrl('models/rec.onnx'));
-    if (!res.ok) throw new Error('модель');
-    const buf = await res.arrayBuffer();
+    ort.env.wasm.proxy = false;
+    if (typeof TOKAR_WASM_GZ === 'string' && typeof TOKAR_ORT_MJS === 'string') {
+      const wasm = await gunzip(b64ToU8(TOKAR_WASM_GZ));
+      const wasmUrl = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
+      const marker = '(new URL("ort-wasm-simd-threaded.wasm",import.meta.url)).href';
+      let glue = new TextDecoder().decode(b64ToU8(TOKAR_ORT_MJS));
+      if (!glue.includes(marker)) throw new Error('движок');
+      glue = glue.replace(marker, JSON.stringify(wasmUrl));
+      ort.env.wasm.wasmBinary = wasm;
+      ort.env.wasm.wasmPaths = { mjs: URL.createObjectURL(new Blob([glue], { type: 'text/javascript' })), wasm: wasmUrl };
+    } else {
+      ort.env.wasm.wasmPaths = modelUrl('vendor/');
+    }
+    let buf;
+    if (typeof TOKAR_MODEL === 'string') buf = b64ToU8(TOKAR_MODEL).buffer;
+    else {
+      const res = await fetch(modelUrl('models/rec.onnx'));
+      if (!res.ok) throw new Error('модель');
+      buf = await res.arrayBuffer();
+    }
     return ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
   })().catch((err) => {
     sessionPromise = null;
@@ -183,6 +217,7 @@ export async function readPhoto(bitmap, onStatus) {
   let bestScore = -1;
   for (let turn = 0; turn < 4; turn++) {
     if (onStatus) onStatus('Читаю чертёж, сторона ' + (turn + 1) + ' из 4…');
+    await new Promise((resolve) => setTimeout(resolve, 0));
     const labels = await readOrientation(cur.ink, cur.w, cur.h);
     const score = orientScore(labels);
     if (score > bestScore) {

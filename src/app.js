@@ -899,19 +899,41 @@ async function copyCode() {
   }, 1200);
 }
 
+async function loadPhoto(file) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      return await createImageBitmap(file);
+    } catch (err) {}
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('фото'));
+      img.src = url;
+    });
+    return { image: img, url };
+  } catch (err) {
+    URL.revokeObjectURL(url);
+    throw err;
+  }
+}
+
 async function onPhoto(file) {
   if (!file) return;
   if (part.steps.length && !confirm('Заменить деталь тем, что на снимке?')) return;
   scanHint = 'Читаю чертёж…';
   closeSheet();
   render();
+  let photo = null;
   try {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    const labels = await readPhoto(bmp, (text) => {
+    photo = await loadPhoto(file);
+    const bitmap = photo.image || photo;
+    const labels = await readPhoto(bitmap, (text) => {
       scanHint = text;
       render();
     });
-    bmp.close();
     const built = labelsToPart(labels);
     if (!built.steps.length) {
       scanHint = built.notes[0] || 'На снимке не разобрал диаметры.';
@@ -938,8 +960,13 @@ async function onPhoto(file) {
     syncBuf();
     render();
   } catch (err) {
-    scanHint = 'Снимок не прочитался. Откройте страницу вместе с папкой программы и снимите чертёж ещё раз.';
+    scanHint = String(err && err.message) === 'фото'
+      ? 'Фото не открылось. Снимите чертёж ещё раз.'
+      : 'Снимок не прочитался. Снимите лист целиком, без блика и без пальца.';
     render();
+  } finally {
+    if (photo && photo.close) photo.close();
+    if (photo && photo.url) URL.revokeObjectURL(photo.url);
   }
 }
 

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 const files = ['src/model.js', 'src/gcode.js', 'src/draw.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
 let js = '';
@@ -8,6 +9,19 @@ for (const file of files) {
   code = code.replace(/^export /gm, '');
   js += '\n' + code.trim() + '\n';
 }
-const html = fs.readFileSync('src/template.html', 'utf8').replace('/*JS*/', js);
+
+const wasmGz = zlib.gzipSync(fs.readFileSync('vendor/ort-wasm-simd-threaded.wasm'));
+const mjs = fs.readFileSync('vendor/ort-wasm-simd-threaded.mjs');
+const model = fs.readFileSync('models/rec.onnx');
+const prelude =
+  'var TOKAR_WASM_GZ=' + JSON.stringify(wasmGz.toString('base64')) + ';\n' +
+  'var TOKAR_ORT_MJS=' + JSON.stringify(mjs.toString('base64')) + ';\n' +
+  'var TOKAR_MODEL=' + JSON.stringify(model.toString('base64')) + ';\n';
+js = prelude + js;
+
+const ort = fs.readFileSync('vendor/ort.wasm.min.js', 'utf8');
+let html = fs.readFileSync('src/template.html', 'utf8');
+if (!html.includes('/*ORT*/') || !html.includes('/*JS*/')) throw new Error('в шаблоне нет мест для сборки');
+html = html.replace('/*ORT*/', () => ort).replace('/*JS*/', () => js);
 fs.writeFileSync('index.html', html);
 console.log('index.html', html.length);
