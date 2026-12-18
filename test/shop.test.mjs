@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { emptyPart, exampleFromPhoto, newStep } from '../src/model.js';
+import { shopTurnPlan } from '../src/shop.js';
+import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
+
+test('универсал на стали 45: начерно, стой термо, чистовая', () => {
+  const cards = shopTurnPlan(exampleFromPhoto());
+  const kinds = cards.map((c) => c.kind);
+  assert.equal(kinds[0], 'clamp');
+  assert.ok(cards.some((c) => c.kind === 'face'));
+  assert.ok(cards.some((c) => c.kind === 'pull' && /5 мм/.test(c.size)));
+  assert.ok(cards.some((c) => /Центровочное А3/.test(c.title)));
+  assert.ok(cards.some((c) => c.kind === 'turn' && /12,9/.test(c.size)));
+  assert.ok(cards.some((c) => c.kind === 'stop'));
+  assert.ok(cards.some((c) => c.kind === 'wait'));
+  assert.ok(cards.some((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line)));
+  assert.ok(cards.some((c) => /получится Ra/.test((c.hint || '') + (c.line || '') + (c.mode || ''))));
+  assert.equal(cards[cards.length - 1].kind, 'check');
+  assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
+});
+
+test('Иж 1И611П: обороты из коробки, подача из таблицы', () => {
+  assert.equal(IZH_N[0], 20);
+  assert.equal(IZH_N[IZH_N.length - 1], 2000);
+  assert.equal(izhPickN(150, 40).n, 1250);
+  assert.equal(izhPickN(150, 5).n, 2000);
+  assert.equal(izhPickN(150, 5).maxed, true);
+  assert.equal(izhPickS(0.18, 'z', false).s, 0.16);
+  assert.equal(izhPickS(0.05, 'z', true).s, 0.05);
+  const cards = shopTurnPlan(exampleFromPhoto());
+  const face = cards.find((c) => c.kind === 'face');
+  assert.ok(face);
+  assert.match(face.mode, /скорость /);
+  assert.match(face.mode, /подача Иж поперёк /);
+  assert.match(face.hint, /Иж/);
+  const ctr = cards.find((c) => /Центровочное/.test(c.title));
+  assert.ok(ctr);
+  assert.match(ctr.mode, /скорость /);
+  assert.match(ctr.mode, /подача Иж /);
+  assert.doesNotMatch(ctr.mode, /\bn |\bS /);
+  const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line));
+  assert.ok(fin);
+  assert.match(fin.mode, /скорость 2000/);
+  assert.match(fin.mode, /глубина 0,3/);
+  assert.match(fin.mode, /подача Иж /);
+  assert.match(fin.hint, /коробка до 2000|Иж/);
+});
+
+test('на Ø40 Иж ставит 1250, не 2000', () => {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = 'st45';
+  p.settings.sigma = 600;
+  const s = newStep(p);
+  s.d = 40;
+  s.len = 25;
+  s.lenMode = 'draw';
+  p.steps.push(s);
+  p.overall = { len: 25, lenDec: 0 };
+  const cards = shopTurnPlan(p);
+  const turn = cards.find((c) => c.kind === 'turn');
+  assert.ok(turn);
+  assert.match(turn.mode, /скорость 1250/);
+  assert.match(turn.mode, /подача Иж /);
+  assert.doesNotMatch(turn.mode, /макс/);
+});
+
+test('Ст3 пруток: зажим 3Ø, вытяжка на 5 мм, бабка, обороты Иж', () => {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = 'st3';
+  p.settings.backCenter = true;
+  p.tech = {
+    auto: false,
+    ops: [
+      { id: 't1', kind: 'turn', title: 'Токарная черновая' },
+      { id: 't2', kind: 'turn', title: 'Токарная чистовая' },
+    ],
+  };
+  const a = newStep(p);
+  a.d = 19;
+  a.lenMode = 'rest';
+  const b = newStep(p);
+  b.d = 10;
+  b.len = 84;
+  b.lenMode = 'draw';
+  p.steps.push(a, b);
+  p.overall = { len: 130, lenDec: 0 };
+  const cards = shopTurnPlan(p);
+  const clamp = cards[0];
+  assert.equal(clamp.kind, 'clamp');
+  assert.match(clamp.title, /3Ø/);
+  assert.match(clamp.line, /не зажимаю/);
+  const pull = cards.find((c) => c.kind === 'pull');
+  assert.ok(pull);
+  assert.match(pull.size, /5 мм/);
+  assert.match(pull.line, /Бабка/);
+  const d19 = cards.find((c) => c.kind === 'turn' && /19/.test(c.size));
+  const d10 = cards.find((c) => c.kind === 'turn' && /Ø10\b/.test(c.size) && /держи/.test(c.line));
+  assert.ok(d19);
+  assert.ok(d10);
+  assert.match(d19.mode, /скорость 2000/);
+  assert.match(d19.mode, /подача Иж /);
+  assert.match(d10.mode, /скорость 2000/);
+  assert.match(d10.hint, /Иж/);
+  assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
+});
+
+test('нержавейка без термо — точить в размер, без стой', () => {
+  const p = exampleFromPhoto();
+  p.settings.metal = '12x18';
+  p.tech = { ops: [], auto: true };
+  const cards = shopTurnPlan(p);
+  assert.ok(!cards.some((c) => c.kind === 'stop'));
+  const turns = cards.filter((c) => c.kind === 'turn');
+  assert.ok(turns.length >= 1);
+  assert.ok(turns.every((c) => /10,5/.test(c.size)));
+});

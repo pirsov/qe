@@ -1,0 +1,3 @@
+Recognition model ch_PP-OCRv4_rec_infer.onnx
+Copyright PaddlePaddle Authors. Apache License 2.0.
+Packaged by RapidOCR. Used here only to read dimension text from a shop drawing photo.
