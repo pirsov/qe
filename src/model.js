@@ -598,8 +598,15 @@ export function solve(part) {
   const dMin = steps.reduce((m, s) => (s.d != null && (m == null || s.d < m) ? s.d : m), null);
   const L = solved.overall ? solved.overall.len : null;
   solved.ld = L && dMin ? L / dMin : null;
+  const back = !!(part.settings && part.settings.backCenter);
+  if (back) {
+    issues.push({
+      level: 'info',
+      code: 'center',
+      text: 'Задний центр стоит на свободном торце. Подрезку не доводить до оси, центр не зарезать.',
+    });
+  }
   if (solved.ld && solved.ld > 4) {
-    const back = !!(part.settings && part.settings.backCenter);
     const ldTxt = (Math.round(solved.ld * 10) / 10).toFixed(1).replace('.', ',');
     if (!back && solved.ld > 4) {
       issues.push({

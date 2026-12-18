@@ -44,6 +44,7 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   assert.ok(codes.includes('stock'));
   assert.ok(!codes.includes('reverse'));
   assert.ok(!codes.includes('sharp'));
+  assert.ok(!codes.includes('center'));
   const rest = solved.issues.find((i) => i.code === 'rest');
   assert.match(rest.text, /44,8/);
   assert.match(rest.text, /На чертеже этой длины нет/);
@@ -125,6 +126,20 @@ test('контур точит Ø10,5, галтель и выход на спра
   assert.match(gcode, /U0\.080/);
   assert.doesNotMatch(gcode, /Z-129\.900/);
   assert.match(gcode, /129\.900/);
+});
+
+test('задний центр садится на свободный торец и подрезка не идёт до оси', () => {
+  const part = exampleFromPhoto();
+  part.settings.backCenter = true;
+  const solved = solve(part);
+  const codes = solved.issues.map((i) => i.code);
+  assert.ok(codes.includes('center'));
+  assert.ok(codes.includes('ld-long'));
+  assert.ok(!codes.includes('ld'));
+  const g = buildGcode(part).text;
+  assert.match(g, /задний центр/);
+  assert.match(g, /G01 X4\.000/);
+  assert.doesNotMatch(g, /X-0\.800/);
 });
 
 test('патрон на тонком конце — цикл не строится', () => {
