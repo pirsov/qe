@@ -1711,7 +1711,7 @@ function drawPart(canvas, part, solved, sel) {
       es: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.es : ov.tol.es) : null,
       ei: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.ei : ov.tol.ei) : null,
       dec: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.dec : ov.tol.dec) : 1,
-      ref: computed,
+      ref: computed || !!(ov && ov.ref),
       tech: !!(ov && ov.tech) && !computed,
       color: computed ? REST : INK,
       px: 13,
@@ -2001,6 +2001,55 @@ function groupLines(boxes) {
   return out;
 }
 
+function gapCut(hist, minGap) {
+  let best = null;
+  let x = 0;
+  while (x < hist.length) {
+    if (hist[x] > 2) {
+      x++;
+      continue;
+    }
+    const x0 = x;
+    while (x < hist.length && hist[x] <= 2) x++;
+    const gap = x - x0;
+    if (gap >= minGap && x0 > 6 && x < hist.length - 6 && (!best || gap > best.gap)) {
+      best = { at: x0, end: x, gap };
+    }
+  }
+  return best;
+}
+
+function splitSparse(ink, w, line) {
+  const bw = line.x1 - line.x0 + 1;
+  const bh = line.y1 - line.y0 + 1;
+  if (bw < 100 || bh < 100) return [line];
+  const col = new Uint16Array(bw);
+  const row = new Uint16Array(bh);
+  for (let y = 0; y < bh; y++) {
+    const src = (line.y0 + y) * w + line.x0;
+    for (let x = 0; x < bw; x++) {
+      if (!ink[src + x]) continue;
+      col[x]++;
+      row[y]++;
+    }
+  }
+  const cutX = gapCut(col, 4);
+  const cutY = gapCut(row, 4);
+  const cut = cutX && (!cutY || cutX.gap >= cutY.gap) ? { axis: 'x', cut: cutX } : cutY ? { axis: 'y', cut: cutY } : null;
+  if (!cut) return [line];
+  const parts = [];
+  if (cut.axis === 'x') {
+    parts.push({ x0: line.x0, y0: line.y0, x1: line.x0 + cut.cut.at - 1, y1: line.y1, area: line.area });
+    parts.push({ x0: line.x0 + cut.cut.end, y0: line.y0, x1: line.x1, y1: line.y1, area: line.area });
+  } else {
+    parts.push({ x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y0 + cut.cut.at - 1, area: line.area });
+    parts.push({ x0: line.x0, y0: line.y0 + cut.cut.end, x1: line.x1, y1: line.y1, area: line.area });
+  }
+  const kept = parts.filter((p) => p.x1 - p.x0 >= 12 && p.y1 - p.y0 >= 12);
+  if (kept.length < 2) return [line];
+  return kept.flatMap((p) => splitSparse(ink, w, p)).slice(0, 4);
+}
+
 // Подписи с чертежа → ступени. Числа, которые распознавание не удержало, сюда не дописываются.
 
 function techOf(text) {
@@ -2029,13 +2078,26 @@ function devValue(raw) {
 
 function pullDevs(text) {
   const devs = [];
-  const rest = text.replace(/([+*-])\s*(\d+(?:[.,]\d+)?)/g, (full, sign, raw) => {
+  const src = text.replace(/±\s*(\d+(?:[.,]\d+)?)/g, (full, raw) => {
+    const v = devValue(raw);
+    if (!(v > 0 && v <= 2)) return full;
+    devs.push({ sign: 1, v }, { sign: -1, v });
+    return ' ';
+  });
+  const rest = src.replace(/([+*-])\s*(\d+(?:[.,]\d+)?)/g, (full, sign, raw) => {
     const v = devValue(raw);
     if (!(v > 0 && v <= 2)) return full;
     devs.push({ sign: sign === '-' ? -1 : 1, v });
     return ' ';
   });
   return { rest, devs };
+}
+
+function tidy(text) {
+  let s = String(text);
+  s = s.replace(/(?<=\d)\s*[cCсС]\s*(?=\d)/g, ',');
+  s = s.replace(/^[9pqoOdDgG]\s*(?=\d\s*[,.]\s*\d)/, 'Ø');
+  return s;
 }
 
 function tolOf(devs) {
@@ -2061,13 +2123,13 @@ function measure(text) {
 }
 
 function parseLabel(text, score) {
-  const raw = String(text || '').trim();
+  const raw = tidy(String(text || '')).trim();
   if (!raw || isFootnote(raw)) return null;
   const tech = techOf(raw);
   const { rest, devs } = pullDevs(stripTech(raw));
   const body = rest.replace(/\s+/g, ' ').trim();
   const fillet = /^r(?:o|0|\s)*[,.]?\s*\d/i.test(body);
-  const diameter = /^(?:[pрфφø⌀$]|g(?=\d))/i.test(body);
+  const prefix = /^(?:[pрфφø⌀$Ø]|g(?=\d))/i.test(body);
   const star = /\*/.test(body);
   let found = null;
   if (fillet) {
@@ -2080,6 +2142,7 @@ function parseLabel(text, score) {
     }
   } else found = measure(body);
   if (!found) return null;
+  const diameter = prefix || (found.dec > 0 && star && !tech);
   if (!fillet && !diameter && found.dec === 0 && found.n < 10 && !devs.length && !tech) return null;
   if (!fillet && !diameter && (score || 0) < 0.85 && found.dec === 0 && found.n < 20 && !devs.length && !tech) return null;
   const kind = fillet ? 'fillet' : diameter ? 'd' : 'len';
@@ -2089,8 +2152,40 @@ function parseLabel(text, score) {
     dec: found.dec,
     tol: kind === 'fillet' ? null : tolOf(devs),
     tech: kind === 'fillet' ? false : tech,
-    ref: kind === 'd' && star,
+    ref: star && (kind === 'd' || kind === 'len'),
   };
+}
+
+function lenBounds(len) {
+  const es = len.tol ? len.tol.es : 0;
+  const ei = len.tol ? len.tol.ei : 0;
+  return { min: len.n + ei, max: len.n + es };
+}
+
+function lenDiff(a, b, direct) {
+  const A = lenBounds(a);
+  const B = lenBounds(b);
+  const n = Math.round((a.n - b.n) * 1000) / 1000;
+  const es = Math.round((A.max - B.min - n) * 1000) / 1000;
+  const ei = Math.round((A.min - B.max - n) * 1000) / 1000;
+  const tol = Math.abs(es) > 0.0005 || Math.abs(ei) > 0.0005 ? { es, ei, dec: 1 } : null;
+  return { n, dec: tol ? 1 : a.dec || 0, tol, tech: direct ? !!a.tech : false, x: a.x };
+}
+
+function chainLayout(lengths, diams) {
+  if (lengths.length !== diams.length || lengths.length < 2) return null;
+  const sorted = lengths.slice().sort((a, b) => a.n - b.n);
+  const biggest = sorted[sorted.length - 1];
+  const others = sorted.slice(0, -1);
+  const restSum = others.reduce((s, l) => s + l.n, 0);
+  if (biggest.n + 0.05 >= restSum) return null;
+  const marks = [{ n: 0, dec: 0, tol: null, tech: false, x: 0 }, ...sorted];
+  const segs = [];
+  for (let i = 1; i < marks.length; i++) segs.push(lenDiff(marks[i], marks[i - 1], i === 1));
+  if (segs.some((s) => !(s.n > 0.05))) return null;
+  const small = others[0];
+  const fromRight = Math.abs(small.x - diams[diams.length - 1].x) < Math.abs(small.x - diams[0].x);
+  return { overall: biggest, sections: fromRight ? segs.slice().reverse() : segs };
 }
 
 function labelsToPart(labels) {
@@ -2106,7 +2201,13 @@ function labelsToPart(labels) {
   const lengths = parsed.filter((p) => p.kind === 'len');
   let overall = null;
   let sections = lengths.slice();
-  if (lengths.length >= 2) {
+  let chained = false;
+  const chain = chainLayout(lengths, diams);
+  if (chain) {
+    overall = chain.overall;
+    sections = chain.sections;
+    chained = true;
+  } else if (lengths.length >= 2) {
     const biggest = lengths.reduce((a, b) => (a.n >= b.n ? a : b));
     const restSum = lengths.filter((l) => l !== biggest).reduce((s, l) => s + l.n, 0);
     if (biggest.n + 0.05 >= restSum) {
@@ -2114,7 +2215,7 @@ function labelsToPart(labels) {
       sections = lengths.filter((l) => l !== biggest);
     }
   }
-  sections.sort((a, b) => a.x - b.x);
+  if (!chained) sections.sort((a, b) => a.x - b.x);
 
   if (!diams.length) {
     return {
@@ -2153,13 +2254,26 @@ function labelsToPart(labels) {
   }
 
   if (fillets.length && steps.length > 1) {
-    steps[0].fillet = fillets[0].n;
-    steps[0].filletDec = fillets[0].dec;
+    const f = fillets[0];
+    let idx = 0;
+    let best = Infinity;
+    diams.forEach((d, i) => {
+      const dx = Math.abs(d.x - f.x);
+      if (dx < best) {
+        best = dx;
+        idx = i;
+      }
+    });
+    if (idx === steps.length - 1) idx -= 1;
+    steps[idx].fillet = f.n;
+    steps[idx].filletDec = f.dec;
   } else if (fillets.length === 1 && steps.length === 1) {
     notes.push('Галтель R' + String(fillets[0].n).replace('.', ',') + ' есть, а второй ступени нет — R некуда поставить.');
   }
 
-  if (sections.length && steps.length) {
+  if (chained) {
+    notes.push('Длины на чертеже идут цепочкой от одного торца. Ступени посчитал разностью, проверьте, с какого конца размер.');
+  } else if (sections.length && steps.length) {
     const named = sections.map((s) => String(s.n).replace('.', ',')).join(' и ');
     notes.push(
       'Длина ' + named + ' поставлена на ступени слева направо' + (overall ? ', ' + String(overall.n).replace('.', ',') + ' — общая' : '') + '. Если длина на другой ступени, перенесите её.'
@@ -2169,7 +2283,7 @@ function labelsToPart(labels) {
   return {
     steps,
     overall: overall
-      ? { len: overall.n, lenDec: overall.dec, tol: overall.tol, tech: overall.tech }
+      ? { len: overall.n, lenDec: overall.dec, tol: overall.tol, tech: overall.tech, ref: !!overall.ref }
       : null,
     notes,
   };
@@ -2340,21 +2454,23 @@ async function readOrientation(ink, w, h) {
     .slice(0, 18);
   const labels = [];
   for (const line of lines) {
-    const tall = line.y1 - line.y0 > (line.x1 - line.x0) * 1.15;
-    const upright = lineCanvas(ink, w, line, false);
-    const turned = lineCanvas(ink, w, line, true);
-    let got = await recCanvas(tall ? turned : upright);
-    if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-      got = better(got, await recCanvas(tall ? upright : turned));
+    for (const part of splitSparse(ink, w, line)) {
+      const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
+      const upright = lineCanvas(ink, w, part, false);
+      const turned = lineCanvas(ink, w, part, true);
+      let got = await recCanvas(tall ? turned : upright);
+      if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
+        got = better(got, await recCanvas(tall ? upright : turned));
+      }
+      if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
+      labels.push({
+        text: got.text,
+        score: got.score,
+        x: (part.x0 + part.x1) / 2,
+        y: (part.y0 + part.y1) / 2,
+        w: part.x1 - part.x0,
+      });
     }
-    if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
-    labels.push({
-      text: got.text,
-      score: got.score,
-      x: (line.x0 + line.x1) / 2,
-      y: (line.y0 + line.y1) / 2,
-      w: line.x1 - line.x0,
-    });
   }
   return labels;
 }

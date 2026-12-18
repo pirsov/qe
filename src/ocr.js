@@ -1,5 +1,5 @@
 import { REC_CHARS } from './charset.js';
-import { adaptiveInk, eraseRuns, rotCW, glyphs, groupLines } from './ink.js';
+import { adaptiveInk, eraseRuns, rotCW, glyphs, groupLines, splitSparse } from './ink.js';
 import { parseLabel } from './readDrawing.js';
 
 let sessionPromise = null;
@@ -167,21 +167,23 @@ async function readOrientation(ink, w, h) {
     .slice(0, 18);
   const labels = [];
   for (const line of lines) {
-    const tall = line.y1 - line.y0 > (line.x1 - line.x0) * 1.15;
-    const upright = lineCanvas(ink, w, line, false);
-    const turned = lineCanvas(ink, w, line, true);
-    let got = await recCanvas(tall ? turned : upright);
-    if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
-      got = better(got, await recCanvas(tall ? upright : turned));
+    for (const part of splitSparse(ink, w, line)) {
+      const tall = part.y1 - part.y0 > (part.x1 - part.x0) * 1.15;
+      const upright = lineCanvas(ink, w, part, false);
+      const turned = lineCanvas(ink, w, part, true);
+      let got = await recCanvas(tall ? turned : upright);
+      if (!(got.score >= 0.75 && digitCount(got.text) >= 2)) {
+        got = better(got, await recCanvas(tall ? upright : turned));
+      }
+      if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
+      labels.push({
+        text: got.text,
+        score: got.score,
+        x: (part.x0 + part.x1) / 2,
+        y: (part.y0 + part.y1) / 2,
+        w: part.x1 - part.x0,
+      });
     }
-    if (!got || got.score < 0.5 || !digitCount(got.text)) continue;
-    labels.push({
-      text: got.text,
-      score: got.score,
-      x: (line.x0 + line.x1) / 2,
-      y: (line.y0 + line.y1) / 2,
-      w: line.x1 - line.x0,
-    });
   }
   return labels;
 }

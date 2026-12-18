@@ -449,7 +449,7 @@ export function drawPart(canvas, part, solved, sel) {
       es: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.es : ov.tol.es) : null,
       ei: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.ei : ov.tol.ei) : null,
       dec: (computed ? solved.overall.tol : ov.tol) ? (computed ? solved.overall.tol.dec : ov.tol.dec) : 1,
-      ref: computed,
+      ref: computed || !!(ov && ov.ref),
       tech: !!(ov && ov.tech) && !computed,
       color: computed ? REST : INK,
       px: 13,

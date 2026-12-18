@@ -199,3 +199,52 @@ export function groupLines(boxes) {
   }
   return out;
 }
+
+function gapCut(hist, minGap) {
+  let best = null;
+  let x = 0;
+  while (x < hist.length) {
+    if (hist[x] > 2) {
+      x++;
+      continue;
+    }
+    const x0 = x;
+    while (x < hist.length && hist[x] <= 2) x++;
+    const gap = x - x0;
+    if (gap >= minGap && x0 > 6 && x < hist.length - 6 && (!best || gap > best.gap)) {
+      best = { at: x0, end: x, gap };
+    }
+  }
+  return best;
+}
+
+export function splitSparse(ink, w, line) {
+  const bw = line.x1 - line.x0 + 1;
+  const bh = line.y1 - line.y0 + 1;
+  if (bw < 100 || bh < 100) return [line];
+  const col = new Uint16Array(bw);
+  const row = new Uint16Array(bh);
+  for (let y = 0; y < bh; y++) {
+    const src = (line.y0 + y) * w + line.x0;
+    for (let x = 0; x < bw; x++) {
+      if (!ink[src + x]) continue;
+      col[x]++;
+      row[y]++;
+    }
+  }
+  const cutX = gapCut(col, 4);
+  const cutY = gapCut(row, 4);
+  const cut = cutX && (!cutY || cutX.gap >= cutY.gap) ? { axis: 'x', cut: cutX } : cutY ? { axis: 'y', cut: cutY } : null;
+  if (!cut) return [line];
+  const parts = [];
+  if (cut.axis === 'x') {
+    parts.push({ x0: line.x0, y0: line.y0, x1: line.x0 + cut.cut.at - 1, y1: line.y1, area: line.area });
+    parts.push({ x0: line.x0 + cut.cut.end, y0: line.y0, x1: line.x1, y1: line.y1, area: line.area });
+  } else {
+    parts.push({ x0: line.x0, y0: line.y0, x1: line.x1, y1: line.y0 + cut.cut.at - 1, area: line.area });
+    parts.push({ x0: line.x0, y0: line.y0 + cut.cut.end, x1: line.x1, y1: line.y1, area: line.area });
+  }
+  const kept = parts.filter((p) => p.x1 - p.x0 >= 12 && p.y1 - p.y0 >= 12);
+  if (kept.length < 2) return [line];
+  return kept.flatMap((p) => splitSparse(ink, w, p)).slice(0, 4);
+}
