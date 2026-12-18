@@ -71,7 +71,7 @@ const LAT = {
   j: 'ж',
 };
 
-function comma(n) {
+function metalComma(n) {
   const s = String(n);
   return s.replace('.', ',');
 }
@@ -1643,8 +1643,8 @@ export function parseGostMark(text) {
     const cr = n ? Number(n) / 10 : 1.5;
     return {
       kind: 'alloy',
-      text: 'Подшипниковая ШХ: углерод ~1 %, хром ' + comma(cr) + ' %. Точить только отожжённую.',
-      chem: 'C ~1,0; Cr ' + comma(cr),
+      text: 'Подшипниковая ШХ: углерод ~1 %, хром ' + metalComma(cr) + ' %. Точить только отожжённую.',
+      chem: 'C ~1,0; Cr ' + metalComma(cr),
     };
   }
   if (s[0] === 'у' && /\d/.test(s[1] || '')) {
@@ -1652,8 +1652,8 @@ export function parseGostMark(text) {
     const c = Number(n) / 10;
     return {
       kind: 'tool',
-      text: 'Инструментальная углеродистая У' + n + ': ' + comma(c) + ' % углерода. Точить отожжённую.',
-      chem: 'C ' + comma(c),
+      text: 'Инструментальная углеродистая У' + n + ': ' + metalComma(c) + ' % углерода. Точить отожжённую.',
+      chem: 'C ' + metalComma(c),
     };
   }
   if (s.startsWith('ст') && /\d/.test(s[2] || '')) {
@@ -1694,8 +1694,8 @@ export function parseGostMark(text) {
   }
   const c = Number(cm[1]) / 100;
   const rest = cm[2];
-  const parts = ['углерод ' + comma(c) + ' %'];
-  const chem = ['C ' + comma(c)];
+  const parts = ['углерод ' + metalComma(c) + ' %'];
+  const chem = ['C ' + metalComma(c)];
   const re = /([а-яё])(\d+(?:[.,]\d+)?)?/g;
   let m;
   let cr = 0;
@@ -1706,9 +1706,9 @@ export function parseGostMark(text) {
     const pct = m[2] ? Number(String(m[2]).replace(',', '.')) : info.def;
     if (info.el === 'Cr') cr = pct;
     if (info.el === 'Ni') ni = pct;
-    const shown = m[2] ? comma(pct) + ' %' : info.def >= 1 ? '~1 %' : 'малая доля';
+    const shown = m[2] ? metalComma(pct) + ' %' : info.def >= 1 ? '~1 %' : 'малая доля';
     parts.push(info.name + ' ' + shown);
-    chem.push(info.el + ' ' + (m[2] ? comma(pct) : '~' + comma(info.def)));
+    chem.push(info.el + ' ' + (m[2] ? metalComma(pct) : '~' + metalComma(info.def)));
   }
   if (calm) flags.push(calm);
   const extra = flags.length ? ', ' + flags.join(', ') : '';

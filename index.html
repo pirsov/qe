@@ -223,7 +223,12 @@
     line-height: 1.45;
     user-select: text;
     -webkit-user-select: text;
-    margin: 8px 0 0;
+    margin: 4px 0 10px;
+    padding: 10px 12px;
+    min-height: 4.5em;
+    background: var(--panel);
+    border-radius: 12px;
+    color: var(--txt);
   }
   #simBox {
     background: #f3efe4;
@@ -619,7 +624,7 @@ const THREAD_FAMILIES = [
   { id: 'pg', name: 'PG' },
 ];
 
-function comma(n) {
+function thComma(n) {
   const s = String(n);
   return s.replace('.', ',');
 }
@@ -706,7 +711,7 @@ function addMetric() {
     200: [6, 4],
   };
   for (const [d, p] of coarse) {
-    const ds = comma(d);
+    const ds = thComma(d);
     pushTh({
       id: 'M' + d + 'x' + p,
       family: 'metric',
@@ -733,7 +738,7 @@ function addMetric() {
         tpi: null,
         nomKey: 'M' + d,
         chip: 'M' + ds,
-        label: 'M' + ds + '×' + comma(fp),
+        label: 'M' + ds + '×' + thComma(fp),
         coarse: false,
         taper: 0,
       });
@@ -776,7 +781,7 @@ function addUn(family, rows, numbered) {
       tpi,
       nomKey: family + chip,
       chip,
-      label: chip + '−' + comma(tpi) + ' ' + family.toUpperCase(),
+      label: chip + '−' + thComma(tpi) + ' ' + family.toUpperCase(),
       coarse: coarse !== false,
       taper: 0,
     });
@@ -920,7 +925,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
       tpi: null,
       nomKey: 'Tr' + d,
       chip: 'Tr' + d,
-      label: 'Tr' + d + '×' + comma(p),
+      label: 'Tr' + d + '×' + thComma(p),
       coarse: true,
       taper: 0,
     });
@@ -935,7 +940,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
         tpi: null,
         nomKey: 'Tr' + d,
         chip: 'Tr' + d,
-        label: 'Tr' + d + '×' + comma(fp),
+        label: 'Tr' + d + '×' + thComma(fp),
         coarse: false,
         taper: 0,
       });
@@ -957,7 +962,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
     [48, 59.3, 1.588],
   ];
   for (const [nom, d, p] of pgs) {
-    const chip = 'PG' + comma(nom);
+    const chip = 'PG' + thComma(nom);
     pushTh({
       id: 'PG' + nom,
       family: 'pg',
@@ -1036,8 +1041,8 @@ function suggestThread(d, family) {
 function threadLabel(th) {
   if (!th) return 'резьба';
   if (th.label) return th.label;
-  if (th.family === 'metric') return 'M' + comma(th.d) + '×' + comma(th.pitch);
-  return 'P' + comma(th.pitch);
+  if (th.family === 'metric') return 'M' + thComma(th.d) + '×' + thComma(th.pitch);
+  return 'P' + thComma(th.pitch);
 }
 
 function threadGeom(th) {
@@ -1259,7 +1264,7 @@ const LAT = {
   j: 'ж',
 };
 
-function comma(n) {
+function metalComma(n) {
   const s = String(n);
   return s.replace('.', ',');
 }
@@ -2831,8 +2836,8 @@ function parseGostMark(text) {
     const cr = n ? Number(n) / 10 : 1.5;
     return {
       kind: 'alloy',
-      text: 'Подшипниковая ШХ: углерод ~1 %, хром ' + comma(cr) + ' %. Точить только отожжённую.',
-      chem: 'C ~1,0; Cr ' + comma(cr),
+      text: 'Подшипниковая ШХ: углерод ~1 %, хром ' + metalComma(cr) + ' %. Точить только отожжённую.',
+      chem: 'C ~1,0; Cr ' + metalComma(cr),
     };
   }
   if (s[0] === 'у' && /\d/.test(s[1] || '')) {
@@ -2840,8 +2845,8 @@ function parseGostMark(text) {
     const c = Number(n) / 10;
     return {
       kind: 'tool',
-      text: 'Инструментальная углеродистая У' + n + ': ' + comma(c) + ' % углерода. Точить отожжённую.',
-      chem: 'C ' + comma(c),
+      text: 'Инструментальная углеродистая У' + n + ': ' + metalComma(c) + ' % углерода. Точить отожжённую.',
+      chem: 'C ' + metalComma(c),
     };
   }
   if (s.startsWith('ст') && /\d/.test(s[2] || '')) {
@@ -2882,8 +2887,8 @@ function parseGostMark(text) {
   }
   const c = Number(cm[1]) / 100;
   const rest = cm[2];
-  const parts = ['углерод ' + comma(c) + ' %'];
-  const chem = ['C ' + comma(c)];
+  const parts = ['углерод ' + metalComma(c) + ' %'];
+  const chem = ['C ' + metalComma(c)];
   const re = /([а-яё])(\d+(?:[.,]\d+)?)?/g;
   let m;
   let cr = 0;
@@ -2894,9 +2899,9 @@ function parseGostMark(text) {
     const pct = m[2] ? Number(String(m[2]).replace(',', '.')) : info.def;
     if (info.el === 'Cr') cr = pct;
     if (info.el === 'Ni') ni = pct;
-    const shown = m[2] ? comma(pct) + ' %' : info.def >= 1 ? '~1 %' : 'малая доля';
+    const shown = m[2] ? metalComma(pct) + ' %' : info.def >= 1 ? '~1 %' : 'малая доля';
     parts.push(info.name + ' ' + shown);
-    chem.push(info.el + ' ' + (m[2] ? comma(pct) : '~' + comma(info.def)));
+    chem.push(info.el + ' ' + (m[2] ? metalComma(pct) : '~' + metalComma(info.def)));
   }
   if (calm) flags.push(calm);
   const extra = flags.length ? ', ' + flags.join(', ') : '';
@@ -4811,16 +4816,6 @@ function fromTail(part) {
   return !part.settings || part.settings.chuck !== 'right';
 }
 
-function stepOrder(n, tail) {
-  const idx = [];
-  if (tail) {
-    for (let i = n - 1; i >= 0; i--) idx.push(i);
-  } else {
-    for (let i = 0; i < n; i++) idx.push(i);
-  }
-  return idx;
-}
-
 function pushCard(cards, row) {
   cards.push({
     id: 'c' + (cards.length + 1),
@@ -4839,7 +4834,7 @@ function emitTurns(cards, part, solved, analysis, rough) {
   if (!n) return;
   const allow = rough ? analysis.allow.rough : 0;
   const tail = fromTail(part);
-  const order = stepOrder(n, tail);
+  const order = stepOrder(part);
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -5864,11 +5859,15 @@ function finishMoves(part, solved) {
   }
 
   const order = stepOrder(part);
-  const holdLen = (i) => solved.steps[i].lenLimits.mid;
+  const holdLen = (i) => {
+    const st = solved.steps[i];
+    if (st && st.lenLimits && st.lenLimits.mid != null) return st.lenLimits.mid;
+    return st && st.len;
+  };
   const holdD = (i) => {
     const s = steps[i];
-    if (s.d == null) return null;
-    return solved.steps[i].dHold;
+    if (!s || s.d == null) return null;
+    return solved.steps[i] && solved.steps[i].dHold;
   };
 
   for (const i of order) {
@@ -5887,6 +5886,7 @@ function finishMoves(part, solved) {
   });
 
   const first = placed[0];
+  if (!first) return { moves: [], note: 'Контур не собран.' };
   const cham = legs(chamferAtFree(part));
   let zCursor = 0;
 
@@ -11045,12 +11045,20 @@ function fillNotes() {
 function fillGcode() {
   const pre = document.getElementById('gcodePre');
   if (!pre) return;
-  const built = buildGcode(part);
-  pre.textContent = built.text;
   const note = document.getElementById('gcodeNote');
-  if (note && built.note) {
-    note.textContent = built.note;
-    note.hidden = false;
+  try {
+    const built = buildGcode(part);
+    pre.textContent = built.text || '(нет программы)';
+    if (note) {
+      note.textContent = built.note || '';
+      note.hidden = !built.note;
+    }
+  } catch (err) {
+    pre.textContent = '(не собрал УП)\n(' + (err && err.message ? err.message : String(err)) + ')';
+    if (note) {
+      note.textContent = 'Программа не собралась. Проверьте размеры.';
+      note.hidden = false;
+    }
   }
 }
 
@@ -11848,7 +11856,14 @@ function showSheet() {
     doc.value = String(resolveCut(part).doc).replace('.', ',');
     fillNotes();
   } else {
-    mountCutPanel(body);
+    const note = document.createElement('div');
+    note.id = 'gcodeNote';
+    note.className = 'note warn';
+    note.hidden = true;
+    body.appendChild(note);
+    const pre = document.createElement('pre');
+    pre.id = 'gcodePre';
+    body.appendChild(pre);
     const box = document.createElement('div');
     box.id = 'simBox';
     const canvas = document.createElement('canvas');
@@ -11859,13 +11874,7 @@ function showSheet() {
     bar.id = 'simBar';
     bar.innerHTML = '<button type="button" class="go" id="simGo" data-act="simstart">Запуск</button><button type="button" data-act="simreset">Сначала</button><span id="simStatus"></span>';
     body.appendChild(bar);
-    const note = document.createElement('div');
-    note.id = 'gcodeNote';
-    note.className = 'note warn';
-    body.appendChild(note);
-    const pre = document.createElement('pre');
-    pre.id = 'gcodePre';
-    body.appendChild(pre);
+    mountCutPanel(body);
     fillGcode();
     resetSim();
   }
@@ -11879,7 +11888,12 @@ function openSheet(name) {
 }
 
 async function copyCode() {
-  const text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
+  let text = '';
+  try {
+    text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
+  } catch (err) {
+    text = String(err && err.message ? err.message : err);
+  }
   const btn = document.getElementById('sheetAction');
   try {
     await navigator.clipboard.writeText(text);

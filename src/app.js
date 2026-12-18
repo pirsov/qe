@@ -1670,12 +1670,20 @@ function fillNotes() {
 function fillGcode() {
   const pre = document.getElementById('gcodePre');
   if (!pre) return;
-  const built = buildGcode(part);
-  pre.textContent = built.text;
   const note = document.getElementById('gcodeNote');
-  if (note && built.note) {
-    note.textContent = built.note;
-    note.hidden = false;
+  try {
+    const built = buildGcode(part);
+    pre.textContent = built.text || '(нет программы)';
+    if (note) {
+      note.textContent = built.note || '';
+      note.hidden = !built.note;
+    }
+  } catch (err) {
+    pre.textContent = '(не собрал УП)\n(' + (err && err.message ? err.message : String(err)) + ')';
+    if (note) {
+      note.textContent = 'Программа не собралась. Проверьте размеры.';
+      note.hidden = false;
+    }
   }
 }
 
@@ -2473,7 +2481,14 @@ function showSheet() {
     doc.value = String(resolveCut(part).doc).replace('.', ',');
     fillNotes();
   } else {
-    mountCutPanel(body);
+    const note = document.createElement('div');
+    note.id = 'gcodeNote';
+    note.className = 'note warn';
+    note.hidden = true;
+    body.appendChild(note);
+    const pre = document.createElement('pre');
+    pre.id = 'gcodePre';
+    body.appendChild(pre);
     const box = document.createElement('div');
     box.id = 'simBox';
     const canvas = document.createElement('canvas');
@@ -2484,13 +2499,7 @@ function showSheet() {
     bar.id = 'simBar';
     bar.innerHTML = '<button type="button" class="go" id="simGo" data-act="simstart">Запуск</button><button type="button" data-act="simreset">Сначала</button><span id="simStatus"></span>';
     body.appendChild(bar);
-    const note = document.createElement('div');
-    note.id = 'gcodeNote';
-    note.className = 'note warn';
-    body.appendChild(note);
-    const pre = document.createElement('pre');
-    pre.id = 'gcodePre';
-    body.appendChild(pre);
+    mountCutPanel(body);
     fillGcode();
     resetSim();
   }
@@ -2504,7 +2513,12 @@ function openSheet(name) {
 }
 
 async function copyCode() {
-  const text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
+  let text = '';
+  try {
+    text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
+  } catch (err) {
+    text = String(err && err.message ? err.message : err);
+  }
   const btn = document.getElementById('sheetAction');
   try {
     await navigator.clipboard.writeText(text);

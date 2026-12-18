@@ -14,7 +14,7 @@ export const THREAD_FAMILIES = [
   { id: 'pg', name: 'PG' },
 ];
 
-function comma(n) {
+function thComma(n) {
   const s = String(n);
   return s.replace('.', ',');
 }
@@ -101,7 +101,7 @@ function addMetric() {
     200: [6, 4],
   };
   for (const [d, p] of coarse) {
-    const ds = comma(d);
+    const ds = thComma(d);
     pushTh({
       id: 'M' + d + 'x' + p,
       family: 'metric',
@@ -128,7 +128,7 @@ function addMetric() {
         tpi: null,
         nomKey: 'M' + d,
         chip: 'M' + ds,
-        label: 'M' + ds + '×' + comma(fp),
+        label: 'M' + ds + '×' + thComma(fp),
         coarse: false,
         taper: 0,
       });
@@ -171,7 +171,7 @@ function addUn(family, rows, numbered) {
       tpi,
       nomKey: family + chip,
       chip,
-      label: chip + '−' + comma(tpi) + ' ' + family.toUpperCase(),
+      label: chip + '−' + thComma(tpi) + ' ' + family.toUpperCase(),
       coarse: coarse !== false,
       taper: 0,
     });
@@ -315,7 +315,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
       tpi: null,
       nomKey: 'Tr' + d,
       chip: 'Tr' + d,
-      label: 'Tr' + d + '×' + comma(p),
+      label: 'Tr' + d + '×' + thComma(p),
       coarse: true,
       taper: 0,
     });
@@ -330,7 +330,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
         tpi: null,
         nomKey: 'Tr' + d,
         chip: 'Tr' + d,
-        label: 'Tr' + d + '×' + comma(fp),
+        label: 'Tr' + d + '×' + thComma(fp),
         coarse: false,
         taper: 0,
       });
@@ -352,7 +352,7 @@ addPipe('npt', 'npt', 60, 1 / 16, '', [
     [48, 59.3, 1.588],
   ];
   for (const [nom, d, p] of pgs) {
-    const chip = 'PG' + comma(nom);
+    const chip = 'PG' + thComma(nom);
     pushTh({
       id: 'PG' + nom,
       family: 'pg',
@@ -431,8 +431,8 @@ export function suggestThread(d, family) {
 export function threadLabel(th) {
   if (!th) return 'резьба';
   if (th.label) return th.label;
-  if (th.family === 'metric') return 'M' + comma(th.d) + '×' + comma(th.pitch);
-  return 'P' + comma(th.pitch);
+  if (th.family === 'metric') return 'M' + thComma(th.d) + '×' + thComma(th.pitch);
+  return 'P' + thComma(th.pitch);
 }
 
 export function threadGeom(th) {

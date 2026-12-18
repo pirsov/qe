@@ -134,11 +134,15 @@ export function finishMoves(part, solved) {
   }
 
   const order = stepOrder(part);
-  const holdLen = (i) => solved.steps[i].lenLimits.mid;
+  const holdLen = (i) => {
+    const st = solved.steps[i];
+    if (st && st.lenLimits && st.lenLimits.mid != null) return st.lenLimits.mid;
+    return st && st.len;
+  };
   const holdD = (i) => {
     const s = steps[i];
-    if (s.d == null) return null;
-    return solved.steps[i].dHold;
+    if (!s || s.d == null) return null;
+    return solved.steps[i] && solved.steps[i].dHold;
   };
 
   for (const i of order) {
@@ -157,6 +161,7 @@ export function finishMoves(part, solved) {
   });
 
   const first = placed[0];
+  if (!first) return { moves: [], note: 'Контур не собран.' };
   const cham = legs(chamferAtFree(part));
   let zCursor = 0;
 

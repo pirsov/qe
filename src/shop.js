@@ -1,6 +1,6 @@
 // Карточки «Начать точить» для универсала: что точить сейчас, без маршрута и термо.
 
-import { solve, smartFmt } from './model.js';
+import { solve, smartFmt, stepOrder } from './model.js';
 import { ensureTech, analyzeTech } from './route.js';
 import { threadLabel } from './threads.js';
 
@@ -18,16 +18,6 @@ function holdOf(solved, i) {
 
 function fromTail(part) {
   return !part.settings || part.settings.chuck !== 'right';
-}
-
-function stepOrder(n, tail) {
-  const idx = [];
-  if (tail) {
-    for (let i = n - 1; i >= 0; i--) idx.push(i);
-  } else {
-    for (let i = 0; i < n; i++) idx.push(i);
-  }
-  return idx;
 }
 
 function pushCard(cards, row) {
@@ -48,7 +38,7 @@ function emitTurns(cards, part, solved, analysis, rough) {
   if (!n) return;
   const allow = rough ? analysis.allow.rough : 0;
   const tail = fromTail(part);
-  const order = stepOrder(n, tail);
+  const order = stepOrder(part);
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
