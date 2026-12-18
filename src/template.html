@@ -153,8 +153,8 @@
   #bottom {
     flex: 0 0 auto;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
     padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
   }
   #bottom button {
@@ -163,8 +163,9 @@
     border-radius: 10px;
     background: var(--panel);
     color: var(--txt);
-    font-size: 13px;
+    font-size: 12px;
     position: relative;
+    padding: 0 4px;
   }
   #bottom button.accent { color: var(--accent); font-weight: 650; }
   #badge {
@@ -329,6 +330,100 @@
   #cutPanel .tools { margin-top: 0; }
   #cutManual.tools { margin-top: 8px; }
   #cutPanel [hidden] { display: none !important; }
+  .techbar { display: flex; gap: 6px; margin: 0 0 8px; }
+  .techbar button {
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .opgap {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    padding: 5px 0;
+  }
+  .opgap button, .opkinds button, .opbtns button {
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 12px;
+  }
+  .opgap button.heatbtn { color: var(--accent); }
+  .opkinds {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 0 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .opkinds::-webkit-scrollbar { display: none; }
+  .opkinds button { flex: 0 0 auto; }
+  .opkinds button.on, .heatkinds button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 650;
+  }
+  .opcard {
+    background: var(--panel2);
+    border-radius: 12px;
+    padding: 8px 10px 6px;
+  }
+  .opcard.heat { box-shadow: inset 3px 0 0 var(--accent); }
+  .oph { display: flex; align-items: baseline; gap: 8px; }
+  .ophead {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    background: none;
+    border: none;
+    color: inherit;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+  }
+  .opno {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--accent);
+    flex: 0 0 auto;
+  }
+  .optitle { font-weight: 650; font-size: 14px; }
+  .opshop { color: var(--muted); font-size: 11px; flex: 0 0 auto; }
+  .opprev {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
+    margin: 4px 0 2px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .opedit { margin: 8px 0 6px; }
+  .tools.opedit input { width: 62%; min-width: 148px; }
+  .opcard textarea {
+    width: 100%;
+    min-height: 84px;
+    margin: 4px 0 8px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--txt);
+    font: 16px/1.35 inherit;
+    padding: 8px;
+    resize: vertical;
+  }
+  .opbtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+  .opbtns button.danger { color: var(--err); }
 </style>
 </head>
 <body>
@@ -376,7 +471,8 @@
   <div id="bottom">
     <button type="button" class="accent" data-act="add">Ступень</button>
     <button type="button" data-act="overall">Общая</button>
-    <button type="button" data-act="notes">Замечания <span id="badge" hidden>0</span></button>
+    <button type="button" data-act="notes">Замеч. <span id="badge" hidden>0</span></button>
+    <button type="button" data-act="route">Техн.</button>
     <button type="button" data-act="gcode">УП</button>
   </div>
 </div>

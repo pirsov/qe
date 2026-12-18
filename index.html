@@ -153,8 +153,8 @@
   #bottom {
     flex: 0 0 auto;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
     padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
   }
   #bottom button {
@@ -163,8 +163,9 @@
     border-radius: 10px;
     background: var(--panel);
     color: var(--txt);
-    font-size: 13px;
+    font-size: 12px;
     position: relative;
+    padding: 0 4px;
   }
   #bottom button.accent { color: var(--accent); font-weight: 650; }
   #badge {
@@ -329,6 +330,100 @@
   #cutPanel .tools { margin-top: 0; }
   #cutManual.tools { margin-top: 8px; }
   #cutPanel [hidden] { display: none !important; }
+  .techbar { display: flex; gap: 6px; margin: 0 0 8px; }
+  .techbar button {
+    height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
+  .opgap {
+    display: flex;
+    justify-content: center;
+    gap: 6px;
+    padding: 5px 0;
+  }
+  .opgap button, .opkinds button, .opbtns button {
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 12px;
+  }
+  .opgap button.heatbtn { color: var(--accent); }
+  .opkinds {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 0 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .opkinds::-webkit-scrollbar { display: none; }
+  .opkinds button { flex: 0 0 auto; }
+  .opkinds button.on, .heatkinds button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 650;
+  }
+  .opcard {
+    background: var(--panel2);
+    border-radius: 12px;
+    padding: 8px 10px 6px;
+  }
+  .opcard.heat { box-shadow: inset 3px 0 0 var(--accent); }
+  .oph { display: flex; align-items: baseline; gap: 8px; }
+  .ophead {
+    flex: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    background: none;
+    border: none;
+    color: inherit;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+  }
+  .opno {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    color: var(--accent);
+    flex: 0 0 auto;
+  }
+  .optitle { font-weight: 650; font-size: 14px; }
+  .opshop { color: var(--muted); font-size: 11px; flex: 0 0 auto; }
+  .opprev {
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.35;
+    margin: 4px 0 2px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .opedit { margin: 8px 0 6px; }
+  .tools.opedit input { width: 62%; min-width: 148px; }
+  .opcard textarea {
+    width: 100%;
+    min-height: 84px;
+    margin: 4px 0 8px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--txt);
+    font: 16px/1.35 inherit;
+    padding: 8px;
+    resize: vertical;
+  }
+  .opbtns { display: flex; gap: 6px; justify-content: flex-end; margin-top: 4px; }
+  .opbtns button.danger { color: var(--err); }
 </style>
 </head>
 <body>
@@ -376,7 +471,8 @@
   <div id="bottom">
     <button type="button" class="accent" data-act="add">Ступень</button>
     <button type="button" data-act="overall">Общая</button>
-    <button type="button" data-act="notes">Замечания <span id="badge" hidden>0</span></button>
+    <button type="button" data-act="notes">Замеч. <span id="badge" hidden>0</span></button>
+    <button type="button" data-act="route">Техн.</button>
     <button type="button" data-act="gcode">УП</button>
   </div>
 </div>
@@ -3138,6 +3234,8 @@ function emptyPart() {
       feedRough: 0.18,
       feedFinish: 0.08,
     },
+    tech: { ops: [], auto: true },
+    techSeq: 1,
   };
 }
 
@@ -3902,9 +4000,358 @@ function solve(part) {
   return solved;
 }
 
+// Маршрут изготовления: операции 005, 010, 015… Термичку и прочее вставляют между.
+
+
+
+
+const OP_KINDS = [
+  { id: 'stock', name: 'Заготовка' },
+  { id: 'turn', name: 'Токарная' },
+  { id: 'heat', name: 'Термичка' },
+  { id: 'grind', name: 'Шлиф' },
+  { id: 'drill', name: 'Сверление' },
+  { id: 'thread', name: 'Резьба' },
+  { id: 'mill', name: 'Фрезерная' },
+  { id: 'bench', name: 'Слесарная' },
+  { id: 'inspect', name: 'Контроль' },
+  { id: 'wash', name: 'Мойка' },
+  { id: 'custom', name: 'Своя' },
+];
+
+const HEAT_KINDS = [
+  { id: 'improve', name: 'Улучшение' },
+  { id: 'quench', name: 'Закалка' },
+  { id: 'temper', name: 'Отпуск' },
+  { id: 'anneal', name: 'Отжиг' },
+  { id: 'normalize', name: 'Нормализ.' },
+  { id: 'carburize', name: 'Цементация' },
+  { id: 'nitride', name: 'Азотир.' },
+  { id: 'age', name: 'Старение' },
+];
+
+const KIND_TITLE = {
+  stock: 'Заготовительная',
+  turn: 'Токарная',
+  heat: 'Термическая',
+  grind: 'Шлифовальная',
+  drill: 'Сверлильная',
+  thread: 'Нарезание резьбы',
+  mill: 'Фрезерная',
+  bench: 'Слесарная',
+  inspect: 'Контроль',
+  wash: 'Мойка',
+  custom: 'Операция',
+};
+
+const KIND_SHOP = {
+  stock: 'заготовительный',
+  turn: 'токарный',
+  heat: 'термический',
+  grind: 'шлифовальный',
+  drill: 'сверлильный',
+  thread: 'токарный',
+  mill: 'фрезерный',
+  bench: 'слесарный',
+  inspect: 'ОТК',
+  wash: 'мойка',
+  custom: '',
+};
+
+function fmtOpNo(i) {
+  const n = (Number(i) + 1) * 5;
+  const s = String(n);
+  return s.length >= 3 ? s : ('000' + s).slice(-3);
+}
+
+function opKindName(id) {
+  const row = OP_KINDS.find((k) => k.id === id);
+  return row ? row.name : KIND_TITLE[id] || 'Операция';
+}
+
+function heatKindName(id) {
+  const row = HEAT_KINDS.find((k) => k.id === id);
+  return row ? row.name : '';
+}
+
+function maxD(part) {
+  let m = 0;
+  for (const s of (part && part.steps) || []) {
+    if (s && s.d > m) m = s.d;
+  }
+  return m;
+}
+
+function partLen(part) {
+  if (part && part.overall && part.overall.len > 0) return part.overall.len;
+  let sum = 0;
+  let any = false;
+  for (const s of (part && part.steps) || []) {
+    if (s && s.len > 0) {
+      sum += s.len;
+      any = true;
+    }
+  }
+  return any ? sum : 0;
+}
+
+function hasThread(part) {
+  return ((part && part.steps) || []).some((s) => s && s.thread && s.thread.d > 0);
+}
+
+function defaultHeatKind(metal) {
+  if (!metal || metal.id === 'custom') return 'improve';
+  if (metal.group === 'al') return 'age';
+  if (metal.group === 'tool') return 'anneal';
+  if (metal.group === 'stainless') return null;
+  if (metal.group === 'cast' || metal.group === 'cu' || metal.group === 'ti') return null;
+  if (metal.group === 'alloy') {
+    if (metal.id === '20x' || metal.id === '18xgt' || metal.id === '15x') return 'carburize';
+    if (metal.id === '38x2mua') return 'nitride';
+    return 'improve';
+  }
+  if (metal.group === 'carbon') return metal.sigma >= 580 ? 'improve' : 'normalize';
+  return null;
+}
+
+function heatRecipe(metal, heat) {
+  const name = metal && metal.name ? metal.name : 'стали';
+  const hb = metal && metal.hb ? ' HB ' + metal.hb + '.' : '';
+  const table = {
+    improve: {
+      st45: 'Закалка 820–860 °C, вода или масло. Отпуск 500–600 °C.' + hb + ' После термо — чистовая, припуск 0,4–0,6 мм на сторону.',
+      st40: 'Закалка 830–850 °C, вода. Отпуск 500–600 °C.' + hb + ' Чистовая после термо, припуск 0,4–0,6 мм на сторону.',
+      st50: 'Закалка 820–840 °C, масло. Отпуск 480–540 °C.' + hb,
+      '40x': 'Закалка 830–850 °C, масло. Отпуск 500–600 °C.' + hb + ' Не коробь: ровная укладка, чистовая после термо.',
+      '30hgsa': 'Закалка 860–880 °C, масло. Отпуск 500–560 °C.' + hb + ' После термо править, затем чистовая.',
+      '40xn': 'Закалка 820–840 °C, масло. Отпуск 520–580 °C.' + hb,
+      '40xn2ma': 'Закалка 830–850 °C, масло. Отпуск 540–600 °C.' + hb,
+    },
+    quench: {
+      _def: 'Закалка ' + name + '. Температуру и среду уточнить по марке. После закалки — отпуск, не оставлять сырой.',
+    },
+    temper: {
+      _def: 'Отпуск ' + name + ' после закалки. Температуру держать по требуемой HB.',
+    },
+    anneal: {
+      _def: 'Отжиг ' + name + ' перед токаркой. Снижает HB, стружка спокойнее. После отжига — черновая.',
+      u8: 'Отжиг У8, HB ≤ 187. Точить отожжённую, закалка — отдельной операцией после.',
+      xvg: 'Отжиг ХВГ перед точением. После закалки — только шлиф.',
+    },
+    normalize: {
+      st20: 'Нормализация 880–920 °C, воздух. Снимает напряжения после ковки/проката.',
+      _def: 'Нормализация ' + name + ', охлаждение на воздухе. Перед чистовой.',
+    },
+    carburize: {
+      '20x': 'Цементация 900–930 °C, слой 0,8–1,2 мм. Закалка + низкий отпуск. Черновую до цементации, чистовую после.',
+      '18xgt': 'Цементация 920–950 °C. Закалка с подстуживанием, отпуск 180–200 °C. Черновая до термо.',
+      _def: 'Цементация ' + name + '. Черновую до цементации, после термо — чистовая / шлиф.',
+    },
+    nitride: {
+      '38x2mua': 'Азотирование после чистовой, 500–560 °C. Чистовую выдержать до азота, после — полировка.',
+      _def: 'Азотирование ' + name + ' после чистовой токарки.',
+    },
+    age: {
+      al: 'Закалка дюраля ~495 °C и старение (Т). Точить можно до и после, после старения жёстче.',
+      d16t: 'Состояние Т уже поставлено. Повторно не греть без нужды.',
+      _def: 'Старение ' + name + ' по режиму сплава.',
+    },
+  };
+  const pack = table[heat] || {};
+  const id = metal && metal.id;
+  return pack[id] || pack._def || 'Режим термообработки уточнить по марке ' + name + '.';
+}
+
+function heatTitle(heat) {
+  const n = heatKindName(heat);
+  return n ? 'Термическая, ' + n.toLowerCase() : 'Термическая';
+}
+
+function nextTechId(part) {
+  if (!part.techSeq) part.techSeq = 1;
+  return 't' + part.techSeq++;
+}
+
+function newOp(part, kind, extra) {
+  const k = kind || 'custom';
+  const row = {
+    id: nextTechId(part),
+    kind: k,
+    title: KIND_TITLE[k] || 'Операция',
+    shop: KIND_SHOP[k] || '',
+    heat: k === 'heat' ? 'improve' : null,
+    text: '',
+    textAuto: true,
+  };
+  if (extra) Object.assign(row, extra);
+  return row;
+}
+
+function makeHeatOp(part, metal, heat) {
+  const h = heat || defaultHeatKind(metal) || 'improve';
+  return newOp(part, 'heat', {
+    heat: h,
+    title: heatTitle(h),
+    shop: 'термический',
+    text: heatRecipe(metal, h),
+    textAuto: true,
+  });
+}
+
+function stockText(part, metal) {
+  const d = maxD(part);
+  const L = partLen(part);
+  const mark = metal && metal.name ? metal.name : 'сталь';
+  const sd = d > 0 ? Math.ceil(d + 3) : 0;
+  const sL = L > 0 ? Math.ceil(L + 6) : 0;
+  let t = 'Пруток ' + mark;
+  if (sd) t += ' Ø' + smartFmt(sd);
+  if (sL) t += ', L=' + smartFmt(sL);
+  t += '. Отрезать, торцевать';
+  if (part && part.settings && part.settings.backCenter) t += ', засверлить центр';
+  t += '.';
+  return t;
+}
+
+function roughText(part, metal) {
+  const d = maxD(part);
+  let t = 'Точить начерно по контуру, припуск 0,8–1,2 мм на сторону.';
+  if (d) t += ' С прутка Ø' + smartFmt(Math.ceil((d || 0) + 3)) + '.';
+  if (metal && metal.shop) t += ' ' + metal.shop;
+  if (part && part.settings && part.settings.backCenter) t += ' Задний центр.';
+  return t;
+}
+
+function finishText(part, metal) {
+  const heat = defaultHeatKind(metal);
+  let t = 'Точить начисто в размер чертежа, середина поля допуска.';
+  if (heat) t += ' После термо, припуск с черновой 0,4–0,6 мм на сторону.';
+  if (part && part.chamferLeft) t += ' Фаска слева.';
+  if (part && part.chamferRight) t += ' Фаска справа.';
+  return t;
+}
+
+function suggestRoute(part) {
+  const metal = metalById(part && part.settings && part.settings.metal) || metalById('st45');
+  const heat = defaultHeatKind(metal);
+  const ops = [];
+  ops.push(
+    newOp(part, 'stock', {
+      title: 'Заготовительная',
+      text: stockText(part, metal),
+    })
+  );
+  ops.push(
+    newOp(part, 'turn', {
+      title: 'Токарная черновая',
+      text: roughText(part, metal),
+    })
+  );
+  if (heat) ops.push(makeHeatOp(part, metal, heat));
+  ops.push(
+    newOp(part, 'turn', {
+      title: 'Токарная чистовая',
+      text: finishText(part, metal),
+    })
+  );
+  if (part && part.hole && part.hole.d > 0) {
+    ops.push(
+      newOp(part, 'drill', {
+        title: 'Сверлильная',
+        text:
+          'Сверлить Ø' +
+          smartFmt(part.hole.d) +
+          (part.hole.through ? ', сквозное.' : part.hole.depth > 0 ? ', глубина ' + smartFmt(part.hole.depth) + '.' : '.'),
+      })
+    );
+  }
+  if (hasThread(part)) {
+    ops.push(
+      newOp(part, 'thread', {
+        title: 'Нарезание резьбы',
+        text: 'Нарезать резьбу по чертежу, цикл после чистовой шейки.',
+      })
+    );
+  }
+  ops.push(
+    newOp(part, 'inspect', {
+      title: 'Контроль',
+      text: 'Проверить Ø, длины, фаски' + (hasThread(part) ? ', резьбу' : '') + '. Сверить с полем допуска.',
+    })
+  );
+  return ops;
+}
+
+function emptyTech() {
+  return { ops: [], auto: true };
+}
+
+function ensureTech(part) {
+  if (!part.tech || !Array.isArray(part.tech.ops)) part.tech = emptyTech();
+  if (!part.tech.ops.length) part.tech.ops = suggestRoute(part);
+  return part.tech;
+}
+
+function rebuildTech(part) {
+  part.tech = { ops: suggestRoute(part), auto: true };
+  return part.tech;
+}
+
+function insertOp(ops, index, op) {
+  const next = (ops || []).slice();
+  const i = Math.max(0, Math.min(index | 0, next.length));
+  next.splice(i, 0, op);
+  return next;
+}
+
+function moveOp(ops, index, dir) {
+  const next = (ops || []).slice();
+  const i = index | 0;
+  const j = i + (dir < 0 ? -1 : 1);
+  if (i < 0 || j < 0 || i >= next.length || j >= next.length) return next;
+  const t = next[i];
+  next[i] = next[j];
+  next[j] = t;
+  return next;
+}
+
+function removeOp(ops, index) {
+  const next = (ops || []).slice();
+  if (index >= 0 && index < next.length) next.splice(index, 1);
+  return next;
+}
+
+function applyHeatKind(op, metal, heat) {
+  const h = heat || 'improve';
+  op.kind = 'heat';
+  op.heat = h;
+  op.title = heatTitle(h);
+  op.shop = 'термический';
+  if (op.textAuto !== false) op.text = heatRecipe(metal, h);
+  return op;
+}
+
+function routeListText(ops) {
+  return (ops || [])
+    .map((op, i) => {
+      const head = fmtOpNo(i) + '  ' + (op.title || opKindName(op.kind));
+      const shop = op.shop ? '  (' + op.shop + ')' : '';
+      const body = op.text ? '\n' + op.text : '';
+      return head + shop + body;
+    })
+    .join('\n\n');
+}
+
+function turningOpNos(ops) {
+  return (ops || [])
+    .map((op, i) => (op.kind === 'turn' ? fmtOpNo(i) : null))
+    .filter(Boolean);
+}
+
 // Управляющая программа по контуру детали.
 // X — диаметр. В профиль попадает середина поля допуска, не край номинала.
 // Справочный наибольший диаметр вдоль оси не точится.
+
 
 
 
@@ -4169,6 +4616,8 @@ function buildGcode(part) {
   lines.push('%');
   lines.push('O0001 (val)');
   lines.push('(X — диаметр)');
+  const turnNos = turningOpNos(ensureTech(part).ops);
+  if (turnNos.length) lines.push('(опер. ' + turnNos.join(' / ') + ' токарная)');
 
   if (solved.overall && solved.overall.hold != null) {
     lines.push('(держать общую длину ' + g(solved.overall.hold) + ' — торец от базы у патрона)');
@@ -6628,6 +7077,7 @@ async function readPhoto(bitmap, onStatus) {
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
+const techUi = { insertAt: null, openId: null };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -6651,6 +7101,8 @@ function loadPart() {
     if (!p.settings) p.settings = emptyPart().settings;
     else p.settings = Object.assign({}, emptyPart().settings, p.settings);
     if (!p.seq) p.seq = p.steps.length + 1;
+    if (!p.tech || !Array.isArray(p.tech.ops)) p.tech = { ops: [], auto: true };
+    if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
     return p;
   } catch (e) {
     return emptyPart();
@@ -7987,6 +8439,10 @@ function onAct(act, btn) {
     openSheet('gcode');
     return;
   }
+  if (act === 'route') {
+    openSheet('route');
+    return;
+  }
   if (act === 'simstart') {
     toggleSim();
     return;
@@ -8343,21 +8799,254 @@ function mountCutPanel(parent) {
   paintCutPanel();
 }
 
+function techMetal() {
+  return metalById(part.settings && part.settings.metal) || metalById('st45');
+}
+
+function touchTech() {
+  ensureTech(part);
+  part.tech.auto = false;
+  save();
+}
+
+function paintTech() {
+  const root = document.getElementById('techRoot');
+  if (!root) return;
+  const tech = ensureTech(part);
+  const ops = tech.ops;
+  const busy = document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (busy) return;
+  const sum = root.querySelector('#techSum');
+  if (sum) {
+    const metal = techMetal();
+    sum.textContent =
+      (metal ? metal.name : 'марка') +
+      ' · ' +
+      ops.length +
+      ' опер. · 005…' +
+      (ops.length ? fmtOpNo(ops.length - 1) : '005');
+  }
+  const list = root.querySelector('#techList');
+  if (!list) return;
+  let html = '';
+  const kinds = OP_KINDS.map(
+    (k) => '<button type="button" data-tech="addkind" data-kind="' + k.id + '">' + k.name + '</button>'
+  ).join('');
+  const gap = (at) => {
+    const open = techUi.insertAt === at;
+    return (
+      '<div class="opgap">' +
+      '<button type="button" data-tech="gap" data-i="' +
+      at +
+      '">+ операция</button>' +
+      '<button type="button" class="heatbtn" data-tech="heat" data-i="' +
+      at +
+      '">+ термичка</button>' +
+      '</div>' +
+      (open ? '<div class="opkinds" data-at="' + at + '">' + kinds + '</div>' : '')
+    );
+  };
+  html += gap(0);
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    const open = techUi.openId === op.id;
+    html +=
+      '<div class="opcard' +
+      (open ? ' open' : '') +
+      (op.kind === 'heat' ? ' heat' : '') +
+      '" data-i="' +
+      i +
+      '" data-id="' +
+      op.id +
+      '">' +
+      '<div class="oph">' +
+      '<button type="button" class="ophead" data-tech="open" data-id="' +
+      op.id +
+      '"><span class="opno">' +
+      fmtOpNo(i) +
+      '</span><span class="optitle">' +
+      escHtml(op.title || '') +
+      '</span></button>' +
+      '<span class="opshop">' +
+      escHtml(op.shop || '') +
+      '</span>' +
+      '</div>';
+    if (!open) {
+      html += '<div class="opprev">' + escHtml(op.text || '') + '</div>';
+    } else {
+      html +=
+        '<div class="tools opedit">' +
+        '<label>Название <input data-f="title" value="' +
+        escHtml(op.title || '') +
+        '"></label>' +
+        '<label>Цех <input data-f="shop" value="' +
+        escHtml(op.shop || '') +
+        '"></label>' +
+        '</div>';
+      if (op.kind === 'heat') {
+        html +=
+          '<div class="opkinds heatkinds">' +
+          HEAT_KINDS.map(
+            (h) =>
+              '<button type="button" data-tech="heathow" data-i="' +
+              i +
+              '" data-heat="' +
+              h.id +
+              '"' +
+              (op.heat === h.id ? ' class="on"' : '') +
+              '>' +
+              h.name +
+              '</button>'
+          ).join('') +
+          '</div>';
+      }
+      html += '<textarea data-f="text" rows="4">' + escHtml(op.text || '') + '</textarea>';
+    }
+    html +=
+      '<div class="opbtns">' +
+      '<button type="button" data-tech="up" data-i="' +
+      i +
+      '">↑</button>' +
+      '<button type="button" data-tech="down" data-i="' +
+      i +
+      '">↓</button>' +
+      '<button type="button" class="danger" data-tech="del" data-i="' +
+      i +
+      '">убрать</button>' +
+      '</div></div>';
+    html += gap(i + 1);
+  }
+  list.innerHTML = html;
+}
+
+function insertTechAt(index, kind) {
+  touchTech();
+  const metal = techMetal();
+  const op = kind === 'heat' ? makeHeatOp(part, metal, defaultHeatKind(metal) || 'improve') : newOp(part, kind);
+  if (kind === 'turn') {
+    op.title = 'Токарная';
+    op.text = 'Точить.';
+  }
+  part.tech.ops = insertOp(part.tech.ops, index, op);
+  techUi.insertAt = null;
+  techUi.openId = op.id;
+  paintTech();
+  save();
+}
+
+function mountTech(parent) {
+  if (!part.tech || part.tech.auto || !part.tech.ops || !part.tech.ops.length) rebuildTech(part);
+  else ensureTech(part);
+  techUi.insertAt = null;
+  const wrap = document.createElement('div');
+  wrap.id = 'techRoot';
+  wrap.innerHTML =
+    '<div class="techbar">' +
+    '<button type="button" data-tech="build">Собрать по детали</button>' +
+    '</div>' +
+    '<div class="cutread" id="techSum"></div>' +
+    '<div id="techList"></div>';
+  parent.appendChild(wrap);
+  wrap.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tech]');
+    if (!b) return;
+    const act = b.dataset.tech;
+    const i = Number(b.dataset.i);
+    if (act === 'build') {
+      if (part.tech && part.tech.ops.length && !part.tech.auto && !confirm('Собрать маршрут заново? Правки пропадут.')) return;
+      rebuildTech(part);
+      techUi.openId = null;
+      techUi.insertAt = null;
+      paintTech();
+      save();
+      return;
+    }
+    if (act === 'gap') {
+      techUi.insertAt = techUi.insertAt === i ? null : i;
+      paintTech();
+      return;
+    }
+    if (act === 'heat') {
+      insertTechAt(i, 'heat');
+      return;
+    }
+    if (act === 'addkind') {
+      const at = techUi.insertAt == null ? part.tech.ops.length : techUi.insertAt;
+      insertTechAt(at, b.dataset.kind);
+      return;
+    }
+    if (act === 'open') {
+      techUi.openId = techUi.openId === b.dataset.id ? null : b.dataset.id;
+      paintTech();
+      return;
+    }
+    if (act === 'up') {
+      touchTech();
+      part.tech.ops = moveOp(part.tech.ops, i, -1);
+      paintTech();
+      return;
+    }
+    if (act === 'down') {
+      touchTech();
+      part.tech.ops = moveOp(part.tech.ops, i, 1);
+      paintTech();
+      return;
+    }
+    if (act === 'del') {
+      touchTech();
+      part.tech.ops = removeOp(part.tech.ops, i);
+      techUi.openId = null;
+      paintTech();
+      return;
+    }
+    if (act === 'heathow') {
+      touchTech();
+      const op = part.tech.ops[i];
+      if (op) applyHeatKind(op, techMetal(), b.dataset.heat);
+      paintTech();
+      return;
+    }
+  });
+  wrap.addEventListener('input', (e) => {
+    const field = e.target.dataset && e.target.dataset.f;
+    if (!field) return;
+    const card = e.target.closest('.opcard');
+    if (!card) return;
+    const op = part.tech.ops[Number(card.dataset.i)];
+    if (!op) return;
+    touchTech();
+    if (field === 'text') {
+      op.text = e.target.value;
+      op.textAuto = false;
+    } else {
+      op[field] = e.target.value;
+    }
+  });
+  paintTech();
+}
+
 function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
-  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'УП';
+  document.getElementById('sheetTitle').textContent =
+    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : 'УП';
   const action = document.getElementById('sheetAction');
-  action.textContent = sheet === 'gcode' ? 'Копировать' : '';
-  action.hidden = sheet !== 'gcode';
+  const canCopy = sheet === 'gcode' || sheet === 'route';
+  action.textContent = canCopy ? 'Копировать' : '';
+  action.hidden = !canCopy;
   if (sheetBuilt === sheet) {
     if (sheet === 'notes') fillNotes();
+    else if (sheet === 'route') paintTech();
     else fillGcode();
     return;
   }
   sheetBuilt = sheet;
   const body = document.getElementById('sheetBody');
   body.innerHTML = '';
+  if (sheet === 'route') {
+    mountTech(body);
+    return;
+  }
   if (sheet === 'notes') {
     const list = document.createElement('div');
     list.id = 'noteList';
@@ -8420,7 +9109,7 @@ function openSheet(name) {
 }
 
 async function copyCode() {
-  const text = buildGcode(part).text;
+  const text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
   const btn = document.getElementById('sheetAction');
   try {
     await navigator.clipboard.writeText(text);
@@ -8434,7 +9123,7 @@ async function copyCode() {
   }
   btn.textContent = 'Скопировано';
   setTimeout(() => {
-    if (sheet === 'gcode') btn.textContent = 'Копировать';
+    if (sheet === 'gcode' || sheet === 'route') btn.textContent = 'Копировать';
   }, 1200);
 }
 

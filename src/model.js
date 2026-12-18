@@ -398,6 +398,8 @@ export function emptyPart() {
       feedRough: 0.18,
       feedFinish: 0.08,
     },
+    tech: { ops: [], auto: true },
+    techSeq: 1,
   };
 }
 

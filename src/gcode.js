@@ -4,6 +4,7 @@
 
 import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut } from './model.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
+import { ensureTech, turningOpNos } from './route.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -265,6 +266,8 @@ export function buildGcode(part) {
   lines.push('%');
   lines.push('O0001 (val)');
   lines.push('(X — диаметр)');
+  const turnNos = turningOpNos(ensureTech(part).ops);
+  if (turnNos.length) lines.push('(опер. ' + turnNos.join(' / ') + ' токарная)');
 
   if (solved.overall && solved.overall.hold != null) {
     lines.push('(держать общую длину ' + g(solved.overall.hold) + ' — торец от базы у патрона)');

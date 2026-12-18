@@ -27,6 +27,21 @@ import {
   cardFields,
 } from './metals.js';
 import {
+  OP_KINDS,
+  HEAT_KINDS,
+  fmtOpNo,
+  ensureTech,
+  rebuildTech,
+  newOp,
+  makeHeatOp,
+  insertOp,
+  moveOp,
+  removeOp,
+  applyHeatKind,
+  routeListText,
+  defaultHeatKind,
+} from './route.js';
+import {
   THREAD_FAMILIES,
   newThread,
   specToThread,
@@ -46,6 +61,7 @@ import { readPhoto } from './ocr.js';
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
+const techUi = { insertAt: null, openId: null };
 
 let part = loadPart();
 let entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
@@ -69,6 +85,8 @@ function loadPart() {
     if (!p.settings) p.settings = emptyPart().settings;
     else p.settings = Object.assign({}, emptyPart().settings, p.settings);
     if (!p.seq) p.seq = p.steps.length + 1;
+    if (!p.tech || !Array.isArray(p.tech.ops)) p.tech = { ops: [], auto: true };
+    if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
     return p;
   } catch (e) {
     return emptyPart();
@@ -1405,6 +1423,10 @@ function onAct(act, btn) {
     openSheet('gcode');
     return;
   }
+  if (act === 'route') {
+    openSheet('route');
+    return;
+  }
   if (act === 'simstart') {
     toggleSim();
     return;
@@ -1761,21 +1783,254 @@ function mountCutPanel(parent) {
   paintCutPanel();
 }
 
+function techMetal() {
+  return metalById(part.settings && part.settings.metal) || metalById('st45');
+}
+
+function touchTech() {
+  ensureTech(part);
+  part.tech.auto = false;
+  save();
+}
+
+function paintTech() {
+  const root = document.getElementById('techRoot');
+  if (!root) return;
+  const tech = ensureTech(part);
+  const ops = tech.ops;
+  const busy = document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (busy) return;
+  const sum = root.querySelector('#techSum');
+  if (sum) {
+    const metal = techMetal();
+    sum.textContent =
+      (metal ? metal.name : 'марка') +
+      ' · ' +
+      ops.length +
+      ' опер. · 005…' +
+      (ops.length ? fmtOpNo(ops.length - 1) : '005');
+  }
+  const list = root.querySelector('#techList');
+  if (!list) return;
+  let html = '';
+  const kinds = OP_KINDS.map(
+    (k) => '<button type="button" data-tech="addkind" data-kind="' + k.id + '">' + k.name + '</button>'
+  ).join('');
+  const gap = (at) => {
+    const open = techUi.insertAt === at;
+    return (
+      '<div class="opgap">' +
+      '<button type="button" data-tech="gap" data-i="' +
+      at +
+      '">+ операция</button>' +
+      '<button type="button" class="heatbtn" data-tech="heat" data-i="' +
+      at +
+      '">+ термичка</button>' +
+      '</div>' +
+      (open ? '<div class="opkinds" data-at="' + at + '">' + kinds + '</div>' : '')
+    );
+  };
+  html += gap(0);
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    const open = techUi.openId === op.id;
+    html +=
+      '<div class="opcard' +
+      (open ? ' open' : '') +
+      (op.kind === 'heat' ? ' heat' : '') +
+      '" data-i="' +
+      i +
+      '" data-id="' +
+      op.id +
+      '">' +
+      '<div class="oph">' +
+      '<button type="button" class="ophead" data-tech="open" data-id="' +
+      op.id +
+      '"><span class="opno">' +
+      fmtOpNo(i) +
+      '</span><span class="optitle">' +
+      escHtml(op.title || '') +
+      '</span></button>' +
+      '<span class="opshop">' +
+      escHtml(op.shop || '') +
+      '</span>' +
+      '</div>';
+    if (!open) {
+      html += '<div class="opprev">' + escHtml(op.text || '') + '</div>';
+    } else {
+      html +=
+        '<div class="tools opedit">' +
+        '<label>Название <input data-f="title" value="' +
+        escHtml(op.title || '') +
+        '"></label>' +
+        '<label>Цех <input data-f="shop" value="' +
+        escHtml(op.shop || '') +
+        '"></label>' +
+        '</div>';
+      if (op.kind === 'heat') {
+        html +=
+          '<div class="opkinds heatkinds">' +
+          HEAT_KINDS.map(
+            (h) =>
+              '<button type="button" data-tech="heathow" data-i="' +
+              i +
+              '" data-heat="' +
+              h.id +
+              '"' +
+              (op.heat === h.id ? ' class="on"' : '') +
+              '>' +
+              h.name +
+              '</button>'
+          ).join('') +
+          '</div>';
+      }
+      html += '<textarea data-f="text" rows="4">' + escHtml(op.text || '') + '</textarea>';
+    }
+    html +=
+      '<div class="opbtns">' +
+      '<button type="button" data-tech="up" data-i="' +
+      i +
+      '">↑</button>' +
+      '<button type="button" data-tech="down" data-i="' +
+      i +
+      '">↓</button>' +
+      '<button type="button" class="danger" data-tech="del" data-i="' +
+      i +
+      '">убрать</button>' +
+      '</div></div>';
+    html += gap(i + 1);
+  }
+  list.innerHTML = html;
+}
+
+function insertTechAt(index, kind) {
+  touchTech();
+  const metal = techMetal();
+  const op = kind === 'heat' ? makeHeatOp(part, metal, defaultHeatKind(metal) || 'improve') : newOp(part, kind);
+  if (kind === 'turn') {
+    op.title = 'Токарная';
+    op.text = 'Точить.';
+  }
+  part.tech.ops = insertOp(part.tech.ops, index, op);
+  techUi.insertAt = null;
+  techUi.openId = op.id;
+  paintTech();
+  save();
+}
+
+function mountTech(parent) {
+  if (!part.tech || part.tech.auto || !part.tech.ops || !part.tech.ops.length) rebuildTech(part);
+  else ensureTech(part);
+  techUi.insertAt = null;
+  const wrap = document.createElement('div');
+  wrap.id = 'techRoot';
+  wrap.innerHTML =
+    '<div class="techbar">' +
+    '<button type="button" data-tech="build">Собрать по детали</button>' +
+    '</div>' +
+    '<div class="cutread" id="techSum"></div>' +
+    '<div id="techList"></div>';
+  parent.appendChild(wrap);
+  wrap.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tech]');
+    if (!b) return;
+    const act = b.dataset.tech;
+    const i = Number(b.dataset.i);
+    if (act === 'build') {
+      if (part.tech && part.tech.ops.length && !part.tech.auto && !confirm('Собрать маршрут заново? Правки пропадут.')) return;
+      rebuildTech(part);
+      techUi.openId = null;
+      techUi.insertAt = null;
+      paintTech();
+      save();
+      return;
+    }
+    if (act === 'gap') {
+      techUi.insertAt = techUi.insertAt === i ? null : i;
+      paintTech();
+      return;
+    }
+    if (act === 'heat') {
+      insertTechAt(i, 'heat');
+      return;
+    }
+    if (act === 'addkind') {
+      const at = techUi.insertAt == null ? part.tech.ops.length : techUi.insertAt;
+      insertTechAt(at, b.dataset.kind);
+      return;
+    }
+    if (act === 'open') {
+      techUi.openId = techUi.openId === b.dataset.id ? null : b.dataset.id;
+      paintTech();
+      return;
+    }
+    if (act === 'up') {
+      touchTech();
+      part.tech.ops = moveOp(part.tech.ops, i, -1);
+      paintTech();
+      return;
+    }
+    if (act === 'down') {
+      touchTech();
+      part.tech.ops = moveOp(part.tech.ops, i, 1);
+      paintTech();
+      return;
+    }
+    if (act === 'del') {
+      touchTech();
+      part.tech.ops = removeOp(part.tech.ops, i);
+      techUi.openId = null;
+      paintTech();
+      return;
+    }
+    if (act === 'heathow') {
+      touchTech();
+      const op = part.tech.ops[i];
+      if (op) applyHeatKind(op, techMetal(), b.dataset.heat);
+      paintTech();
+      return;
+    }
+  });
+  wrap.addEventListener('input', (e) => {
+    const field = e.target.dataset && e.target.dataset.f;
+    if (!field) return;
+    const card = e.target.closest('.opcard');
+    if (!card) return;
+    const op = part.tech.ops[Number(card.dataset.i)];
+    if (!op) return;
+    touchTech();
+    if (field === 'text') {
+      op.text = e.target.value;
+      op.textAuto = false;
+    } else {
+      op[field] = e.target.value;
+    }
+  });
+  paintTech();
+}
+
 function showSheet() {
   const el = document.getElementById('sheet');
   el.hidden = false;
-  document.getElementById('sheetTitle').textContent = sheet === 'notes' ? 'Замечания' : 'УП';
+  document.getElementById('sheetTitle').textContent =
+    sheet === 'notes' ? 'Замечания' : sheet === 'route' ? 'Технология' : 'УП';
   const action = document.getElementById('sheetAction');
-  action.textContent = sheet === 'gcode' ? 'Копировать' : '';
-  action.hidden = sheet !== 'gcode';
+  const canCopy = sheet === 'gcode' || sheet === 'route';
+  action.textContent = canCopy ? 'Копировать' : '';
+  action.hidden = !canCopy;
   if (sheetBuilt === sheet) {
     if (sheet === 'notes') fillNotes();
+    else if (sheet === 'route') paintTech();
     else fillGcode();
     return;
   }
   sheetBuilt = sheet;
   const body = document.getElementById('sheetBody');
   body.innerHTML = '';
+  if (sheet === 'route') {
+    mountTech(body);
+    return;
+  }
   if (sheet === 'notes') {
     const list = document.createElement('div');
     list.id = 'noteList';
@@ -1838,7 +2093,7 @@ function openSheet(name) {
 }
 
 async function copyCode() {
-  const text = buildGcode(part).text;
+  const text = sheet === 'route' ? routeListText(ensureTech(part).ops) : buildGcode(part).text;
   const btn = document.getElementById('sheetAction');
   try {
     await navigator.clipboard.writeText(text);
@@ -1852,7 +2107,7 @@ async function copyCode() {
   }
   btn.textContent = 'Скопировано';
   setTimeout(() => {
-    if (sheet === 'gcode') btn.textContent = 'Копировать';
+    if (sheet === 'gcode' || sheet === 'route') btn.textContent = 'Копировать';
   }, 1200);
 }
 
