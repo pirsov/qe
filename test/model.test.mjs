@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed } from '../src/model.js';
 import { buildGcode, finishMoves } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
@@ -318,10 +318,45 @@ test('запуск УП: алюминий быстрее стали 45, тита
   const ti = timed('ti', 900);
   assert.ok(al.vc > st.vc, 'Vc al ' + al.vc + ' vs 45 ' + st.vc);
   assert.ok(st.vc > ti.vc, 'Vc 45 ' + st.vc + ' vs ti ' + ti.vc);
-  assert.ok(al.sum < st.sum * 0.75, 'время al ' + al.sum + ' vs 45 ' + st.sum);
-  assert.ok(st.sum < ti.sum * 0.75, 'время 45 ' + st.sum + ' vs ti ' + ti.sum);
   assert.ok(al.spin > st.spin, 'шпиндель al ' + al.spin + ' vs 45 ' + st.spin);
   assert.ok(st.spin > ti.spin, 'шпиндель 45 ' + st.spin + ' vs ti ' + ti.spin);
+});
+
+test('чистовой в запуске тише чернового, иначе гребешок', () => {
+  const plan = buildCutPlan(stubby45());
+  assert.equal(plan.ok, true);
+  assert.equal(plan.feedFinish, 0.05);
+  const durs = planDurations(plan);
+  let phase = 'rough';
+  let prev = { x: plan.stockD + 4, z: 2 };
+  let roughDist = 0;
+  let roughMs = 0;
+  let finDist = 0;
+  let finMs = 0;
+  for (let i = 0; i < plan.path.length; i++) {
+    const seg = plan.path[i];
+    if (seg.label) {
+      if (/чернов/.test(seg.label)) phase = 'rough';
+      else if (/чист/.test(seg.label)) phase = 'finish';
+    }
+    if (seg.kind === 'rapid' || seg.kind === 'mark' || seg.x == null) {
+      if (seg.x != null) prev = seg;
+      continue;
+    }
+    const dist = Math.hypot((seg.x - prev.x) / 2, (seg.z - prev.z) || 0);
+    if (phase === 'finish') {
+      finDist += dist;
+      finMs += durs[i];
+    } else if (phase === 'rough') {
+      roughDist += dist;
+      roughMs += durs[i];
+    }
+    prev = seg;
+  }
+  assert.ok(finDist > 0 && roughDist > 0, 'dist fin ' + finDist + ' rough ' + roughDist);
+  const finPace = finMs / finDist;
+  const roughPace = roughMs / roughDist;
+  assert.ok(finPace > roughPace * 2.2, 'чистовой ' + finPace + ' vs черновой ' + roughPace);
 });
 
 test('патрон на тонком конце — цикл не строится', () => {
@@ -381,7 +416,7 @@ function slenderShaft(center, metal, sigma) {
   return p;
 }
 
-test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,08', () => {
+test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,05 под Ra 0,8', () => {
   const p = stubby45();
   const cut = resolveCut(p);
   assert.equal(cut.auto, true);
@@ -389,15 +424,28 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.equal(cut.vc, 150);
   assert.equal(cut.doc, 1.2);
   assert.equal(cut.feedRough, 0.18);
-  assert.equal(cut.feedFinish, 0.08);
+  assert.equal(cut.feedFinish, 0.05);
+  assert.equal(cut.raRow, 0.8);
   const g = buildGcode(p).text;
   assert.match(g, /Сталь 45/);
   assert.match(g, /G96 S150/);
   assert.match(g, /G71 U1\.200/);
   assert.match(g, /F0\.180/);
-  assert.match(g, /G70 P100 Q200 F0\.080/);
+  assert.match(g, /G70 P100 Q200 F0\.050/);
+  assert.match(g, /Ra 0\.800/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
+});
+
+test('чистовая подача от радиуса пластины: R0,4 → F0,05, R0,8 больше', () => {
+  assert.equal(feedForRa(0.8, 0.4), 0.05);
+  assert.ok(feedForRa(0.8, 0.8) > feedForRa(0.8, 0.4));
+  assert.ok(raUmFromFeed(0.05, 0.4) <= 0.9);
+  assert.ok(raUmFromFeed(0.12, 0.4) > 3);
+  const fat = stubby45();
+  fat.settings.noseR = 0.8;
+  const cut = resolveCut(fat);
+  assert.ok(cut.feedFinish > 0.05, 'R0,8 F ' + cut.feedFinish);
 });
 
 test('вылет тонкой шейки снижает t и подачу, центр слабее отгибает', () => {

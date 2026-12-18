@@ -322,6 +322,17 @@ export function buildGcode(part) {
       g(cut.feedFinish) +
       ')'
   );
+  if (cut.raRow) {
+    lines.push(
+      '(чистовая F' +
+        g(cut.feedFinish) +
+        ' при R' +
+        g(cut.noseR || 0.4) +
+        ' → Ra ' +
+        g(cut.raRow) +
+        ' — не завышать подачу, иначе гребешок)'
+    );
+  }
   if (cut.flex && cut.flex.notes) lines.push('(' + cut.flex.notes + ')');
 
   if (!prof.moves.length) {

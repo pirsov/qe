@@ -1598,7 +1598,10 @@ function paintSim() {
     const p = simPlayer.plan;
     const cut =
       p && p.ok && p.vc
-        ? (p.cutName ? p.cutName + ' · ' : '') + 'Vc ' + p.vc
+        ? (p.cutName ? p.cutName + ' · ' : '') +
+          'Vc ' +
+          p.vc +
+          (p.raRow ? ' · Ra ' + String(p.raRow).replace('.', ',') : '')
         : '';
     const lab = simPlayer.label || '';
     st.textContent = lab && cut && lab !== cut ? lab + ' · ' + cut : lab || cut;
@@ -1858,7 +1861,10 @@ function paintCutPanel() {
       ' мм, F ' +
       smartFmt(cut.feedRough) +
       ' / ' +
-      smartFmt(cut.feedFinish);
+      smartFmt(cut.feedFinish) +
+      (cut.raRow
+        ? ' · чистовая Ra ' + smartFmt(cut.raRow) + ' при R' + smartFmt(cut.noseR || 0.4)
+        : '');
   }
   const fx = wrap.querySelector('#cutFlex');
   if (fx) {

@@ -3271,6 +3271,30 @@ function sigmaToInput(mpa, unit) {
   return Math.round(mpa);
 }
 
+function feedForRa(raUm, noseR) {
+  const r = pos(noseR, 0.4);
+  const ra = Math.max(0.4, Number(raUm) || 0.8);
+  return Math.round(Math.sqrt((ra * r) / 125) * 100) / 100;
+}
+
+function raUmFromFeed(f, noseR) {
+  const r = pos(noseR, 0.4);
+  const ff = Number(f);
+  if (!(ff > 0) || !(r > 0)) return null;
+  return Math.round(((125 * ff * ff) / r) * 10) / 10;
+}
+
+function raRow(um) {
+  const n = Number(um);
+  if (!(n > 0)) return 1.6;
+  const row = [0.4, 0.8, 1.6, 3.2, 6.3, 12.5];
+  let best = row[0];
+  for (const v of row) {
+    if (Math.abs(v - n) < Math.abs(best - n)) best = v;
+  }
+  return best;
+}
+
 function optimalCut(sigma, k, noseR) {
   const s = Math.max(120, Math.min(1600, Number(sigma) || 600));
   const kk = Number.isFinite(Number(k)) && Number(k) > 0.05 ? Number(k) : 1;
@@ -3278,13 +3302,15 @@ function optimalCut(sigma, k, noseR) {
   let vc = (150 * kk) / Math.pow(hardness, 0.55);
   let doc = 1.2 * Math.pow(1 / hardness, 0.35) * Math.sqrt(Math.min(kk, 1.4));
   let feedR = 0.18 * Math.pow(1 / hardness, 0.4) * Math.pow(Math.min(kk, 1.5), 0.3);
-  let feedF = 0.08 * Math.pow(1 / hardness, 0.25);
+  const nose = pos(noseR, 0.4);
+  let feedF = feedForRa(0.8, nose);
+  if (hardness > 1.15) feedF = Math.max(0.04, Math.round(feedF * Math.pow(1 / hardness, 0.12) * 100) / 100);
+  if (kk >= 1.6) feedF = Math.max(0.04, Math.round(feedF * 0.92 * 100) / 100);
   vc = Math.max(35, Math.min(420, vc));
   doc = Math.max(0.4, Math.min(2.8, doc));
-  const nose = pos(noseR, 0.4);
   if (doc < nose * 1.2) doc = nose * 1.5;
   feedR = Math.max(0.08, Math.min(0.42, feedR));
-  feedF = Math.max(0.05, Math.min(0.16, feedF));
+  feedF = Math.max(0.04, Math.min(feedForRa(0.8, nose), feedF));
   return {
     vc: Math.round(vc / 5) * 5,
     doc: Math.round(doc * 10) / 10,
@@ -3513,7 +3539,10 @@ function workFlex(part, probe, opt) {
         vc: cut.vc,
         doc: Math.max(0.3, Math.round(cut.doc * s * 10) / 10),
         feedRough: Math.max(0.05, Math.round(cut.feedRough * s * 100) / 100),
-        feedFinish: Math.max(0.04, Math.round(cut.feedFinish * Math.min(1, s * 1.08) * 100) / 100),
+        feedFinish: Math.max(
+          0.04,
+          Math.min(feedForRa(0.8, st.noseR), Math.round(cut.feedFinish * Math.min(1, s) * 100) / 100)
+        ),
       };
       const next = flexReport(spans, center, metal, sigma, cut);
       if (Math.abs(next.forceScale - 1) <= 0.04) {
@@ -3563,9 +3592,26 @@ function resolveCut(part) {
     use: metal ? metal.use : '',
     rho: metal ? metal.rho : null,
   };
+  const nose = pos(st.noseR, 0.4);
   if (auto) {
     const flexed = workFlex(part, opt);
-    return { auto: true, metal: metal ? metal.id : 'custom', name, sigma, k, smax, ...extra, ...flexed.cut, flex: flexed };
+    const nums = { ...flexed.cut };
+    if (nums.feedFinish > feedForRa(0.8, nose)) nums.feedFinish = feedForRa(0.8, nose);
+    const ra = raUmFromFeed(nums.feedFinish, nose);
+    return {
+      auto: true,
+      metal: metal ? metal.id : 'custom',
+      name,
+      sigma,
+      k,
+      smax,
+      ...extra,
+      ...nums,
+      ra,
+      raRow: raRow(ra),
+      noseR: nose,
+      flex: flexed,
+    };
   }
   const used = {
     vc: pos(st.vc, opt.vc),
@@ -3574,6 +3620,7 @@ function resolveCut(part) {
     feedFinish: pos(st.feedFinish, opt.feedFinish),
   };
   const flexed = workFlex(part, used, { freeze: true });
+  const ra = raUmFromFeed(used.feedFinish, nose);
   return {
     auto: false,
     metal: metal ? metal.id : 'custom',
@@ -3583,6 +3630,9 @@ function resolveCut(part) {
     smax,
     ...extra,
     ...used,
+    ra,
+    raRow: raRow(ra),
+    noseR: nose,
     flex: flexed,
   };
 }
@@ -4366,6 +4416,12 @@ function solve(part) {
         smartFmt(cut.feedRough) +
         ' / ' +
         smartFmt(cut.feedFinish) +
+        (cut.raRow
+          ? ', чистовая Ra ' +
+            smartFmt(cut.raRow) +
+            ' при R' +
+            smartFmt(cut.noseR || 0.4)
+          : '') +
         '.',
     });
     if (cut.flex && cut.flex.ok && cut.flex.notes && (cut.flex.derated || cut.flex.level === 'mid' || cut.flex.level === 'high')) {
@@ -6306,6 +6362,17 @@ function buildGcode(part) {
       g(cut.feedFinish) +
       ')'
   );
+  if (cut.raRow) {
+    lines.push(
+      '(чистовая F' +
+        g(cut.feedFinish) +
+        ' при R' +
+        g(cut.noseR || 0.4) +
+        ' → Ra ' +
+        g(cut.raRow) +
+        ' — не завышать подачу, иначе гребешок)'
+    );
+  }
   if (cut.flex && cut.flex.notes) lines.push('(' + cut.flex.notes + ')');
 
   if (!prof.moves.length) {
@@ -6668,6 +6735,9 @@ function buildCutPlan(part) {
     feedRough: cut.feedRough,
     feedFinish: cut.feedFinish,
     cutName: cut.name,
+    ra: cut.ra,
+    raRow: cut.raRow,
+    noseR: cut.noseR,
     flexNote: cut.flex && cut.flex.ok ? cut.flex.notes : '',
   };
 }
@@ -6675,17 +6745,21 @@ function buildCutPlan(part) {
 function cutPace(plan) {
   const vc = Math.max(35, plan && plan.vc ? plan.vc : 150);
   const fR = Math.max(0.05, plan && plan.feedRough ? plan.feedRough : 0.18);
-  const fF = Math.max(0.04, plan && plan.feedFinish ? plan.feedFinish : 0.08);
+  const fF = Math.max(0.03, plan && plan.feedFinish ? plan.feedFinish : 0.05);
   return {
     vc,
+    fR,
+    fF,
     rough: (150 / vc) * (0.18 / fR),
-    finish: (150 / vc) * (0.08 / fF),
+    finish: (150 / vc) * (0.05 / fF),
   };
 }
 
 function durations(plan) {
   const pace = cutPace(plan);
+  const finishSlow = Math.max(3.2, (pace.fR / pace.fF) * 1.1);
   const out = [];
+  const kinds = [];
   let prev = { x: plan.stockD + 4, z: 2 };
   let phase = 'rough';
   for (const seg of plan.path) {
@@ -6694,29 +6768,52 @@ function durations(plan) {
       else if (/чист/.test(seg.label)) phase = 'finish';
       else if (/резьб/.test(seg.label)) phase = 'thread';
       else if (/отверст|сверл|расточ/.test(seg.label)) phase = 'bore';
+      else if (/торец/.test(seg.label)) phase = 'face';
     }
     if (seg.kind === 'mark' || seg.x == null) {
-      out.push(200);
+      out.push(180);
+      kinds.push('mark');
       continue;
     }
     const dist = Math.hypot((seg.x - prev.x) / 2, (seg.z - prev.z) || 0);
     let ms;
+    let kind;
     if (seg.kind === 'rapid') {
-      ms = 22 + dist * 0.95;
+      ms = 16 + dist * 0.7;
+      kind = 'rapid';
+    } else if (phase === 'finish' || phase === 'thread' || phase === 'bore') {
+      ms = (110 + dist * 38) * Math.max(2.8, finishSlow * 0.9);
+      kind = 'finish';
     } else {
-      const k = phase === 'finish' || phase === 'thread' ? pace.finish : pace.rough;
-      const along = phase === 'finish' ? 9 : 7;
-      ms = (48 + dist * along) * k;
+      ms = (28 + dist * 4.2) * pace.rough;
+      kind = 'rough';
     }
-    out.push(Math.max(18, Math.min(1600, ms)));
+    out.push(Math.max(kind === 'finish' ? 48 : 16, Math.min(kind === 'finish' ? 2800 : 1200, ms)));
+    kinds.push(kind);
     if (seg.x != null) prev = seg;
   }
-  let sum = 0;
-  for (const d of out) sum += d;
-  const target = Math.max(4200, Math.min(15000, 8000 * pace.rough));
-  if (sum > 80) {
-    const s = target / sum;
-    for (let i = 0; i < out.length; i++) out[i] = Math.max(14, out[i] * s);
+  let roughSum = 0;
+  let finSum = 0;
+  let rapidSum = 0;
+  for (let i = 0; i < out.length; i++) {
+    if (kinds[i] === 'finish') finSum += out[i];
+    else if (kinds[i] === 'rapid' || kinds[i] === 'mark') rapidSum += out[i];
+    else roughSum += out[i];
+  }
+  const targetRough = Math.max(2400, Math.min(8000, 4800 * pace.rough));
+  const scaleRough = roughSum + rapidSum * 0.4;
+  if (scaleRough > targetRough) {
+    const k = targetRough / scaleRough;
+    for (let i = 0; i < out.length; i++) {
+      if (kinds[i] === 'rough') out[i] = Math.max(16, out[i] * k);
+      else if (kinds[i] === 'rapid') out[i] = Math.max(12, out[i] * k);
+    }
+  }
+  if (finSum > 12000) {
+    const k = 12000 / finSum;
+    for (let i = 0; i < out.length; i++) {
+      if (kinds[i] === 'finish') out[i] = Math.max(40, out[i] * k);
+    }
   }
   return out;
 }
@@ -6915,7 +7012,11 @@ function drawSim(canvas, plan, stock, opt) {
     const n = plan.stockD > 0 ? Math.round((1000 * plan.vc) / (Math.PI * plan.stockD)) : 0;
     ctx.textAlign = 'right';
     ctx.fillText(
-      (plan.cutName ? plan.cutName + ' · ' : '') + 'Vc ' + plan.vc + (n ? ' · S' + n : ''),
+      (plan.cutName ? plan.cutName + ' · ' : '') +
+        'Vc ' +
+        plan.vc +
+        (plan.raRow ? ' · Ra ' + smartFmt(plan.raRow) : '') +
+        (n ? ' · S' + n : ''),
       w - 8,
       6
     );
@@ -11359,7 +11460,10 @@ function paintSim() {
     const p = simPlayer.plan;
     const cut =
       p && p.ok && p.vc
-        ? (p.cutName ? p.cutName + ' · ' : '') + 'Vc ' + p.vc
+        ? (p.cutName ? p.cutName + ' · ' : '') +
+          'Vc ' +
+          p.vc +
+          (p.raRow ? ' · Ra ' + String(p.raRow).replace('.', ',') : '')
         : '';
     const lab = simPlayer.label || '';
     st.textContent = lab && cut && lab !== cut ? lab + ' · ' + cut : lab || cut;
@@ -11619,7 +11723,10 @@ function paintCutPanel() {
       ' мм, F ' +
       smartFmt(cut.feedRough) +
       ' / ' +
-      smartFmt(cut.feedFinish);
+      smartFmt(cut.feedFinish) +
+      (cut.raRow
+        ? ' · чистовая Ra ' + smartFmt(cut.raRow) + ' при R' + smartFmt(cut.noseR || 0.4)
+        : '');
   }
   const fx = wrap.querySelector('#cutFlex');
   if (fx) {

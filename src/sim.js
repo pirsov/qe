@@ -254,6 +254,9 @@ export function buildCutPlan(part) {
     feedRough: cut.feedRough,
     feedFinish: cut.feedFinish,
     cutName: cut.name,
+    ra: cut.ra,
+    raRow: cut.raRow,
+    noseR: cut.noseR,
     flexNote: cut.flex && cut.flex.ok ? cut.flex.notes : '',
   };
 }
@@ -261,17 +264,21 @@ export function buildCutPlan(part) {
 function cutPace(plan) {
   const vc = Math.max(35, plan && plan.vc ? plan.vc : 150);
   const fR = Math.max(0.05, plan && plan.feedRough ? plan.feedRough : 0.18);
-  const fF = Math.max(0.04, plan && plan.feedFinish ? plan.feedFinish : 0.08);
+  const fF = Math.max(0.03, plan && plan.feedFinish ? plan.feedFinish : 0.05);
   return {
     vc,
+    fR,
+    fF,
     rough: (150 / vc) * (0.18 / fR),
-    finish: (150 / vc) * (0.08 / fF),
+    finish: (150 / vc) * (0.05 / fF),
   };
 }
 
 function durations(plan) {
   const pace = cutPace(plan);
+  const finishSlow = Math.max(3.2, (pace.fR / pace.fF) * 1.1);
   const out = [];
+  const kinds = [];
   let prev = { x: plan.stockD + 4, z: 2 };
   let phase = 'rough';
   for (const seg of plan.path) {
@@ -280,29 +287,52 @@ function durations(plan) {
       else if (/чист/.test(seg.label)) phase = 'finish';
       else if (/резьб/.test(seg.label)) phase = 'thread';
       else if (/отверст|сверл|расточ/.test(seg.label)) phase = 'bore';
+      else if (/торец/.test(seg.label)) phase = 'face';
     }
     if (seg.kind === 'mark' || seg.x == null) {
-      out.push(200);
+      out.push(180);
+      kinds.push('mark');
       continue;
     }
     const dist = Math.hypot((seg.x - prev.x) / 2, (seg.z - prev.z) || 0);
     let ms;
+    let kind;
     if (seg.kind === 'rapid') {
-      ms = 22 + dist * 0.95;
+      ms = 16 + dist * 0.7;
+      kind = 'rapid';
+    } else if (phase === 'finish' || phase === 'thread' || phase === 'bore') {
+      ms = (110 + dist * 38) * Math.max(2.8, finishSlow * 0.9);
+      kind = 'finish';
     } else {
-      const k = phase === 'finish' || phase === 'thread' ? pace.finish : pace.rough;
-      const along = phase === 'finish' ? 9 : 7;
-      ms = (48 + dist * along) * k;
+      ms = (28 + dist * 4.2) * pace.rough;
+      kind = 'rough';
     }
-    out.push(Math.max(18, Math.min(1600, ms)));
+    out.push(Math.max(kind === 'finish' ? 48 : 16, Math.min(kind === 'finish' ? 2800 : 1200, ms)));
+    kinds.push(kind);
     if (seg.x != null) prev = seg;
   }
-  let sum = 0;
-  for (const d of out) sum += d;
-  const target = Math.max(4200, Math.min(15000, 8000 * pace.rough));
-  if (sum > 80) {
-    const s = target / sum;
-    for (let i = 0; i < out.length; i++) out[i] = Math.max(14, out[i] * s);
+  let roughSum = 0;
+  let finSum = 0;
+  let rapidSum = 0;
+  for (let i = 0; i < out.length; i++) {
+    if (kinds[i] === 'finish') finSum += out[i];
+    else if (kinds[i] === 'rapid' || kinds[i] === 'mark') rapidSum += out[i];
+    else roughSum += out[i];
+  }
+  const targetRough = Math.max(2400, Math.min(8000, 4800 * pace.rough));
+  const scaleRough = roughSum + rapidSum * 0.4;
+  if (scaleRough > targetRough) {
+    const k = targetRough / scaleRough;
+    for (let i = 0; i < out.length; i++) {
+      if (kinds[i] === 'rough') out[i] = Math.max(16, out[i] * k);
+      else if (kinds[i] === 'rapid') out[i] = Math.max(12, out[i] * k);
+    }
+  }
+  if (finSum > 12000) {
+    const k = 12000 / finSum;
+    for (let i = 0; i < out.length; i++) {
+      if (kinds[i] === 'finish') out[i] = Math.max(40, out[i] * k);
+    }
   }
   return out;
 }
@@ -501,7 +531,11 @@ export function drawSim(canvas, plan, stock, opt) {
     const n = plan.stockD > 0 ? Math.round((1000 * plan.vc) / (Math.PI * plan.stockD)) : 0;
     ctx.textAlign = 'right';
     ctx.fillText(
-      (plan.cutName ? plan.cutName + ' · ' : '') + 'Vc ' + plan.vc + (n ? ' · S' + n : ''),
+      (plan.cutName ? plan.cutName + ' · ' : '') +
+        'Vc ' +
+        plan.vc +
+        (plan.raRow ? ' · Ra ' + smartFmt(plan.raRow) : '') +
+        (n ? ' · S' + n : ''),
       w - 8,
       6
     );
