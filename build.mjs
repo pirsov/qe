@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 
 // One script scope in index.html: function names must be unique across these files.
-const files = ['src/threads.js', 'src/metals.js', 'src/model.js', 'src/route.js', 'src/shop.js', 'src/gost.js', 'src/gcode.js', 'src/sim.js', 'src/draw.js', 'src/drawGost.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
+const files = ['src/threads.js', 'src/metals.js', 'src/model.js', 'src/route.js', 'src/izh.js', 'src/shop.js', 'src/gost.js', 'src/gcode.js', 'src/sim.js', 'src/draw.js', 'src/drawGost.js', 'src/charset.js', 'src/ink.js', 'src/readDrawing.js', 'src/ocr.js', 'src/app.js'];
 let js = '';
 for (const file of files) {
   let code = fs.readFileSync(file, 'utf8');

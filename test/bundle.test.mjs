@@ -11,6 +11,7 @@ const files = [
   'src/metals.js',
   'src/model.js',
   'src/route.js',
+  'src/izh.js',
   'src/shop.js',
   'src/gost.js',
   'src/gcode.js',
