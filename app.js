@@ -1,11 +1,11 @@
 const GIFTS = {
   1: {
-    title: "Подарок",
-    text: "Пусть эта ночь будет тихой и тёплой: рядом, без спешки, и с ощущением, что год начинается правильно.",
+    title: "ПК",
+    text: "Под номером 1 тебя ждёт компьютер. Пусть новый год начнётся с него.",
   },
   2: {
-    title: "Подарок",
-    text: "Пусть в эту ночь сбудется одно твоё желание. Я рядом, чтобы его исполнить.",
+    title: "Электрогитара",
+    text: "Под номером 2 тебя ждёт электрогитара. Пусть новый год начнётся с первой песни.",
   },
 };
 
@@ -65,11 +65,7 @@ function chooseGift(number, event) {
   window.setTimeout(() => {
     chosenGift.className = `chosen-gift gift-${number === 1 ? "one" : "two"}`;
     revealNum.textContent = String(number);
-    revealTitle.replaceChildren(document.createTextNode(`${gift.title} `));
-    const titleNum = document.createElement("span");
-    titleNum.className = "title-num";
-    titleNum.textContent = String(number);
-    revealTitle.appendChild(titleNum);
+    revealTitle.textContent = gift.title;
     revealText.textContent = gift.text;
     showPhase("reveal");
     giftButtons.forEach((button) => {

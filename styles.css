@@ -396,12 +396,6 @@ h1 {
   height: 102px;
 }
 
-.title-num {
-  font-family: Manrope, "Segoe UI", sans-serif;
-  font-weight: 800;
-  font-size: 0.78em;
-}
-
 .wish {
   margin: 18px 0 0;
   color: var(--gold);
