@@ -3270,6 +3270,13 @@ function turnDown(part, index, spec, solved) {
   child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
   child.lenMode = 'draw';
   child.lenComputed = true;
+  if (spec.tol && (spec.tol.es != null || spec.tol.ei != null)) {
+    child.tol = { es: spec.tol.es || 0, ei: spec.tol.ei || 0, dec: spec.tol.dec == null ? 1 : spec.tol.dec };
+  }
+  if (spec.lenTol && (spec.lenTol.es != null || spec.lenTol.ei != null)) {
+    child.lenTol = { es: spec.lenTol.es || 0, ei: spec.lenTol.ei || 0, dec: spec.lenTol.dec == null ? 1 : spec.lenTol.dec };
+    child.lenComputed = false;
+  }
   if (parent.lenMode === 'rest') {
     parent.len = null;
   } else if (parent.len != null && parent.len > 0) {
@@ -10267,7 +10274,10 @@ function drawPart(canvas, part, solved, sel, span) {
     ctx.font = '600 12px ' + FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    let label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    if (t.d > 0 && t.tol && (t.tol.es || t.tol.ei)) {
+      label += ' ' + fmtDev(t.tol.es, t.tol.dec) + '/' + fmtDev(t.tol.ei, t.tol.dec);
+    }
     ctx.fillText(label, (x0 + x1) / 2, cy);
   }
 
@@ -12950,7 +12960,11 @@ function storedString() {
   }
   if (entry.kind === 'turn' && entry.turn) {
     if (f === 'd') return entry.turn.d == null ? '' : fmtDec(entry.turn.d, entry.turn.dDec == null ? 1 : entry.turn.dDec);
+    if (f === 'es') return entry.turn.tol ? fmtDev(entry.turn.tol.es, entry.turn.tol.dec) : '';
+    if (f === 'ei') return entry.turn.tol ? fmtDev(entry.turn.tol.ei, entry.turn.tol.dec) : '';
     if (f === 'len') return entry.turn.len == null ? '' : fmtDec(entry.turn.len, entry.turn.lenDec || 0);
+    if (f === 'lenEs') return entry.turn.lenTol ? fmtDev(entry.turn.lenTol.es, entry.turn.lenTol.dec) : '';
+    if (f === 'lenEi') return entry.turn.lenTol ? fmtDev(entry.turn.lenTol.ei, entry.turn.lenTol.dec) : '';
   }
   if (entry.kind === 'overall' && part.overall) {
     const o = part.overall;
@@ -12988,6 +13002,7 @@ function activeGroup() {
   if (entry.kind === 'overall') return 'overall';
   if (entry.kind === 'hole') return 'hole';
   if (entry.kind === 'groove') return 'groove';
+  if (entry.kind === 'turn') return entry.field === 'len' || entry.field === 'lenEs' || entry.field === 'lenEi' ? 'turnLen' : 'turnDia';
   if (entry.field === 'len' || entry.field === 'lenEs' || entry.field === 'lenEi') return 'len';
   return 'dia';
 }
@@ -13001,6 +13016,8 @@ function getTol(group) {
     const s = part.steps[entry.index];
     return s && s.groove && s.groove.tol;
   }
+  if (group === 'turnDia') return entry.turn && entry.turn.tol;
+  if (group === 'turnLen') return entry.turn && entry.turn.lenTol;
   return null;
 }
 
@@ -13013,7 +13030,8 @@ function setTol(group, tol) {
   } else if (group === 'hole' && part.hole) part.hole.tol = tol;
   else if (group === 'groove' && part.steps[entry.index] && part.steps[entry.index].groove) {
     part.steps[entry.index].groove.tol = tol;
-  }
+  } else if (group === 'turnDia' && entry.turn) entry.turn.tol = tol;
+  else if (group === 'turnLen' && entry.turn) entry.turn.lenTol = tol;
 }
 
 function writeSide(obj, key, side, n, dec) {
@@ -13157,13 +13175,27 @@ function applyBuf() {
       if (value != null) c.cDec = dec;
     }
   } else if (entry.kind === 'turn') {
-    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right', tol: null, lenTol: null };
     if (entry.field === 'd') {
       entry.turn.d = value;
       if (value != null) entry.turn.dDec = dec;
+    } else if (entry.field === 'es' || entry.field === 'ei') {
+      writeSide(entry.turn, 'tol', entry.field, value, dec);
+      if (entry.mirror && entry.field === 'es' && value != null) {
+        entry.turn.tol.ei = -Math.abs(value);
+        entry.turn.tol.es = Math.abs(value);
+        entry.turn.tol.dec = dec;
+      }
     } else if (entry.field === 'len') {
       entry.turn.len = value;
       if (value != null) entry.turn.lenDec = dec;
+    } else if (entry.field === 'lenEs' || entry.field === 'lenEi') {
+      writeSide(entry.turn, 'lenTol', entry.field === 'lenEs' ? 'es' : 'ei', value, dec);
+      if (entry.mirror && entry.field === 'lenEs' && value != null) {
+        entry.turn.lenTol.ei = -Math.abs(value);
+        entry.turn.lenTol.es = Math.abs(value);
+        entry.turn.lenTol.dec = dec;
+      }
     }
   }
 }
@@ -13328,8 +13360,18 @@ function subtitle(solved) {
   if (entry.kind === 'gchamfer') return { text: 'Фаска на ребре паза, не на уступе ступени.', cls: 'hint' };
   if (entry.kind === 'turn') {
     const from = entry.turn && entry.turn.from === 'left' ? 'левого' : 'правого';
+    const bits = ['Длина снимается с ' + from + ' торца этой ступени. Общая не растёт.'];
+    const t = entry.turn;
+    if (t && t.d > 0 && t.tol) {
+      const lo = t.d + (t.tol.ei || 0);
+      const hi = t.d + (t.tol.es || 0);
+      bits.push('поле Ø ' + smartFmt(lo) + '…' + smartFmt(hi));
+    }
+    if (t && t.len > 0 && t.lenTol) {
+      bits.push('поле длины ' + smartFmt(t.len + (t.lenTol.ei || 0)) + '…' + smartFmt(t.len + (t.lenTol.es || 0)));
+    }
     return {
-      text: 'Длина снимается с ' + from + ' торца этой ступени. Общая не растёт.',
+      text: bits.join(' · '),
       cls: 'hint',
     };
   }
@@ -13500,7 +13542,16 @@ function renderChrome(solved) {
       ['offset', 'отступ'],
     ];
   }
-  else if (entry.kind === 'turn') spec = [['d', 'Ø'], ['len', 'длина']];
+  else if (entry.kind === 'turn') {
+    spec = [
+      ['d', 'Ø'],
+      ['es', 'верх Ø'],
+      ['ei', 'низ Ø'],
+      ['len', 'длина'],
+      ['lenEs', 'верх L'],
+      ['lenEi', 'низ L'],
+    ];
+  }
   for (const [id, label] of spec) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -13598,6 +13649,13 @@ function renderChrome(solved) {
     const fromLeft = !!(entry.turn && entry.turn.from === 'left');
     addBtn('turnfrom', fromLeft ? 'от левого' : 'от правого', false);
     addBtn('turn', 'проточить', true);
+    addBtn('sym', '±', entry.mirror);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'убрать допуск', false);
+    if (entry.field !== 'len' && entry.field !== 'lenEs' && entry.field !== 'lenEi') {
+      for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
+    }
     addBtn('delturn', 'отмена', false);
   } else if (entry.kind === 'thread') {
     const th = threadOf();
@@ -13670,8 +13728,9 @@ function onPad(k) {
   }
   if (k === 'ok') {
     if (entry.kind === 'turn') {
-      if (entry.field !== 'len') {
-        entry.field = 'len';
+      if (entry.field !== 'lenEi') {
+        const turnMap = { d: 'es', es: 'ei', ei: 'len', len: 'lenEs', lenEs: 'lenEi' };
+        entry.field = turnMap[entry.field] || 'lenEi';
         entry.mirror = false;
         lockMsg = '';
         syncBuf();
@@ -13842,7 +13901,7 @@ function onAct(act, btn) {
     if (!part.steps[idx]) return;
     entry.kind = 'turn';
     entry.index = idx;
-    entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right', tol: null, lenTol: null };
     entry.field = 'd';
     entry.mirror = false;
     lockMsg = '';
@@ -13853,7 +13912,7 @@ function onAct(act, btn) {
   }
   if (act === 'turnfrom') {
     if (entry.kind !== 'turn') return;
-    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right', tol: null, lenTol: null };
     entry.turn.from = entry.turn.from === 'left' ? 'right' : 'left';
     render();
     return;
@@ -13897,7 +13956,7 @@ function onAct(act, btn) {
       cur.ei = -Math.abs(cur.es);
       setTol(g, cur);
     }
-    entry.field = g === 'len' ? 'lenEs' : 'es';
+    entry.field = g === 'len' || g === 'turnLen' ? 'lenEs' : 'es';
     syncBuf();
     render();
     return;
@@ -13910,7 +13969,7 @@ function onAct(act, btn) {
     else cur.es = 0;
     setTol(g, cur);
     entry.mirror = false;
-    entry.field = g === 'len' ? (act === 'up' ? 'lenEs' : 'lenEi') : act === 'up' ? 'es' : 'ei';
+    entry.field = g === 'len' || g === 'turnLen' ? (act === 'up' ? 'lenEs' : 'lenEi') : act === 'up' ? 'es' : 'ei';
     syncBuf();
     render();
     return;
@@ -13923,16 +13982,17 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'fit') {
-    const s = step();
-    if (!s) return;
-    const t = fitTol(s.d, btn.dataset.fit);
+    const d = entry.kind === 'turn' && entry.turn ? entry.turn.d : step() && step().d;
+    const t = fitTol(d, btn.dataset.fit);
     if (!t) {
       lockMsg = 'Сначала введите диаметр — поле посадки от него зависит.';
       render();
       return;
     }
     remember('tap');
-    s.tol = t;
+    if (entry.kind === 'turn' && entry.turn) entry.turn.tol = t;
+    else if (step()) step().tol = t;
+    else return;
     entry.field = 'es';
     syncBuf();
     render();
