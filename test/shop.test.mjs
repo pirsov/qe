@@ -33,7 +33,10 @@ test('Иж 1И611П: обороты из коробки, подача из та�
   assert.equal(izhPickN(150, 5).n, 2000);
   assert.equal(izhPickN(150, 5).maxed, true);
   assert.equal(izhPickS(0.18, 'z', false).s, 0.16);
+  assert.equal(izhPickS(0.18, 'z', false, 'up').s, 0.2);
   assert.equal(izhPickS(0.05, 'z', true).s, 0.05);
+  assert.equal(izhPickN(150, 70).n, 630);
+  assert.equal(izhPickN(150, 70, 'up').n, 800);
   const cards = shopTurnPlan(exampleFromPhoto());
   const face = cards.find((c) => c.kind === 'face');
   assert.ok(face);
@@ -48,8 +51,10 @@ test('Иж 1И611П: обороты из коробки, подача из та�
   const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/i.test(c.line));
   assert.ok(fin);
   assert.match(fin.mode, /скорость 2000/);
-  assert.match(fin.mode, /глубина 0,3/);
+  assert.match(fin.mode, /льдинка 0,15/);
   assert.match(fin.mode, /подача Иж /);
+  assert.equal(fin.ice, true);
+  assert.match(fin.line, /середина поля/);
   assert.match(fin.hint, /коробка до 2000|Иж/);
 });
 
@@ -176,6 +181,12 @@ test('Ø18,3 с полем 0,14 всё равно крупный первым, �
   const neck = cards.find((c) => c.kind === 'turn' && /10/.test(c.size) && /держи/i.test(c.line));
   assert.ok(fat);
   assert.ok(neck);
+  assert.match(fat.size, /18,23/);
+  assert.match(fat.line, /18,16|18,3/);
+  assert.match(fat.line, /льдинка/);
+  assert.match(fat.line, /середина поля/);
+  assert.equal(fat.ice, true);
+  assert.equal(fat.t, 0.15);
   assert.match(fat.why, /толстый/i);
   assert.doesNotMatch(fat.why, /с хвоста, от бабки/);
   assert.match(neck.why, /не зажимай/);
@@ -316,6 +327,17 @@ test('точить: на карточке уже стоят скорость и 
   const face = job.cards.find((c) => c.kind === 'face');
   assert.ok(face.n > 0 && face.s > 0);
   assert.ok(job.cards.some((c) => c.kind === 'thread' && c.pitch > 0 && c.n > 0));
+  const ice = job.cards.find((c) => c.ice && c.kind === 'turn');
+  assert.ok(ice);
+  assert.equal(ice.t, 0.15);
+  assert.match(ice.line, /льдинка/);
+  assert.match(ice.line, /середина поля/);
+  const check = job.cards[job.cards.length - 1];
+  assert.match(check.line, /идеал/);
+  const rough = job.cards.find((c) => c.kind === 'turn' && c.phase === 'rough');
+  assert.ok(rough);
+  assert.ok(rough.s > 0 && rough.n > 0);
+  assert.match(rough.hint, /льдинк/);
 });
 
 test('длиннее вал — больше машинного времени', () => {

@@ -2384,7 +2384,7 @@ function shopModeHtml(card) {
   } else if (card.s > 0) {
     cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
   }
-  if (card.t > 0) cells.push({ k: 'глубина', v: smartFmt(card.t) });
+  if (card.t > 0) cells.push({ k: card.ice ? 'льдинка' : 'глубина', v: smartFmt(card.t) });
   if (
     card.passes > 1 &&
     (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
@@ -2469,6 +2469,7 @@ function paintShop() {
       (card.min > 0.2 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
       '</div>' +
       (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+      (card.ice ? '<div class="shopice">льдинка · середина поля</div>' : '') +
       (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
       shopModeHtml(card) +
       shopHintHtml(card) +
@@ -2487,7 +2488,7 @@ function paintShop() {
     '</div>' +
     '<div class="shopclock"><b>' +
     escHtml(fmtShopTime(t.lathe)) +
-    '</b><span>у станка, с нуля. Коробку не считай — уже выставлено.</span></div>' +
+    '</b><span>у станка, с нуля. Коробка под льдинку. В размер — середина поля.</span></div>' +
     '<div class="shopclocksub">резание ' +
     escHtml(fmtShopTime(t.cut)) +
     ' · вспомогательные ' +
@@ -2512,7 +2513,9 @@ function mountShop(parent) {
     const jump = e.target.closest('[data-shop-jump]');
     if (jump) {
       const el = wrap.querySelector('#shop-ph-' + jump.dataset.shopJump);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const art = el && el.parentElement && el.parentElement.querySelector('.shopstep');
+      if (art) art.scrollIntoView({ block: 'start' });
+      else if (el) el.scrollIntoView({ block: 'start' });
       return;
     }
     const b = e.target.closest('button[data-shop]');

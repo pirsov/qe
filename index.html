@@ -415,7 +415,7 @@
     background: var(--bg);
     padding: 4px 0 10px;
     margin: 0 0 8px;
-    box-shadow: 0 14px 18px 10px var(--bg);
+    box-shadow: 0 32px 28px 22px var(--bg);
   }
   .shopkicker {
     color: var(--muted);
@@ -468,9 +468,10 @@
     letter-spacing: 0.14em;
     text-transform: uppercase;
     color: var(--accent);
-    scroll-margin-top: 148px;
+    scroll-margin-top: 252px;
   }
   .shopstep {
+    scroll-margin-top: 252px;
     background: var(--panel2);
     border-radius: 14px;
     padding: 12px 12px 12px 12px;
@@ -508,6 +509,14 @@
     color: var(--txt);
     margin: 2px 0 0;
     font-variant-numeric: tabular-nums;
+  }
+  .shopice {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8ecbff;
   }
   .shopmin {
     color: var(--muted);
@@ -5547,7 +5556,9 @@ function izhNearest(list, x) {
   return best;
 }
 
-function izhPickN(vc, d) {
+const IZH_ICE = 0.15;
+
+function izhPickN(vc, d, how) {
   if (!(d > 0) || !(vc > 0)) return null;
   const want = (1000 * vc) / (Math.PI * d);
   const nMax = IZH_N[IZH_N.length - 1];
@@ -5555,7 +5566,15 @@ function izhPickN(vc, d) {
   let n;
   if (want >= nMax) n = nMax;
   else if (want <= nMin) n = nMin;
-  else n = izhNearest(IZH_N, want);
+  else if (how === 'up') {
+    n = nMax;
+    for (const v of IZH_N) {
+      if (v + 1e-9 >= want) {
+        n = v;
+        break;
+      }
+    }
+  } else n = izhNearest(IZH_N, want);
   const vcGot = (Math.PI * d * n) / 1000;
   return {
     n,
@@ -5565,7 +5584,7 @@ function izhPickN(vc, d) {
   };
 }
 
-function izhPickS(sWant, axis, cap) {
+function izhPickS(sWant, axis, cap, how) {
   if (!(sWant > 0)) return null;
   const list = axis === 'x' ? IZH_SX : IZH_SZ;
   const maxS = axis === 'x' ? 0.2 : 0.4;
@@ -5578,6 +5597,14 @@ function izhPickS(sWant, axis, cap) {
       if (v <= sWant + 1e-9) best = v;
     }
     s = best;
+  } else if (how === 'up') {
+    s = src[src.length - 1];
+    for (const v of src) {
+      if (v + 1e-9 >= sWant) {
+        s = v;
+        break;
+      }
+    }
   } else {
     s = izhNearest(src, sWant);
   }
@@ -5599,7 +5626,7 @@ function izhPickMode(cut, d, kind) {
   else if (center) vcAim = Math.max(16, Math.min(28, 22));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
-  const nPick = izhPickN(vcAim, d);
+  const nPick = izhPickN(vcAim, d, 'up');
   if (!nPick) {
     return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
   }
@@ -5607,13 +5634,20 @@ function izhPickMode(cut, d, kind) {
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
   let cap = false;
+  let sHow = rough ? 'up' : '';
+  const ice = kind === 'finish';
   if (face) {
     t = Math.max(0.3, Math.min(1, t));
     sWant = Math.max(0.08, Math.min(0.15, (cut.feedFinish || 0.05) * 1.6));
     axis = 'x';
     cap = true;
-  } else if (finish) {
-    t = cut.doc >= 0.45 ? 0.3 : Math.max(0.2, cut.doc);
+  } else if (ice) {
+    t = IZH_ICE;
+    if (cut.doc > 0 && cut.doc < IZH_ICE) t = Math.max(0.1, cut.doc);
+    sWant = cut.feedFinish || 0.05;
+    cap = true;
+  } else if (kind === 'chamfer') {
+    t = Math.max(0.2, Math.min(0.3, cut.doc || 0.3));
     sWant = cut.feedFinish || 0.05;
     cap = true;
   } else if (thread) {
@@ -5635,7 +5669,7 @@ function izhPickMode(cut, d, kind) {
   if (thread) {
     s = 0;
   } else if (sWant > 0) {
-    const sPick = izhPickS(sWant, axis, cap);
+    const sPick = izhPickS(sWant, axis, cap, sHow);
     if (sPick) s = sPick.s;
   }
   if (thread || drill || center) t = 0;
@@ -5646,9 +5680,11 @@ function izhPickMode(cut, d, kind) {
   } else if (s > 0) {
     bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
   }
-  if (t > 0) bits.push('глубина ' + izhFmt(t));
+  if (t > 0) bits.push((ice ? 'льдинка ' : 'глубина ') + izhFmt(t));
   const hintBits = [IZH_NAME];
   if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
+  if (ice) hintBits.push('последний проход льдинкой, в середину поля');
+  else if (rough) hintBits.push('чтобы шла льдинка');
   if (finish && cut.ra > 0 && sWant > 0) {
     hintBits.push(
       'чистота Ra ' + izhFmt(cut.ra) + ' — подачу больше ' + izhFmt(sWant) + ' не ставь'
@@ -5674,6 +5710,7 @@ function izhPickMode(cut, d, kind) {
     mode: bits.join('\n'),
     hint: hintBits.join(' · '),
     kind: kind || '',
+    ice: !!ice,
   };
 }
 
@@ -5833,6 +5870,7 @@ function pushCard(cards, row) {
     aux: row.aux || 0,
     cutMin: row.cutMin || 0,
     off: !!row.off,
+    ice: !!row.ice,
   });
 }
 
@@ -5852,6 +5890,7 @@ function withMode(row, cut, d, kind, extraHint) {
     axis: mm.axis,
     pitch: mm.pitch || pitch || 0,
     maxed: mm.maxed,
+    ice: !!mm.ice,
   };
 }
 
@@ -5916,13 +5955,18 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
         smartFmt(allow) +
         ' на сторону — чистовую после' +
         (analysis.heat ? ' термо' : '') +
-        '.';
+        '. Стружка пусть идёт льдинкой — скорость и подача уже с коробки.';
     } else {
-      line =
-        'Держи Ø' +
-        smartFmt(nom) +
-        (len > 0 ? ', длина ' + smartFmt(len) : '') +
-        '. Середина поля, не край допуска.';
+      const b = st.dLimits;
+      const lenTxt = len > 0 ? ', длина ' + smartFmt(len) : '';
+      line = 'Держи Ø' + smartFmt(nom) + lenTxt + '.';
+      if (b && Math.abs(b.max - b.min) >= 0.009) {
+        line += ' Поле ' + smartFmt(b.min) + '…' + smartFmt(b.max) + '.';
+        if (Math.abs(nom - b.nom) >= 0.005) {
+          line += ' Номинал ' + smartFmt(b.nom) + ' на краю — туда не садись.';
+        }
+      }
+      line += ' Последний проход — льдинка. Идеал — середина поля.';
     }
     pushCard(
       cards,
@@ -6350,7 +6394,7 @@ function shopTurnPlan(part) {
       line:
         'Диаметры, длины, фаски' +
         (steps.some((s) => s.thread) ? ', резьбу' : '') +
-        '. Держи середину допуска.',
+        '. Середина поля — это идеал. Край допуска не сдавай.',
       why: 'Чистота — с чистовой подачи. Черновой след не считается.',
       hint: '',
     });
@@ -6397,7 +6441,15 @@ function fillShopTime(cards) {
     if (c.kind === 'turn' || c.kind === 'groove') {
       const t = c.t > 0 ? c.t : 0.3;
       if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
-        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
+        const stock = (c.fromD - c.toD) / 2;
+        if (c.ice || c.phase === 'finish') {
+          const ice = t > 0 ? t : IZH_ICE;
+          const work = Math.max(ice, 0.3);
+          if (stock <= ice + 0.02) passes = 1;
+          else passes = Math.max(1, Math.ceil((stock - ice) / work - 1e-6)) + 1;
+        } else {
+          passes = Math.max(1, Math.ceil(stock / t - 1e-6));
+        }
       }
     } else if (c.kind === 'face') {
       passes = 2;
@@ -13780,7 +13832,7 @@ function shopModeHtml(card) {
   } else if (card.s > 0) {
     cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
   }
-  if (card.t > 0) cells.push({ k: 'глубина', v: smartFmt(card.t) });
+  if (card.t > 0) cells.push({ k: card.ice ? 'льдинка' : 'глубина', v: smartFmt(card.t) });
   if (
     card.passes > 1 &&
     (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
@@ -13865,6 +13917,7 @@ function paintShop() {
       (card.min > 0.2 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
       '</div>' +
       (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+      (card.ice ? '<div class="shopice">льдинка · середина поля</div>' : '') +
       (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
       shopModeHtml(card) +
       shopHintHtml(card) +
@@ -13883,7 +13936,7 @@ function paintShop() {
     '</div>' +
     '<div class="shopclock"><b>' +
     escHtml(fmtShopTime(t.lathe)) +
-    '</b><span>у станка, с нуля. Коробку не считай — уже выставлено.</span></div>' +
+    '</b><span>у станка, с нуля. Коробка под льдинку. В размер — середина поля.</span></div>' +
     '<div class="shopclocksub">резание ' +
     escHtml(fmtShopTime(t.cut)) +
     ' · вспомогательные ' +
@@ -13908,7 +13961,9 @@ function mountShop(parent) {
     const jump = e.target.closest('[data-shop-jump]');
     if (jump) {
       const el = wrap.querySelector('#shop-ph-' + jump.dataset.shopJump);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const art = el && el.parentElement && el.parentElement.querySelector('.shopstep');
+      if (art) art.scrollIntoView({ block: 'start' });
+      else if (el) el.scrollIntoView({ block: 'start' });
       return;
     }
     const b = e.target.closest('button[data-shop]');

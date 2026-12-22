@@ -4,7 +4,7 @@
 import { solve, smartFmt, resolveCut, raWill } from './model.js';
 import { ensureTech, analyzeTech, resolveBar } from './route.js';
 import { threadLabel } from './threads.js';
-import { izhPickMode, IZH_NAME } from './izh.js';
+import { izhPickMode, IZH_NAME, IZH_ICE } from './izh.js';
 
 const CHUCK_STUB = 5;
 
@@ -149,6 +149,7 @@ function pushCard(cards, row) {
     aux: row.aux || 0,
     cutMin: row.cutMin || 0,
     off: !!row.off,
+    ice: !!row.ice,
   });
 }
 
@@ -168,6 +169,7 @@ function withMode(row, cut, d, kind, extraHint) {
     axis: mm.axis,
     pitch: mm.pitch || pitch || 0,
     maxed: mm.maxed,
+    ice: !!mm.ice,
   };
 }
 
@@ -232,13 +234,18 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
         smartFmt(allow) +
         ' на сторону — чистовую после' +
         (analysis.heat ? ' термо' : '') +
-        '.';
+        '. Стружка пусть идёт льдинкой — скорость и подача уже с коробки.';
     } else {
-      line =
-        'Держи Ø' +
-        smartFmt(nom) +
-        (len > 0 ? ', длина ' + smartFmt(len) : '') +
-        '. Середина поля, не край допуска.';
+      const b = st.dLimits;
+      const lenTxt = len > 0 ? ', длина ' + smartFmt(len) : '';
+      line = 'Держи Ø' + smartFmt(nom) + lenTxt + '.';
+      if (b && Math.abs(b.max - b.min) >= 0.009) {
+        line += ' Поле ' + smartFmt(b.min) + '…' + smartFmt(b.max) + '.';
+        if (Math.abs(nom - b.nom) >= 0.005) {
+          line += ' Номинал ' + smartFmt(b.nom) + ' на краю — туда не садись.';
+        }
+      }
+      line += ' Последний проход — льдинка. Идеал — середина поля.';
     }
     pushCard(
       cards,
@@ -666,7 +673,7 @@ export function shopTurnPlan(part) {
       line:
         'Диаметры, длины, фаски' +
         (steps.some((s) => s.thread) ? ', резьбу' : '') +
-        '. Держи середину допуска.',
+        '. Середина поля — это идеал. Край допуска не сдавай.',
       why: 'Чистота — с чистовой подачи. Черновой след не считается.',
       hint: '',
     });
@@ -713,7 +720,15 @@ function fillShopTime(cards) {
     if (c.kind === 'turn' || c.kind === 'groove') {
       const t = c.t > 0 ? c.t : 0.3;
       if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
-        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
+        const stock = (c.fromD - c.toD) / 2;
+        if (c.ice || c.phase === 'finish') {
+          const ice = t > 0 ? t : IZH_ICE;
+          const work = Math.max(ice, 0.3);
+          if (stock <= ice + 0.02) passes = 1;
+          else passes = Math.max(1, Math.ceil((stock - ice) / work - 1e-6)) + 1;
+        } else {
+          passes = Math.max(1, Math.ceil(stock / t - 1e-6));
+        }
       }
     } else if (c.kind === 'face') {
       passes = 2;
