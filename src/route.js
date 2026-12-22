@@ -159,16 +159,15 @@ export function defaultHeatKind(metal) {
 
 function heatRecipe(metal, heat) {
   const name = metal && metal.name ? metal.name : 'стали';
-  const hb = metal && metal.hb ? ' HB ' + metal.hb + '.' : '';
   const table = {
     improve: {
-      st45: 'Закалка 820–860 °C, вода или масло. Отпуск 500–600 °C.' + hb + ' После термо — чистовая, припуск 0,4–0,6 мм на сторону.',
-      st40: 'Закалка 830–850 °C, вода. Отпуск 500–600 °C.' + hb + ' Чистовая после термо, припуск 0,4–0,6 мм на сторону.',
-      st50: 'Закалка 820–840 °C, масло. Отпуск 480–540 °C.' + hb,
-      '40x': 'Закалка 830–850 °C, масло. Отпуск 500–600 °C.' + hb + ' Не коробь: ровная укладка, чистовая после термо.',
-      '30hgsa': 'Закалка 860–880 °C, масло. Отпуск 500–560 °C.' + hb + ' После термо править, затем чистовая.',
-      '40xn': 'Закалка 820–840 °C, масло. Отпуск 520–580 °C.' + hb,
-      '40xn2ma': 'Закалка 830–850 °C, масло. Отпуск 540–600 °C.' + hb,
+      st45: 'Закалка 820–860 °C, вода или масло. Отпуск 500–600 °C.',
+      st40: 'Закалка 830–850 °C, вода. Отпуск 500–600 °C.',
+      st50: 'Закалка 820–840 °C, масло. Отпуск 480–540 °C.',
+      '40x': 'Закалка 830–850 °C, масло. Отпуск 500–600 °C.' + ' Укладка без провисания, чистовое точение после термообработки.',
+      '30hgsa': 'Закалка 860–880 °C, масло. Отпуск 500–560 °C.' + ' После термообработки править, затем точить начисто.',
+      '40xn': 'Закалка 820–840 °C, масло. Отпуск 520–580 °C.',
+      '40xn2ma': 'Закалка 830–850 °C, масло. Отпуск 540–600 °C.',
     },
     quench: {
       _def: 'Закалка ' + name + '. Температуру и среду уточнить по марке. После закалки — отпуск, не оставлять сырой.',
@@ -177,26 +176,26 @@ function heatRecipe(metal, heat) {
       _def: 'Отпуск ' + name + ' после закалки. Температуру держать по требуемой HB.',
     },
     anneal: {
-      _def: 'Отжиг ' + name + ' перед токаркой. Снижает HB, стружка спокойнее. После отжига — черновая.',
+      _def: 'Отжиг ' + name + ' перед точением: снижает твёрдость, улучшает обрабатываемость. После отжига — черновое точение.',
       u8: 'Отжиг У8, HB ≤ 187. Точить отожжённую, закалка — отдельной операцией после.',
-      xvg: 'Отжиг ХВГ перед точением. После закалки — только шлиф.',
+      xvg: 'Отжиг ХВГ перед точением. После закалки — только шлифование.',
     },
     normalize: {
       st20: 'Нормализация 880–920 °C, воздух. Снимает напряжения после ковки/проката.',
       _def: 'Нормализация ' + name + ', охлаждение на воздухе. Перед чистовой.',
     },
     carburize: {
-      '20x': 'Цементация 900–930 °C, слой 0,8–1,2 мм. Закалка + низкий отпуск. Черновую до цементации, чистовую после.',
-      '18xgt': 'Цементация 920–950 °C. Закалка с подстуживанием, отпуск 180–200 °C. Черновая до термо.',
-      _def: 'Цементация ' + name + '. Черновую до цементации, после термо — чистовая / шлиф.',
+      '20x': 'Цементация 900–930 °C, слой 0,8–1,2 мм. Закалка + низкий отпуск. Черновое точение до цементации, чистовая обработка после.',
+      '18xgt': 'Цементация 920–950 °C. Закалка с подстуживанием, отпуск 180–200 °C. Черновое точение до цементации.',
+      _def: 'Цементация ' + name + '. Черновое точение до цементации, после термообработки — шлифование.',
     },
     nitride: {
-      '38x2mua': 'Азотирование после чистовой, 500–560 °C. Чистовую выдержать до азота, после — полировка.',
-      _def: 'Азотирование ' + name + ' после чистовой токарки.',
+      '38x2mua': 'Азотирование после чистового точения, 500–560 °C. После азотирования — полирование.',
+      _def: 'Азотирование ' + name + ' после чистового точения.',
     },
     age: {
-      al: 'Закалка дюраля ~495 °C и старение (Т). Точить можно до и после, после старения жёстче.',
-      d16t: 'Состояние Т уже поставлено. Повторно не греть без нужды.',
+      al: 'Закалка сплава ~495 °C и старение (состояние Т). Точение возможно до и после старения; после старения твёрдость выше.',
+      d16t: 'Поставляется в состоянии Т, повторный нагрев не требуется.',
       _def: 'Старение ' + name + ' по режиму сплава.',
     },
   };
@@ -240,7 +239,7 @@ export function warpForecast(geom, metal, heat) {
   const sl = g.slender || 0;
   if (sl >= 15) {
     k *= 2.2;
-    reasons.push('L/D ' + fmtLd(sl) + ' — длинный тонкий, поведёт сильно');
+    reasons.push('L/D ' + fmtLd(sl) + ' — вал нежёсткий');
   } else if (sl >= 10) {
     k *= 1.6;
     reasons.push('L/D ' + fmtLd(sl));
@@ -297,20 +296,20 @@ function heatPlace(heat) {
 function warpAdvice(warp, geom, allow) {
   if (!warp || warp.level === 'none') return '';
   const bits = [];
-  if (warp.level === 'high') bits.push('Деталь поведёт сильно, биение ~' + smartFmt(warp.mm) + ' мм.');
-  else if (warp.level === 'mid') bits.push('Деталь поведёт, биение ~' + smartFmt(warp.mm) + ' мм.');
-  else bits.push('Поводка небольшая, ~' + smartFmt(warp.mm) + ' мм.');
+  if (warp.level === 'high') bits.push('Ожидается сильное коробление, биение ~' + smartFmt(warp.mm) + ' мм.');
+  else if (warp.level === 'mid') bits.push('Ожидается коробление, биение ~' + smartFmt(warp.mm) + ' мм.');
+  else bits.push('Коробление незначительное, ~' + smartFmt(warp.mm) + ' мм.');
   if (warp.reasons && warp.reasons.length) {
     const r = warp.reasons.join('; ');
     bits.push((r.charAt(0).toUpperCase() + r.slice(1)) + '.');
   }
   if (warp.media === 'water' && (warp.level === 'mid' || warp.level === 'high')) {
-    bits.push('Калить лучше в масле — вода коробит тонкий вал.');
+    bits.push('Предпочтительна закалка в масле: коробление меньше, чем в воде.');
   }
-  if (geom && geom.slender >= 6) bits.push('Вешать вертикально, равномерный нагрев, не бросать в бак плашмя.');
+  if (geom && geom.slender >= 6) bits.push('Подвешивать вертикально, нагревать равномерно, погружать в закалочную среду вдоль оси.');
   if (warp.level === 'mid' || warp.level === 'high') {
-    bits.push('После термо — правка в центрах, потом чистовая.');
-    if (allow) bits.push('Припуск на поводку ' + smartFmt(allow.rough) + ' мм на сторону до термо, после правки ' + smartFmt(allow.finish) + ' мм.');
+    bits.push('После термообработки — правка в центрах, затем чистовое точение.');
+    if (allow) bits.push('Припуск на коробление ' + smartFmt(allow.rough) + ' мм на сторону до термообработки, после правки ' + smartFmt(allow.finish) + ' мм.');
   }
   return bits.join(' ');
 }
@@ -380,20 +379,20 @@ export function resolveBar(part, geom, allow) {
   const len = st.barL > 0 ? Number(st.barL) : sug.len;
   const issues = [];
   if (g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax) {
-    issues.push('Пруток Ø' + smartFmt(d) + ' тоньше детали Ø' + smartFmt(g.Dmax) + ' — не выйдет.');
+    issues.push('Пруток Ø' + smartFmt(d) + ' меньше диаметра детали Ø' + smartFmt(g.Dmax) + ': заготовка непригодна.');
   } else if (a && a.rough > 0 && g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax + 2 * a.rough) {
     issues.push(
-      'На черновую мало: припуск ' +
+      'Припуск прутка меньше расчётного ' +
         smartFmt(a.rough) +
-        ' на сторону, авто Ø' +
+        ' мм на сторону; рекомендуется Ø' +
         smartFmt(sug.d) +
         '.'
     );
   }
   if (g.L > 0 && len > 0 && len + 0.05 < g.L) {
-    issues.push('Пруток L=' + smartFmt(len) + ' короче детали ' + smartFmt(g.L) + ' — не выйдет.');
+    issues.push('Пруток L=' + smartFmt(len) + ' короче детали ' + smartFmt(g.L) + ': заготовка непригодна.');
   } else if (g.L > 0 && len > 0 && len < g.L + 5) {
-    issues.push('На зажим после вытяжки мало: нужно хотя бы ' + smartFmt(g.L + 5) + ' мм.');
+    issues.push('Недостаточная длина под зажим: требуется не менее ' + smartFmt(g.L + 5) + ' мм.');
   }
   return {
     d,
@@ -421,29 +420,28 @@ function stockText(plan) {
   let t = 'Пруток ' + mark;
   if (sd) t += ' Ø' + smartFmt(sd);
   if (sL) t += ' × ' + smartFmt(sL);
-  t += '. Отрежь, подрежь торец';
+  t += '. Отрезать заготовку, торцы зачистить';
   if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
-    t += ', засверли центры — длинное потом точить в центрах';
+    t += '. Центрование и обработка с поджимом — на токарной операции';
   }
   t += '.';
   if (bar && bar.issues && bar.issues.length) t += ' ' + bar.issues.join(' ');
   else if (warp && (warp.level === 'mid' || warp.level === 'high')) {
-    t += ' На Ø заложен припуск под поводку ' + smartFmt(allow.rough) + ' мм на сторону.';
+    t += ' В диаметре учтён припуск на коробление ' + smartFmt(allow.rough) + ' мм на сторону.';
   }
-  if (bar && (bar.autoD || bar.autoL)) t += ' Если пруток другой — впиши Ø и длину сверху.';
+  if (bar && (bar.autoD || bar.autoL)) t += ' Фактические Ø и длину прутка указать в поле «Заготовка».';
   return t;
 }
 
 function roughText(plan) {
-  const { metal, geom, allow, warp, heat } = plan;
+  const { geom, allow, warp, heat } = plan;
   let t = 'Точить начерно по контуру, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
   const sd = plan.bar && plan.bar.d ? plan.bar.d : stockD(geom, allow);
   if (sd) t += ' С прутка Ø' + smartFmt(sd) + '.';
   if (heat && (warp.level === 'mid' || warp.level === 'high')) {
-    t += ' Не точить в чистовой размер — после термо поведёт, останется ' + smartFmt(allow.finish) + ' мм на чистовую.';
+    t += ' Припуск компенсирует коробление при термообработке; после правки остаётся не менее ' + smartFmt(allow.finish) + ' мм на сторону.';
   }
-  if (metal && metal.shop) t += ' ' + metal.shop;
-  if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Задний центр.';
+  if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Обработка с поджимом задним центром.';
   return t;
 }
 
@@ -451,26 +449,26 @@ function finishText(plan) {
   const { allow, warp, heat } = plan;
   let t = 'Точить начисто в размер чертежа, середина поля допуска.';
   if (heat && warp && warp.level !== 'none') {
-    t += ' После термо и правки, снять ' + smartFmt(allow.finish) + ' мм на сторону — компенсация поводки.';
+    t += ' Припуск после черновой ' + smartFmt(allow.rough) + ' мм на сторону, снимается после термообработки и правки.';
   } else if (heat) {
-    t += ' После термо, припуск ' + smartFmt(allow.finish) + ' мм на сторону.';
+    t += ' После термообработки, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
   }
   return t;
 }
 
 function straightenText(plan) {
   const { warp, geom } = plan;
-  let t = 'Правка после термо. Биение ориентир ~' + smartFmt(warp.mm) + ' мм.';
-  if (geom.slender >= 6) t += ' В центрах, не гибать по тонкой шейке.';
-  t += ' Допуск на правку: пока чистовая берёт припуск. Потом контрольный прогон индикатором.';
+  let t = 'Правка после термообработки. Ожидаемое биение ~' + smartFmt(warp.mm) + ' мм.';
+  if (geom.slender >= 6) t += ' Править в центрах, усилие к тонким ступеням не прикладывать.';
+  t += ' Остаточное биение не должно превышать припуск на чистовую обработку. Контроль индикатором.';
   return t;
 }
 
 function grindText(plan) {
   let t = 'Шлифовать шейки в размер чертежа.';
   if (plan.allow.grind) t += ' С припуска ' + smartFmt(plan.allow.grind) + ' мм на сторону.';
-  if (plan.heat === 'carburize') t += ' Цементованный слой, резцом не брать.';
-  if (plan.warp && plan.warp.level === 'high') t += ' После правки, если чистовая не вывела биение.';
+  if (plan.heat === 'carburize') t += ' Цементованный слой лезвийным инструментом не обрабатывать.';
+  if (plan.warp && plan.warp.level === 'high') t += ' Выполнять после правки и чистового точения.';
   return t;
 }
 
@@ -479,7 +477,7 @@ function inspectText(plan) {
   if (plan.geom.thread) t += ', резьбу';
   t += '. Сверить с полем допуска.';
   if (plan.warp && (plan.warp.level === 'mid' || plan.warp.level === 'high')) {
-    t += ' Биение после термо и правки, особенно шейка Ø' + smartFmt(plan.geom.Dmin) + '.';
+    t += ' Проверить радиальное биение, в первую очередь ступени Ø' + smartFmt(plan.geom.Dmin) + '.';
   }
   return t;
 }
@@ -504,9 +502,9 @@ export function techSummary(plan) {
   if (g.Dmax > 0 && g.L > 0) t += ' · Ø' + smartFmt(g.Dmax) + '×' + smartFmt(g.L);
   if (g.slender >= 3) t += ' · L/D ' + fmtLd(g.slender);
   if (plan.warp && plan.warp.level !== 'none') {
-    if (plan.warp.level === 'high') t += ' · поведёт сильно ~' + smartFmt(plan.warp.mm) + ' мм';
-    else if (plan.warp.level === 'mid') t += ' · поведёт ~' + smartFmt(plan.warp.mm) + ' мм';
-    else t += ' · поводка ~' + smartFmt(plan.warp.mm) + ' мм';
+    if (plan.warp.level === 'high') t += ' · сильное коробление ~' + smartFmt(plan.warp.mm) + ' мм';
+    else if (plan.warp.level === 'mid') t += ' · коробление ~' + smartFmt(plan.warp.mm) + ' мм';
+    else t += ' · коробление ~' + smartFmt(plan.warp.mm) + ' мм';
   }
   if (plan.allow && plan.allow.rough) t += ' · припуск ' + smartFmt(plan.allow.rough);
   return t;
@@ -526,15 +524,15 @@ function drillText(part) {
   const hs = techHoles(part);
   const bits = hs.map(holeLine);
   return (
-    'Сверли после чистовой, когда цилиндры уже в размер. ' +
+    'Сверлить после чистового точения, база — обработанная цилиндрическая поверхность. ' +
     (bits.length ? bits.join('; ') + '.' : 'По чертежу.') +
-    ' Разметка или кондуктор. До обточки не сверли — уведёт.'
+    ' По разметке или в кондукторе.'
   );
 }
 
 function millText(part) {
   const s = part && part.slots;
-  let t = 'Фрезеруй пазы после токарки, база — чистовой цилиндр.';
+  let t = 'Фрезеровать пазы, база — обработанная цилиндрическая поверхность.';
   if (s && s.n > 0) t += ' ' + s.n + ' паза';
   if (s && s.ang > 0) t += ', ' + smartFmt(s.ang) + '°';
   if (s && s.r > 0) t += ', R' + smartFmt(s.r);
@@ -551,7 +549,7 @@ function threadOpText(part) {
       return t;
     });
   return (
-    'Нарежь после фаски, на чистовой шейке. Шаг с ходового винта, коробку подач не трогай. ' +
+    'Нарезать резьбу после точения фасок. Подача от ходового винта. ' +
     (labels.length ? labels.join(', ') + '.' : 'По чертежу.')
   );
 }

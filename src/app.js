@@ -71,12 +71,8 @@ import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
 import {
   shopJob,
-  shopPhaseName,
   fmtShopTime,
   SHOP_ROLES,
-  shopRoleGenitive,
-  shopCardsFor,
-  shopCardView,
 } from './shop.js';
 
 const STORAGE = 'tokar.part.v1';
@@ -1717,31 +1713,23 @@ function toggleSim() {
   simRaf = requestAnimationFrame(loopSim);
 }
 
-function stopShopAuto() {
-  if (shopAutoTid) clearTimeout(shopAutoTid);
-  shopAutoTid = 0;
+function haltShopAuto() {
+  clearTimeout(shopAutoTid);
+  shopUi.auto = false;
 }
 
-function armShopAuto() {
-  stopShopAuto();
-  if (!shopUi.auto) return;
+// Длинный переход читают дольше: около 14 знаков в секунду, но не меньше 7 с.
+function armShopAuto(card) {
+  clearTimeout(shopAutoTid);
+  const chars = card ? (card.title + card.line + card.tool + card.check + card.note).length : 0;
   shopAutoTid = setTimeout(() => {
-    shopAutoTid = 0;
-    const job = shopJob(part, shopUi.role);
-    const mine = job.mine || [];
-    if (shopUi.i < mine.length - 1) {
-      shopUi.i += 1;
-      paintShop();
-    } else {
-      shopUi.auto = false;
-      paintShop();
-    }
-  }, 7000);
+    if (shopUi.i >= shopJob(part, shopUi.role).mine.length - 2) shopUi.auto = false;
+    goShop(shopUi.i + 1);
+  }, Math.max(7000, (chars / 14) * 1000));
 }
 
 function closeSheet() {
-  stopShopAuto();
-  shopUi.auto = false;
+  haltShopAuto();
   stopSim();
   simPlayer = null;
   sheet = null;
@@ -2418,203 +2406,169 @@ function saveShopRole(id) {
   }
 }
 
-function shopHintHtml(card) {
-  let h = card.hint || '';
-  h = h.replace(/Иж 1И611П( · )?/g, '');
-  h = h.replace(/коробка до 2000, больше нет( · )?/g, '');
-  h = h.replace(/^( · )+|( · )+$/g, '').trim();
-  if (!h) return '';
-  return '<div class="shophint">' + escHtml(h) + '</div>';
-}
-
 function shopModeHtml(card) {
   const cells = [];
-  if (card.n > 0) {
-    cells.push({ k: card.maxed ? 'скорость макс' : 'скорость', v: smartFmt(card.n) });
+  if (card.n > 0) cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : '' });
+  if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
+  else if (card.s > 0) {
+    cells.push({
+      k: 'S, мм/об',
+      v: smartFmt(card.s),
+      sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'продольная',
+    });
   }
-  if (card.kind === 'thread' && card.pitch > 0) {
-    cells.push({ k: 'шаг с винта', v: smartFmt(card.pitch) });
-  } else if (card.s > 0) {
-    cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
-  }
-  if (card.t > 0) {
-    const turnish = card.kind === 'turn' || card.kind === 'groove' || card.kind === 'face';
-    cells.push({ k: turnish ? 'съём' : 'глубина', v: smartFmt(card.t) });
-  }
-  if (
-    card.passes > 1 &&
-    (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
-  ) {
-    cells.push({ k: 'съёмов', v: String(card.passes) });
-  }
+  if (card.t > 0) cells.push({ k: 't, мм', v: smartFmt(card.phase === 'rough' ? card.cuts[0].t : card.t), sub: card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'на сторону' });
+  if (card.passes > 0 && card.t + card.pitch > 0) cells.push({ k: 'i', v: String(card.passes), sub: 'проходов' });
   if (!cells.length) return '';
   return (
-    '<div class="shopbox">' +
+    '<div class="shopbox" style="grid-template-columns:repeat(' +
+    cells.length +
+    ',1fr)">' +
     cells
-      .map((c) => '<div><b>' + escHtml(c.v) + '</b><span>' + escHtml(c.k) + '</span></div>')
+      .map((c) => '<div><span>' + escHtml(c.k) + '</span><b>' + escHtml(c.v) + '</b><i>' + escHtml(c.sub || '') + '</i></div>')
       .join('') +
     '</div>'
   );
 }
 
-function shopCardHtml(card, num, total) {
+function shopCutsHtml(card) {
+  if (!card.cuts.length) return '';
   return (
-    '<article class="shopstep shopnow' +
-    (card.off ? ' off' : '') +
-    '" id="' +
+    '<table class="shopcuts"><thead><tr><th>Проход</th><th>Ø до</th><th>Ø после</th><th>t, мм</th><th>S, мм/об</th></tr></thead><tbody>' +
+    card.cuts
+      .map((c, i) => '<tr><td>' + [i + 1, smartFmt(c.from), smartFmt(c.to), smartFmt(c.t), smartFmt(c.s)].map((x) => escHtml(String(x))).join('</td><td>') + '</td></tr>')
+      .join('') +
+    '</tbody></table>'
+  );
+}
+
+function shopCardHtml(card, num, total) {
+  const row = (k, v) => (v ? '<dt>' + k + '</dt><dd>' + escHtml(v) + '</dd>' : '');
+  return (
+    '<article class="shopstep" id="' +
     card.id +
     '">' +
-    '<div class="shopidx">' +
-    num +
-    '</div><div>' +
-    '<div class="shoptop"><div class="shoptitle">' +
-    escHtml(card.title) +
-    '</div>' +
-    (card.min > 0.15 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
-    '</div>' +
-    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
-    '<div class="shopprog">' +
+    '<div class="shopop"><span>Оп. ' +
+    escHtml(card.op) +
+    ' ' +
+    escHtml(card.opTitle) +
+    '</span><span>Переход ' +
     num +
     ' из ' +
     total +
-    (shopPhaseName(card.phase) ? ' · ' + escHtml(shopPhaseName(card.phase)) : '') +
+    '</span></div>' +
+    '<h2 class="shoptitle">' +
+    escHtml(card.title) +
+    '</h2>' +
+    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+    (card.warn ? '<div class="shopwarn">' + escHtml(card.warn) + '</div>' : '') +
+    '<div class="shopline">' +
+    escHtml(card.line) +
     '</div>' +
-    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
     shopModeHtml(card) +
-    shopHintHtml(card) +
-    '</div></article>'
+    shopCutsHtml(card) +
+    '<dl class="shopdata">' +
+    row('Оснастка', card.tool) +
+    row('Контроль', card.check) +
+    row('Указание', card.note) +
+    (card.role === 'turner' ? row('Время', fmtShopTime(card.min)) : '') +
+    '</dl></article>'
   );
 }
 
 function paintShop() {
   const root = document.getElementById('shopRoot');
   if (!root) return;
-  if (!shopUi.role) shopUi.role = loadShopRole();
   const job = shopJob(part, shopUi.role);
-  const mine = job.mine || shopCardsFor(job.cards, shopUi.role);
+  const mine = job.mine;
   if (!job.cards.length) {
-    root.innerHTML = '<div class="shopempty">Нет что точить. Набери диаметры или сними чертёж.</div>';
+    root.innerHTML = '<div class="shopempty">Нет размеров детали. Ввести диаметры и длины ступеней.</div>';
     return;
   }
-  if (shopUi.i < 0) shopUi.i = 0;
-  if (mine.length && shopUi.i >= mine.length) shopUi.i = mine.length - 1;
-  const draw = job.drawing || {};
-  const name = draw.code || draw.name || 'Вал';
-  const metal = job.metal && job.metal.name ? job.metal.name : 'сталь';
-  const bar = job.bar || {};
-  const barTxt =
-    bar.d > 0
-      ? 'пруток Ø' + smartFmt(bar.d) + (bar.len > 0 ? '×' + smartFmt(bar.len) : '')
-      : '';
-  const t = job.time || { lathe: 0, cut: 0, aux: 0 };
-  const who = shopRoleGenitive(shopUi.role);
-  const roles = SHOP_ROLES.map(
-    (r) =>
-      '<button type="button" data-shop-role="' +
-      r.id +
-      '"' +
-      (r.id === shopUi.role ? ' class="on"' : '') +
-      '>' +
-      escHtml(r.name) +
-      '</button>'
-  ).join('');
-  const card = mine[shopUi.i] ? shopCardView(mine[shopUi.i], shopUi.role) : null;
-  const body = card
-    ? shopCardHtml(card, shopUi.i + 1, mine.length)
-    : '<div class="shopempty">Это не твои операции. Сдай ' +
-      (shopUi.role === 'turner' ? 'на термо или фрезу' : 'токарю') +
-      '.</div>';
-  const last = !card || shopUi.i >= mine.length - 1;
-  const nextLabel = last ? 'Готово' : 'Далее';
+  shopUi.i = Math.max(0, Math.min(shopUi.i, mine.length - 1));
+  const card = mine[shopUi.i];
+  const bar = job.bar;
+  const t = job.time;
+  const last = shopUi.i >= mine.length - 1;
+  const head = [
+    job.drawing.code || job.drawing.name || 'Вал',
+    job.metal && job.metal.name ? job.metal.name : '',
+    bar.d > 0 ? 'пруток Ø' + smartFmt(bar.d) + (bar.len > 0 ? '×' + smartFmt(bar.len) : '') : '',
+    job.machine,
+  ].filter(Boolean);
   root.innerHTML =
-    '<div class="shopstick">' +
+    '<div class="shophead">' +
     '<div class="shopkicker">' +
-    escHtml(job.machine || 'Иж') +
-    ' · ' +
-    escHtml(name) +
-    ' · ' +
-    escHtml(metal) +
-    (barTxt ? ' · ' + escHtml(barTxt) : '') +
+    escHtml(head.join(' · ')) +
     '</div>' +
-    '<div class="shopclock"><b>' +
-    escHtml(fmtShopTime(t.lathe)) +
-    '</b><span>норма ' +
-    escHtml(who.toLowerCase()) +
-    '. Скорость и подача уже с коробки. В размер — середина поля.</span></div>' +
-    '<div class="shopclocksub">резание ' +
-    escHtml(fmtShopTime(t.cut)) +
-    ' · вспомогательные ' +
-    escHtml(fmtShopTime(t.aux)) +
-    '</div>' +
-    '<div class="shoproles">' +
-    roles +
-    '</div>' +
-    '</div>' +
-    body +
+    '<div class="shoprow"><label>Профессия <select id="shopRole">' +
+    SHOP_ROLES.map((r) => '<option value="' + r.id + '"' + (r.id === shopUi.role ? ' selected' : '') + '>' + escHtml(r.name) + '</option>').join('') +
+    '</select></label>' +
+    (shopUi.role === 'turner'
+      ? '<div class="shopclock"><b>' +
+        escHtml(fmtShopTime(t.lathe)) +
+        '</b><span>осн. ' +
+        escHtml(fmtShopTime(t.cut)) +
+        '<br>всп. ' +
+        escHtml(fmtShopTime(t.aux)) +
+        '</span></div>'
+      : '') +
+    '</div></div>' +
+    (card
+      ? shopCardHtml(card, shopUi.i + 1, mine.length)
+      : '<div class="shopempty">В маршруте этой детали нет операций для выбранной профессии.</div>') +
     '<div class="shopnav">' +
+    (card && card.next ? '<div class="shopnext">Следующий: ' + escHtml(card.next) + '</div>' : '') +
     '<button type="button" data-shop="back"' +
     (shopUi.i <= 0 ? ' disabled' : '') +
-    '>Назад</button>' +
+    '>Предыдущий</button>' +
     '<button type="button" class="shopgo" data-shop="next">' +
-    nextLabel +
+    (last ? 'Завершить' : 'Далее') +
     '</button>' +
     '<button type="button" data-shop="auto"' +
     (shopUi.auto ? ' class="on"' : '') +
+    (last ? ' disabled' : '') +
     '>' +
-    (shopUi.auto ? 'Авто · идёт' : 'Авто') +
+    (shopUi.auto ? 'Стоп' : 'Авто') +
     '</button>' +
     '</div>';
-  if (shopUi.auto) armShopAuto();
+  if (shopUi.auto) armShopAuto(card);
+}
+
+function goShop(i) {
+  shopUi.i = i;
+  paintShop();
+  document.getElementById('sheetBody').scrollTop = 0;
 }
 
 function mountShop(parent) {
   shopUi.role = loadShopRole();
   shopUi.i = 0;
-  shopUi.auto = false;
-  stopShopAuto();
+  haltShopAuto();
   const wrap = document.createElement('div');
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
+  wrap.addEventListener('change', (e) => {
+    if (e.target.id !== 'shopRole') return;
+    saveShopRole(e.target.value);
+    haltShopAuto();
+    goShop(0);
+  });
   wrap.addEventListener('click', (e) => {
-    const roleBtn = e.target.closest('[data-shop-role]');
-    if (roleBtn) {
-      saveShopRole(roleBtn.dataset.shopRole);
-      shopUi.i = 0;
-      shopUi.auto = false;
-      stopShopAuto();
-      paintShop();
-      return;
-    }
     const b = e.target.closest('button[data-shop]');
     if (!b) return;
     const act = b.dataset.shop;
-    if (act === 'back') {
-      shopUi.auto = false;
-      stopShopAuto();
-      if (shopUi.i > 0) shopUi.i -= 1;
-      paintShop();
-      return;
-    }
-    if (act === 'next') {
-      const job = shopJob(part, shopUi.role);
-      const mine = job.mine || [];
-      if (shopUi.i >= mine.length - 1 || !mine.length) {
-        shopUi.auto = false;
-        stopShopAuto();
-        closeSheet();
-        return;
-      }
-      shopUi.i += 1;
-      paintShop();
-      return;
-    }
     if (act === 'auto') {
-      shopUi.auto = !shopUi.auto;
-      if (!shopUi.auto) stopShopAuto();
+      const on = !shopUi.auto;
+      haltShopAuto();
+      shopUi.auto = on;
       paintShop();
       return;
     }
-    if (act === 'done') closeSheet();
+    haltShopAuto();
+    if (act === 'back') goShop(shopUi.i - 1);
+    else if (shopUi.i >= shopJob(part, shopUi.role).mine.length - 1) closeSheet();
+    else goShop(shopUi.i + 1);
   });
   paintShop();
 }

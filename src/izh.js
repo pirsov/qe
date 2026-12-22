@@ -13,15 +13,9 @@ export const IZH_SZ = [
   0.4, 0.5, 0.6, 0.8, 1, 1.25, 1.6, 2, 3,
 ];
 
-export const IZH_SX = IZH_SZ.map((s) => Math.round(s * 500) / 1000);
+const THREAD_N_MAX = 200;
 
-function izhFmt(n) {
-  if (!Number.isFinite(Number(n))) return '';
-  const x = Number(n);
-  if (Math.abs(x - Math.round(x)) < 1e-6) return String(Math.round(x));
-  const s = String(Math.round(x * 1000) / 1000);
-  return s.replace(/\.?0+$/, '').replace('.', ',');
-}
+export const IZH_SX = IZH_SZ.map((s) => Math.round(s * 500) / 1000);
 
 function izhNearest(list, x) {
   if (!(x > 0) || !list.length) return list[0];
@@ -92,22 +86,26 @@ export function izhPickS(sWant, axis, cap, how) {
 
 export function izhPickMode(cut, d, kind) {
   if (!cut || !(d > 0)) {
-    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, kind: kind || '' };
   }
   const rough = kind === 'rough';
   const face = kind === 'face';
   const thread = kind === 'thread';
   const drill = kind === 'drill';
   const center = kind === 'center';
+  const groove = kind === 'groove';
   const finish = kind === 'finish' || kind === 'chamfer';
   let vcAim = cut.vc || 120;
   if (thread) vcAim = Math.max(12, Math.min(25, Math.round(vcAim * 0.18)));
   else if (center) vcAim = Math.max(16, Math.min(28, 22));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
-  const nPick = izhPickN(vcAim, d);
+  else if (groove) vcAim = Math.max(20, Math.round(vcAim * 0.5));
+  let nPick = izhPickN(vcAim, d);
+  // Резьбу на универсале режут с реверсом: выше 200 об/мин резец у уступа не отвести.
+  if (thread && nPick && nPick.n > THREAD_N_MAX) nPick = { ...nPick, n: THREAD_N_MAX, maxed: false };
   if (!nPick) {
-    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, kind: kind || '' };
   }
   let t = cut.doc || 1;
   let sWant = cut.feedRough || 0.16;
@@ -121,6 +119,11 @@ export function izhPickMode(cut, d, kind) {
   } else if (finish) {
     t = cut.doc >= 0.45 ? 0.3 : Math.max(0.2, cut.doc);
     sWant = cut.feedFinish || 0.05;
+    cap = true;
+  } else if (groove) {
+    t = 0;
+    sWant = 0.05;
+    axis = 'x';
     cap = true;
   } else if (thread) {
     t = 0;
@@ -145,30 +148,6 @@ export function izhPickMode(cut, d, kind) {
     if (sPick) s = sPick.s;
   }
   if (thread || drill || center) t = 0;
-  const bits = [];
-  bits.push('скорость ' + izhFmt(nPick.n) + (nPick.maxed ? ' макс' : ''));
-  if (thread) {
-    if (pitch > 0) bits.push('шаг ' + izhFmt(pitch) + ' с винта');
-  } else if (s > 0) {
-    bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
-  }
-  if (t > 0) bits.push('съём ' + izhFmt(t));
-  const hintBits = [IZH_NAME];
-  if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
-  if (finish && cut.ra > 0 && sWant > 0) {
-    hintBits.push(
-      'чистота Ra ' + izhFmt(cut.ra) + ' — подачу больше ' + izhFmt(sWant) + ' не ставь'
-    );
-  } else if (finish && cut.ra > 0) {
-    hintBits.push('чистота Ra ' + izhFmt(cut.ra));
-  }
-  if (cut.flex && cut.flex.center && cut.flex.chatter) hintBits.push('люнет на шейке');
-  else if (cut.flex && !cut.flex.center && (cut.flex.level === 'high' || cut.flex.level === 'mid')) {
-    hintBits.push('поставь задний центр');
-  }
-  if (thread) hintBits.push('шаг с ходового винта, коробку подач не трогай');
-  if (center) hintBits.push('центровочное, СОЖ');
-  if (drill) hintBits.push('сверло, СОЖ');
   return {
     n: nPick.n,
     s,
@@ -177,13 +156,6 @@ export function izhPickMode(cut, d, kind) {
     pitch,
     maxed: !!nPick.maxed,
     vc: nPick.vc,
-    mode: bits.join('\n'),
-    hint: hintBits.join(' · '),
     kind: kind || '',
   };
-}
-
-export function izhModeText(cut, d, kind) {
-  const m = izhPickMode(cut, d, kind);
-  return { mode: m.mode, hint: m.hint };
 }

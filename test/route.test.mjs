@@ -39,12 +39,12 @@ test('для стали 45 термичка стоит между черново
   assert.equal(kinds[1], 'turn');
   assert.equal(kinds[2], 'heat');
   assert.equal(ops[2].heat, 'improve');
-  assert.match(ops[2].text, /повед/i);
+  assert.match(ops[2].text, /короблен/i);
   assert.equal(ops[3].kind, 'bench');
   assert.match(ops[3].title, /Правка/);
   const fin = ops.find((o) => o.kind === 'turn' && /чист/.test(o.title));
   assert.ok(fin);
-  assert.match(fin.text, /поводк|правк/i);
+  assert.match(fin.text, /правк/i);
   assert.equal(ops[ops.length - 1].kind, 'inspect');
   assert.match(routeListText(ops), /Правка/);
 });
@@ -103,7 +103,7 @@ test('длинный тонкий вал 45 ведёт сильнее корот
   assert.equal(w2.level, 'high');
   const ops = suggestRoute(long);
   assert.ok(ops.some((o) => o.title === 'Правка'));
-  assert.match(ops.find((o) => o.kind === 'heat').text, /повед/i);
+  assert.match(ops.find((o) => o.kind === 'heat').text, /короблен/i);
 });
 
 test('40Х в масле ведёт меньше, чем 45 в воде, при тех же размерах', () => {
@@ -173,7 +173,7 @@ test('пруток тоньше детали — замечание', () => {
   const p = exampleShaft130();
   p.settings.barD = 12;
   const bar = resolveBar(p);
-  assert.ok(bar.issues.some((t) => /тоньше/.test(t)));
+  assert.ok(bar.issues.some((t) => /меньше диаметра/.test(t)));
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'bar-thin'));
 });

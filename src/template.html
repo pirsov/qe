@@ -406,206 +406,74 @@
   }
   .stockhint { color: var(--muted); font-size: 12px; margin: 8px 0 0; line-height: 1.4; }
   .stockhint.bad { color: var(--err); }
-  #shopRoot { padding: 0 0 24px; }
-  .shophero { padding: 2px 0 8px; margin: 0 0 4px; }
-  .shopstick {
-    position: sticky;
-    top: -4px;
-    z-index: 4;
-    background: var(--bg);
-    padding: 4px 0 10px;
-    margin: 0 0 8px;
-    box-shadow: 0 32px 28px 22px var(--bg);
-  }
-  .shopkicker {
-    color: var(--muted);
-    font-size: 12px;
-    font-weight: 650;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    margin: 0 0 6px;
-  }
-  .shopclock {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-  .shopclock b {
-    font-size: 42px;
-    font-weight: 800;
-    letter-spacing: -0.04em;
-    line-height: 1;
-    color: var(--accent);
-    font-variant-numeric: tabular-nums;
-  }
-  .shopclock span {
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.3;
-  }
-  .shopclocksub { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
-  .shopclockoff { color: var(--warn); font-size: 13px; margin: 4px 0 8px; line-height: 1.35; }
-  .shoproles, .shopstrip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 8px 0 2px;
-  }
-  .shoproles button, .shopstrip button {
-    flex: 0 0 auto;
-    padding: 5px 9px;
-    border-radius: 999px;
+  #shopRoot { display: flex; flex-direction: column; min-height: 100%; }
+  .shophead { padding: 2px 0 10px; border-bottom: 1px solid #2a2e34; }
+  .shopkicker { color: var(--muted); font-size: 12px; line-height: 1.35; }
+  .shoprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+  .shoprow label { color: var(--muted); font-size: 11px; display: grid; gap: 3px; }
+  .shoprow select {
+    height: 38px;
     border: none;
+    border-radius: 8px;
     background: var(--panel2);
-    color: var(--muted);
-    font-size: 12px;
+    color: var(--txt);
+    font-size: 16px;
+    padding: 0 8px;
   }
-  .shoproles button.on {
-    background: var(--accent);
-    color: #1a1204;
-    font-weight: 750;
-  }
-  .shopprog {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--muted);
-    font-weight: 650;
-  }
+  .shopclock { display: flex; align-items: center; gap: 8px; }
+  .shopclock b { font-size: 24px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .shopclock span { color: var(--muted); font-size: 11px; line-height: 1.35; white-space: nowrap; }
+  .shopstep { padding: 12px 0 16px; }
+  .shopop { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; }
+  .shopop span:last-child { white-space: nowrap; }
+  .shoptitle { font-size: 21px; font-weight: 700; line-height: 1.2; margin: 8px 0 0; }
+  .shopsize { font-size: 16px; font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .shopline { font-size: 16px; line-height: 1.45; margin-top: 8px; }
+  .shopwarn { color: var(--warn); font-size: 14px; line-height: 1.4; margin-top: 8px; }
+  .shopbox { display: grid; gap: 6px; margin-top: 12px; }
+  .shopbox div { background: var(--panel2); border-radius: 8px; padding: 8px 4px; text-align: center; }
+  .shopbox span, .shopbox i { display: block; font-style: normal; font-size: 11px; color: var(--muted); line-height: 1.25; }
+  .shopbox b { display: block; font-size: 24px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .shopcuts { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .shopcuts th { color: var(--muted); font-size: 11px; font-weight: 500; }
+  .shopcuts th, .shopcuts td { text-align: right; padding: 5px 4px; border-bottom: 1px solid #2a2e34; }
+  .shopcuts th:first-child, .shopcuts td:first-child { text-align: left; }
+  .shopdata { display: grid; grid-template-columns: 76px 1fr; gap: 7px 10px; margin: 14px 0 0; font-size: 14px; line-height: 1.4; }
+  .shopdata dt { color: var(--muted); }
+  .shopdata dd { margin: 0; }
   .shopnav {
     position: sticky;
-    bottom: 0;
-    z-index: 5;
+    bottom: calc(-16px - env(safe-area-inset-bottom));
     display: grid;
-    grid-template-columns: 1fr 2fr 1fr;
+    grid-template-columns: 1.3fr 1.7fr 1fr;
     gap: 8px;
-    padding: 10px 0 12px;
-    margin-top: 12px;
+    margin: auto -14px calc(-16px - env(safe-area-inset-bottom));
+    padding: 8px 14px calc(12px + env(safe-area-inset-bottom));
     background: var(--bg);
-    box-shadow: 0 -16px 18px 8px var(--bg);
+    border-top: 1px solid #2a2e34;
   }
-  .shopnav button {
-    height: 48px;
-    border: none;
-    border-radius: 12px;
-    background: var(--panel2);
-    color: var(--txt);
-    font-size: 15px;
-    font-weight: 750;
-  }
-  .shopnav button:disabled { opacity: 0.35; }
-  .shopnav .shopgo {
-    background: var(--accent);
-    color: #1a1204;
-  }
-  .shopnav button.on {
-    background: var(--warn);
-    color: #1a1204;
-  }
-  .shopstep.shopnow {
-    padding: 16px 14px;
-    margin: 0;
-  }
-  .shopsec { margin: 14px 0 4px; }
-  .shopsec h3 {
-    margin: 0 0 8px;
-    font-size: 11px;
-    font-weight: 750;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--accent);
-    scroll-margin-top: 252px;
-  }
-  .shopstep {
-    scroll-margin-top: 252px;
-    background: var(--panel2);
-    border-radius: 14px;
-    padding: 12px 12px 12px 12px;
-    margin: 0 0 8px;
-    display: grid;
-    grid-template-columns: 28px 1fr;
-    gap: 10px;
-    align-items: start;
-  }
-  .shopstep.off { box-shadow: inset 3px 0 0 var(--warn); }
-  .shopidx {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #1a1204;
-    font-weight: 800;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-top: 1px;
-  }
-  .shopstep.off .shopidx { background: var(--panel); color: var(--muted); }
-  .shoptop {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .shoptitle { font-size: 17px; font-weight: 750; line-height: 1.25; }
-  .shopsize {
-    font-size: 15px;
-    font-weight: 800;
-    color: var(--txt);
-    margin: 2px 0 0;
-    font-variant-numeric: tabular-nums;
-  }
-  .shopmin {
+  .shopnext {
+    grid-column: 1 / -1;
     color: var(--muted);
     font-size: 12px;
-    font-weight: 650;
+    overflow: hidden;
     white-space: nowrap;
-    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
   }
-  .shopline { font-size: 15px; line-height: 1.4; margin-top: 6px; }
-  .shopbox {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
-    gap: 6px;
-    margin: 10px 0 2px;
-  }
-  .shopbox div {
-    background: var(--panel);
-    border-radius: 12px;
-    padding: 9px 6px 8px;
-    text-align: center;
-  }
-  .shopbox b {
-    display: block;
-    font-size: 26px;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    font-variant-numeric: tabular-nums;
-    color: var(--warn);
-    line-height: 1.1;
-  }
-  .shopbox span {
-    display: block;
-    margin-top: 4px;
-    font-size: 10px;
-    color: var(--muted);
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .shophint { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.35; }
-  .shopdone {
-    width: 100%;
-    height: 48px;
-    margin: 16px 0 8px;
+  .shopnav button {
+    height: 46px;
+    padding: 0 4px;
     border: none;
-    border-radius: 12px;
-    background: var(--accent);
-    color: #1a1204;
-    font-size: 16px;
-    font-weight: 750;
+    border-radius: 10px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 14px;
+    font-weight: 650;
   }
-  .shopempty { color: var(--muted); padding: 20px 8px; }
+  .shopnav button:disabled { color: var(--muted); }
+  .shopnav .shopgo { background: var(--accent); color: #1a1204; font-size: 16px; }
+  .shopnav button.on { color: var(--accent); }
+  .shopempty { color: var(--muted); padding: 20px 0; }
   .opgap {
     display: flex;
     justify-content: center;
