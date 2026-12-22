@@ -129,19 +129,20 @@ export function izhModeText(cut, d, kind) {
   }
   if (t > 0 && !thread && !drill && !center) bits.push('глубина ' + izhFmt(t));
   const hintBits = [IZH_NAME];
-  hintBits.push('скорость с коробки, подача из таблицы');
-  if (nPick.vc > 0) hintBits.push('выйдет ' + nPick.vc + ' м/мин');
-  if (nPick.maxed) hintBits.push('коробка до 2000, больше не набрать');
-  if (finish && cut.ra > 0) {
-    hintBits.push('в конце прохода Ra ' + izhFmt(cut.ra));
-    if (sWant > 0) hintBits.push('подачу выше ' + izhFmt(sWant) + ' не ставь');
+  if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
+  if (finish && cut.ra > 0 && sWant > 0) {
+    hintBits.push(
+      'чистота Ra ' + izhFmt(cut.ra) + ' — подачу больше ' + izhFmt(sWant) + ' не ставь'
+    );
+  } else if (finish && cut.ra > 0) {
+    hintBits.push('чистота Ra ' + izhFmt(cut.ra));
   }
   if (cut.flex && cut.flex.center && cut.flex.chatter) hintBits.push('люнет на шейке');
   else if (cut.flex && !cut.flex.center && (cut.flex.level === 'high' || cut.flex.level === 'mid')) {
     hintBits.push('поставь задний центр');
   }
-  if (thread) hintBits.push('шаг не с коробки подач');
-  if (center) hintBits.push('центровочное А3, HSS, СОЖ');
-  if (drill) hintBits.push('свёрла HSS, СОЖ');
+  if (thread) hintBits.push('шаг с ходового винта, коробку подач не трогай');
+  if (center) hintBits.push('центровочное, СОЖ');
+  if (drill) hintBits.push('сверло, СОЖ');
   return { mode: bits.join('\n'), hint: hintBits.join(' · ') };
 }

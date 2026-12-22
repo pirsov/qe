@@ -2291,9 +2291,9 @@ function paintShop() {
   const phaseLab = shopPhaseName(card.phase) || '';
   root.innerHTML =
     '<div class="shopprog">' +
-    (phaseLab ? escHtml(phaseLab) + ' · ' : '') +
+    (phaseLab ? escHtml(phaseLab) + ' · шаг ' : 'шаг ') +
     (i + 1) +
-    ' / ' +
+    ' из ' +
     n +
     '</div>' +
     (strip ? '<div class="shopstrip">' + strip + '</div>' : '') +
@@ -2317,7 +2317,7 @@ function paintShop() {
     (card.why ? '<div class="shopwhy">' + escHtml(card.why) + '</div>' : '') +
     (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
     '</div>' +
-    (card.next && i < n - 1 ? '<div class="shopnext">Дальше: ' + escHtml(card.next) + '</div>' : '') +
+    (card.next && i < n - 1 ? '<div class="shopnext">Потом: ' + escHtml(card.next) + '</div>' : '') +
     '<div class="shopnav">' +
     '<button type="button" data-shop="prev"' +
     (i <= 0 ? ' disabled' : '') +

@@ -1,5 +1,5 @@
-// Навигатор «Начать точить»: учебный порядок вала на Иж 1И611П
-// (Покровский / типовой ТП: торец → центр → большой Ø → меньший → канавка → фаска → резьба).
+// Навигатор: как точить вал на Иж, по цеховому порядку
+// (торец → центр → толстый → тонкий → канавка → фаска → резьба).
 
 import { solve, smartFmt, resolveCut, raWill } from './model.js';
 import { ensureTech, analyzeTech, barStock } from './route.js';
@@ -9,13 +9,13 @@ import { izhModeText, IZH_NAME } from './izh.js';
 const CHUCK_STUB = 5;
 
 const PHASE_NAME = {
-  setup: 'Установ',
-  center: 'Центры',
+  setup: 'Зажать',
+  center: 'Центр',
   rough: 'Черновая',
   heat: 'Термо',
   finish: 'Чистовая',
-  extra: 'Фаски и резьба',
-  check: 'Контроль',
+  extra: 'Фаски',
+  check: 'Проверка',
 };
 
 export function shopPhaseName(phase) {
@@ -142,7 +142,14 @@ function withMode(row, cut, d, kind, extraHint) {
 function linkShop(cards) {
   for (let i = 0; i < cards.length; i++) {
     const n = cards[i + 1];
-    cards[i].next = n ? (n.title + (n.size ? ' ' + n.size : '')).trim() : '';
+    if (!n) {
+      cards[i].next = '';
+      continue;
+    }
+    let t = n.title || '';
+    const sz = n.size || '';
+    if (sz && t.indexOf(sz) < 0) t = (t + ' ' + sz).trim();
+    cards[i].next = t;
   }
   return cards;
 }
@@ -153,10 +160,11 @@ function emitLunet(cards, analysis, phase, nom) {
   pushCard(cards, {
     kind: 'lunet',
     phase,
-    title: 'Люнет на шейку',
+    title: 'Поставь люнет',
     size: nom > 0 ? 'Ø' + smartFmt(nom) : '',
-    line: 'Вылет больше 10 диаметров. Бабка одна шейку не удержит. Поставь люнет до прохода.',
-    why: 'По учебнику длинный вал (L/D больше 10) точат с люнетом — иначе отжим и огранка.',
+    line:
+      'Шейка длинная, одной бабки мало. Люнет до прохода — иначе уведёт и пойдёт огранка.',
+    why: 'Тонкое и длинное без опоры гнёт. Люнет ставишь один раз, дальше точишь как есть.',
     hint: IZH_NAME,
   });
 }
@@ -180,11 +188,22 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
     const large = isLargeStep(s, dMax);
     if (!large) emitLunet(cards, analysis, phase, nom);
     let line = '';
-    if (len > 0) line += 'длина ' + smartFmt(len);
     if (rough && allow > 0) {
-      line += (line ? ' · ' : '') + 'начерно, оставь ' + smartFmt(allow) + ' на сторону';
+      line =
+        'Сними до Ø' +
+        smartFmt(shown) +
+        (len > 0 ? ', длина ' + smartFmt(len) : '') +
+        '. Начерно, оставь ' +
+        smartFmt(allow) +
+        ' на сторону — чистовую после' +
+        (analysis.heat ? ' термо' : '') +
+        '.';
     } else {
-      line += (line ? ' · ' : '') + 'держи ' + smartFmt(nom);
+      line =
+        'Держи Ø' +
+        smartFmt(nom) +
+        (len > 0 ? ', длина ' + smartFmt(len) : '') +
+        '. Середина поля, не край допуска.';
     }
     pushCard(
       cards,
@@ -192,15 +211,13 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
         {
           kind: 'turn',
           phase,
-          title: rough ? 'Точи начерно' : 'Точи в размер',
+          title: rough ? 'Точи начерно' : large ? 'Точи в размер' : 'Проточи шейку',
           size: 'Ø' + smartFmt(shown),
           line,
           why: large
-            ? 'Сначала больший Ø, пока заготовка жёсткая. Так обрабатывают ступенчатый вал.'
-            : 'Меньший Ø проточить с хвоста. За шейку не перехватывать — уведёт и не даст точности.',
-          hint: large
-            ? 'сначала крупный Ø. Не перехватывай, бабка на месте'
-            : 'проточить с хвоста. За тонкую шейку не зажимай — уведёт',
+            ? 'Сначала толстый, пока пруток жёсткий. Шейку потом, с хвоста.'
+            : 'Тонкий снимай от бабки. За шейку не зажимай — погнёт, биение не выберешь.',
+          hint: '',
           stepIndex: i,
         },
         useCut,
@@ -219,18 +236,19 @@ function emitExtras(cards, part, solved, cut) {
     const st = solved.steps[i];
     if (!s || !s.groove || !(s.groove.d > 0)) continue;
     const nom = holdOf(solved, i) || (st && st.dHold) || s.d;
-    let line = 'Ø дна ' + smartFmt(s.groove.d);
+    let line = 'Прорежь после диаметра. Ø дна ' + smartFmt(s.groove.d);
     if (s.groove.width > 0) line += ', ширина ' + smartFmt(s.groove.width);
+    line += '. До фаски и резьбы.';
     pushCard(
       cards,
       withMode(
         {
           kind: 'groove',
           phase: 'extra',
-          title: 'Канавка',
+          title: 'Прорежь канавку',
           size: 'Ø' + smartFmt(s.groove.d),
           line,
-          why: 'Канавку после цилиндра этой ступени, до фаски и резьбы.',
+          why: 'Канавку на готовом цилиндре. Если раньше — диаметр уйдёт, резьбу сорвёт.',
           hint: '',
           stepIndex: i,
         },
@@ -250,10 +268,10 @@ function emitExtras(cards, part, solved, cut) {
         {
           kind: 'chamfer',
           phase: 'extra',
-          title: 'Фаска',
+          title: 'Сними фаску',
           size: smartFmt(s.chamfer.c) + '×' + smartFmt(s.chamfer.ang || 45) + '°',
-          line: 'на уступе Ø' + smartFmt(nom),
-          why: 'Фаска после цилиндра, до резьбы. Иначе сбег резьбы сорвёт.',
+          line: 'На уступе Ø' + smartFmt(nom) + '. До резьбы — иначе заход сорвёт.',
+          why: 'Фаска после диаметра, перед резьбой. Так всегда на валу.',
           hint: '',
           stepIndex: i,
         },
@@ -273,8 +291,8 @@ function emitExtras(cards, part, solved, cut) {
           phase: 'extra',
           title: 'Фаска слева',
           size: smartFmt(part.chamferLeft.c) + '×' + smartFmt(part.chamferLeft.ang || 45) + '°',
-          line: 'левый торец',
-          why: 'Фаски торцев после цилиндров, до резьбы.',
+          line: 'Левый торец. Цилиндры уже в размер.',
+          why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
         },
         cut,
@@ -294,8 +312,8 @@ function emitExtras(cards, part, solved, cut) {
           phase: 'extra',
           title: 'Фаска справа',
           size: smartFmt(part.chamferRight.c) + '×' + smartFmt(part.chamferRight.ang || 45) + '°',
-          line: 'правый торец',
-          why: 'Фаски торцев после цилиндров, до резьбы.',
+          line: 'Правый торец. Цилиндры уже в размер.',
+          why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
         },
         cut,
@@ -308,19 +326,20 @@ function emitExtras(cards, part, solved, cut) {
     const s = steps[i];
     if (!s || !s.thread || !(s.thread.d > 0)) continue;
     const nom = holdOf(solved, i) || s.d;
-    let tline = 'по шейке Ø' + smartFmt(nom);
+    let tline = 'По шейке Ø' + smartFmt(nom);
     if (s.thread.len > 0) tline += ', длина ' + smartFmt(s.thread.len);
+    tline += '. Шаг с ходового винта, коробку подач не трогай.';
     pushCard(
       cards,
       withMode(
         {
           kind: 'thread',
           phase: 'extra',
-          title: 'Резьба',
+          title: 'Нарежь резьбу',
           size: threadLabel(s.thread),
           line: tline,
-          why: 'Резьба последней среди токарных. Шаг с ходового винта, не с коробки подач.',
-          hint: 'плашка / резец',
+          why: 'Резьба последняя. Сначала диаметр, канавка, фаска — потом витки.',
+          hint: 'плашка или резец',
           stepIndex: i,
         },
         cut,
@@ -341,8 +360,8 @@ export function shopTurnPlan(part) {
       phase: 'check',
       title: 'Нет ступеней',
       size: '',
-      line: 'Снимите чертёж или наберите Ø. Потом снова «Навигатор».',
-      why: 'Без диаметров навигатору нечего вести.',
+      line: 'Сними чертёж или набери диаметры. Потом снова открой навигатор.',
+      why: 'Без размеров нечего точить.',
       hint: '',
     });
     return linkShop(cards);
@@ -358,22 +377,25 @@ export function shopTurnPlan(part) {
   const barD = bar.d || (analysis.geom && analysis.geom.Dmax) || 20;
   const dHold = dMaxOf(part);
   const thinChuck = chuckOnThin(part);
+  const nDWord = clamp.nD >= 3 ? 'три диаметра' : 'два диаметра';
 
   pushCard(cards, {
     kind: 'clamp',
     phase: 'setup',
-    title: 'Зажми на ' + clamp.nD + 'Ø',
+    title: 'Зажми пруток',
     size: clamp.mm ? smartFmt(clamp.mm) + ' мм' : '',
     line:
       'Пруток Ø' +
       smartFmt(barD) +
-      '. В кулачках ' +
-      clamp.nD +
-      ' диаметра. На ' +
+      '. Кулачки на ' +
+      (clamp.mm ? smartFmt(clamp.mm) + ' мм' : nDWord) +
+      ' — это ' +
+      nDWord +
+      '. На ' +
       smartFmt(bar.stub) +
-      ' мм не зажимаю — вырвет.',
-    why: 'Зажим на 2–3 диаметра заготовки. Короткий остаток 5 мм учебник не считает зажимом.',
-    hint: clamp.nD >= 3 ? '3Ø лучше, чем 2Ø' : 'Короткий пруток — хотя бы 2Ø',
+      ' мм пока не зажимай, вырвет.',
+    why: 'Сначала глубоко: торец и центр. Пятёрку оставишь, когда бабка уже в лунке.',
+    hint: clamp.nD >= 3 ? 'три диаметра лучше двух' : 'пруток короткий — хотя бы два диаметра',
   });
   pushCard(
     cards,
@@ -383,8 +405,8 @@ export function shopTurnPlan(part) {
         phase: 'center',
         title: 'Подрежь торец',
         size: 'Ø' + smartFmt(barD),
-        line: 'Свободный конец. Пока в кулачках ' + clamp.nD + 'Ø.',
-        why: 'Сначала торец свободного конца, пока пруток ещё полный в кулачках.',
+        line: 'Свободный конец. Пруток ещё сидит глубоко в кулачках — сейчас самое время.',
+        why: 'Пока зажим полный, торец не бьёт. Потом вытянешь — уже поздно ловить плоскость.',
         hint: '',
       },
       cut,
@@ -398,10 +420,10 @@ export function shopTurnPlan(part) {
       {
         kind: 'drill',
         phase: 'center',
-        title: 'Центровочное А3',
+        title: 'Засверли центр',
         size: 'А3',
-        line: 'Ø3,15. Потом бабка в это отверстие.',
-        why: 'Центровочное по ГОСТ 14034 до бабки. Без отверстия задний центр не поставить.',
+        line: 'Лунка Ø3,15. В неё потом сядет задний центр бабки.',
+        why: 'Без лунки бабку не поставишь. Центр сверлишь, пока пруток ещё полный.',
         hint: '',
       },
       cut,
@@ -412,29 +434,31 @@ export function shopTurnPlan(part) {
   pushCard(cards, {
     kind: 'pull',
     phase: 'center',
-    title: 'Вытяни, зажми ' + smartFmt(bar.stub) + ' мм',
-    size: smartFmt(bar.stub) + ' мм',
+    title: 'Вытяни и подпри бабкой',
+    size: smartFmt(bar.stub) + ' мм в кулачках',
     line:
       'Ослабь кулачки, вытяни на ' +
       smartFmt(bar.partL) +
-      ', зажми остаток ' +
+      ' мм. В патроне оставь ' +
       smartFmt(bar.stub) +
-      ' мм. Бабка в центр, подпри торец. Без бабки 5 мм не держат.',
-    why: 'Длинное точат в центрах. Вылет в размер детали, остаток под кулачки и упор бабкой.',
+      ' мм и сразу подпри бабкой в лунку. Без бабки пятёрка не держит.',
+    why: 'Длинное точат в центрах. Сначала глубокий зажим — торец и лунка, потом вытяжка под бабку.',
     hint: IZH_NAME + ' · точить только с центром',
   });
   pushCard(cards, {
     kind: 'hold',
     phase: 'center',
-    title: thinChuck ? 'Переложи в патрон' : 'Не перехватывай',
-    size: dHold > 0 ? 'Ø' + smartFmt(dHold) + ' к патрону' : '',
+    title: thinChuck ? 'Переложи: толстый в кулачки' : 'Толстый в патроне',
+    size: dHold > 0 ? 'Ø' + smartFmt(dHold) : '',
     line: thinChuck
-      ? 'Сейчас тонкий в кулачках — так не точи. Переложи: Ø' +
+      ? 'Сейчас в кулачках тонкий — так не точи. Переложи: Ø' +
         smartFmt(dHold) +
-        ' в патрон, тонкий под бабку. Потом крупный Ø, шейку с хвоста. На шейку не перехватывай — выгнет.'
-      : 'Большой диаметр в кулачках, тонкий под бабкой. Сначала точи крупный Ø, потом шейку с хвоста. Если зажать за мелкий и точить большой — выгнет, точности не будет.',
-    why: 'Жёсткость вала: большой Ø в патроне. Перехват на шейку — брак по биению.',
-    hint: 'один установ, бабка на месте',
+        ' в патрон, тонкий на бабку. Потом толстый, шейку с хвоста. За шейку не зажимай — погнёт.'
+      : 'Ø' +
+        smartFmt(dHold) +
+        ' в кулачках, тонкий на бабку. Так и оставь на всю работу. За шейку не перекладывай — погнёт, биение не выберешь.',
+    why: 'Вал точат от жёсткого к тонкому. Толстый в патроне держит, тонкий снимаешь с хвоста.',
+    hint: 'один зажим, бабка на месте',
   });
 
   if (part.hole && part.hole.d > 0) {
@@ -447,11 +471,11 @@ export function shopTurnPlan(part) {
           title: 'Сверли',
           size: 'Ø' + smartFmt(part.hole.d),
           line: part.hole.through
-            ? 'сквозное'
+            ? 'Сквозное. Сверли с бабки, пока снаружи ещё толстый.'
             : part.hole.depth > 0
-              ? 'глубина ' + smartFmt(part.hole.depth)
-              : '',
-          why: 'Осевое сверление с бабки после центровочного, пока наружное ещё не тонкое.',
+              ? 'Глубина ' + smartFmt(part.hole.depth) + '. Пока снаружи ещё толстый.'
+              : 'Сверли с бабки, пока снаружи ещё толстый.',
+          why: 'Отверстие после лунки, до тонкой обточки. Иначе сверло уведёт по тонкому.',
           hint: '',
         },
         cut,
@@ -477,10 +501,10 @@ export function shopTurnPlan(part) {
       pushCard(cards, {
         kind: 'stop',
         phase: 'heat',
-        title: 'Стой — термо',
+        title: 'Сдай на термо',
         size: op.title ? op.title.replace(/^Термическая,\s*/i, '') : 'термо',
-        line: 'Сдай на термо. Дальше не точи.',
-        why: 'Черновая до термо, чистовая после. Иначе после улучшения размер и биение уйдут.',
+        line: 'Сними со станка и сдай. Дальше не точи — после печи размер уйдёт.',
+        why: 'Черновую снял, чистовую после термо. На готовом размере вал поведёт.',
         hint: 'После термо — правка, потом чистовая',
       });
       continue;
@@ -489,10 +513,10 @@ export function shopTurnPlan(part) {
       pushCard(cards, {
         kind: 'wait',
         phase: 'heat',
-        title: 'Правка',
+        title: 'Отдай на правку',
         size: '',
-        line: 'Слесарю. Сам не гни. Потом чистовая.',
-        why: 'После термо вал ведёт. Правка, затем чистовые проходы.',
+        line: 'После печи поведёт. Слесарю. Сам кувалдой не правь. Потом чистовая.',
+        why: 'Сначала ось, потом чистовые проходы. Иначе выберешь биение в размер.',
         hint: '',
       });
       continue;
@@ -517,10 +541,13 @@ export function shopTurnPlan(part) {
     pushCard(cards, {
       kind: 'check',
       phase: 'check',
-      title: 'Проверь',
-      size: 'готово',
-      line: 'Ø, длины, фаски' + (steps.some((s) => s.thread) ? ', резьбу' : '') + '. Середина поля.',
-      why: 'Контроль по середине поля допуска. Ra — с чистовой подачи, не с черновой.',
+      title: 'Промерь',
+      size: '',
+      line:
+        'Диаметры, длины, фаски' +
+        (steps.some((s) => s.thread) ? ', резьбу' : '') +
+        '. Держи середину допуска.',
+      why: 'Чистота — с чистовой подачи. Черновой след не считается.',
       hint: '',
     });
   }

@@ -10,14 +10,20 @@ test('универсал на стали 45: начерно, стой термо
   assert.equal(kinds[0], 'clamp');
   assert.ok(cards.some((c) => c.kind === 'face'));
   assert.ok(cards.some((c) => c.kind === 'pull' && /5 мм/.test(c.size)));
-  assert.ok(cards.some((c) => /Центровочное А3/.test(c.title)));
+  assert.ok(cards.some((c) => /Засверли центр/.test(c.title)));
   assert.ok(cards.some((c) => c.kind === 'turn' && /12,9/.test(c.size)));
   assert.ok(cards.some((c) => c.kind === 'stop'));
   assert.ok(cards.some((c) => c.kind === 'wait'));
-  assert.ok(cards.some((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line)));
+  assert.ok(cards.some((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/i.test(c.line)));
   assert.ok(cards.some((c) => /Ra/.test((c.hint || '') + (c.line || '') + (c.mode || ''))));
   assert.equal(cards[cards.length - 1].kind, 'check');
-  assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
+  assert.ok(
+    !cards.some((c) =>
+      /G71|G96|L\/D|учебник|ГОСТ 14034|Установ|м\/мин/.test(
+        (c.line || '') + (c.hint || '') + (c.title || '') + (c.why || '') + (c.mode || '')
+      )
+    )
+  );
 });
 
 test('Иж 1И611П: обороты из коробки, подача из таблицы', () => {
@@ -34,12 +40,12 @@ test('Иж 1И611П: обороты из коробки, подача из та�
   assert.match(face.mode, /скорость /);
   assert.match(face.mode, /подача Иж поперёк /);
   assert.match(face.hint, /Иж/);
-  const ctr = cards.find((c) => /Центровочное/.test(c.title));
+  const ctr = cards.find((c) => /Засверли центр/.test(c.title));
   assert.ok(ctr);
   assert.match(ctr.mode, /скорость /);
   assert.match(ctr.mode, /подача Иж /);
   assert.doesNotMatch(ctr.mode, /\bn |\bS /);
-  const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line));
+  const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/i.test(c.line));
   assert.ok(fin);
   assert.match(fin.mode, /скорость 2000/);
   assert.match(fin.mode, /глубина 0,3/);
@@ -90,29 +96,30 @@ test('Ст3 пруток: зажим 3Ø, вытяжка на 5 мм, бабка
   const cards = shopTurnPlan(p);
   const clamp = cards[0];
   assert.equal(clamp.kind, 'clamp');
-  assert.match(clamp.title, /3Ø/);
-  assert.match(clamp.line, /не зажимаю/);
+  assert.match(clamp.title, /Зажми пруток/);
+  assert.match(clamp.line, /три диаметр/);
+  assert.match(clamp.line, /не зажимай/);
   const pull = cards.find((c) => c.kind === 'pull');
   assert.ok(pull);
   assert.match(pull.size, /5 мм/);
-  assert.match(pull.line, /Бабка/);
+  assert.match(pull.line, /бабк/i);
   const d19 = cards.find((c) => c.kind === 'turn' && /19/.test(c.size));
-  const d10 = cards.find((c) => c.kind === 'turn' && /Ø10\b/.test(c.size) && /держи/.test(c.line));
+  const d10 = cards.find((c) => c.kind === 'turn' && /Ø10\b/.test(c.size) && /держи/i.test(c.line));
   assert.ok(d19);
   assert.ok(d10);
   assert.match(d19.mode, /скорость 2000/);
   assert.match(d19.mode, /подача Иж /);
   assert.match(d10.mode, /скорость 2000/);
   assert.match(d10.hint, /Иж/);
-  const finishTurns = cards.filter((c) => c.kind === 'turn' && /держи/.test(c.line));
+  const finishTurns = cards.filter((c) => c.kind === 'turn' && /держи/i.test(c.line));
   const i19 = finishTurns.findIndex((c) => /Ø19/.test(c.size));
   const i10 = finishTurns.findIndex((c) => /Ø10\b/.test(c.size));
   assert.ok(i19 >= 0 && i10 >= 0 && i19 < i10);
-  assert.ok(cards.some((c) => c.kind === 'hold' && /Не перехватывай/.test(c.title)));
-  assert.match(d19.hint, /Не перехватывай/);
-  assert.match(d10.hint, /не зажимай/);
+  assert.ok(cards.some((c) => c.kind === 'hold' && /Толстый в патроне/.test(c.title)));
+  assert.match(d19.why, /толстый/i);
+  assert.match(d10.why, /не зажимай/);
   assert.ok(!cards.some((c) => /перехватись|переверни|зажать за шейку/.test((c.title || '') + (c.line || '') + (c.hint || ''))));
-  assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
+  assert.ok(!cards.some((c) => /G71|G96|L\/D|учебник|Установ/.test(c.line + c.hint + c.title + (c.why || '') + (c.mode || ''))));
 });
 
 test('Точить: мелкий в списке первым — всё равно сначала крупный Ø', () => {
@@ -136,8 +143,8 @@ test('Точить: мелкий в списке первым — всё рав�
   assert.match(turns[1].size, /Ø10/);
   const hold = cards.find((c) => c.kind === 'hold');
   assert.ok(hold);
-  assert.match(hold.title, /Переложи в патрон|Не перехватывай/);
-  assert.match(hold.line, /Переложи|тонкий в кулачках/);
+  assert.match(hold.title, /Переложи|Толстый в патроне/);
+  assert.match(hold.line, /Переложи|тонкий/);
 });
 
 test('Ø18,3 с полем 0,14 всё равно крупный первым, не с хвоста', () => {
@@ -163,16 +170,16 @@ test('Ø18,3 с полем 0,14 всё равно крупный первым, �
   const cards = shopTurnPlan(p);
   const hold = cards.find((c) => c.kind === 'hold');
   assert.ok(hold);
-  assert.match(hold.title, /Не перехватывай/);
+  assert.match(hold.title, /Толстый в патроне/);
   assert.match(hold.size, /Ø18,3/);
-  const fat = cards.find((c) => c.kind === 'turn' && /18/.test(c.size) && /держи/.test(c.line));
-  const neck = cards.find((c) => c.kind === 'turn' && /10/.test(c.size) && /держи/.test(c.line));
+  const fat = cards.find((c) => c.kind === 'turn' && /18/.test(c.size) && /держи/i.test(c.line));
+  const neck = cards.find((c) => c.kind === 'turn' && /10/.test(c.size) && /держи/i.test(c.line));
   assert.ok(fat);
   assert.ok(neck);
-  assert.match(fat.hint, /Не перехватывай/);
-  assert.doesNotMatch(fat.hint, /проточить с хвоста/);
-  assert.match(neck.hint, /не зажимай/);
-  const turns = cards.filter((c) => c.kind === 'turn' && /держи/.test(c.line));
+  assert.match(fat.why, /толстый/i);
+  assert.doesNotMatch(fat.why, /с хвоста, от бабки/);
+  assert.match(neck.why, /не зажимай/);
+  const turns = cards.filter((c) => c.kind === 'turn' && /держи/i.test(c.line));
   assert.ok(cards.indexOf(fat) < cards.indexOf(neck));
   assert.ok(turns.length >= 2);
 });
@@ -182,18 +189,21 @@ test('навигатор: учебный порядок вала, почему �
   const kinds = cards.map((c) => c.kind);
   const iClamp = kinds.indexOf('clamp');
   const iFace = kinds.indexOf('face');
-  const iA3 = cards.findIndex((c) => /Центровочное А3/.test(c.title));
+  const iA3 = cards.findIndex((c) => /Засверли центр/.test(c.title));
   const iPull = kinds.indexOf('pull');
   const iHold = kinds.indexOf('hold');
   const iRough = cards.findIndex((c) => c.kind === 'turn' && /начерно/.test(c.title));
   const iHeat = kinds.indexOf('stop');
-  const iFin = cards.findIndex((c) => c.kind === 'turn' && /держи/.test(c.line));
+  const iFin = cards.findIndex((c) => c.kind === 'turn' && /держи/i.test(c.line));
   const iCheck = kinds.lastIndexOf('check');
   assert.ok(iClamp < iFace && iFace < iA3 && iA3 < iPull && iPull < iHold);
   assert.ok(iHold < iRough && iRough < iHeat && iHeat < iFin && iFin < iCheck);
   assert.ok(cards.every((c) => c.phase && c.why));
   assert.ok(cards.slice(0, -1).every((c) => c.next));
+  assert.match(cards[0].next, /Подрежь торец Ø22/);
+  assert.doesNotMatch(cards[0].next, /Ø22 Ø22/);
   assert.equal(cards[0].phase, 'setup');
+  assert.match(cards[0].title, /Зажми пруток/);
   assert.equal(cards[iA3].phase, 'center');
   assert.equal(cards[iRough].phase, 'rough');
   assert.equal(cards[iHeat].phase, 'heat');
