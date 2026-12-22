@@ -20,6 +20,8 @@ import {
   spanOf,
   raWill,
   raShort,
+  putFillet,
+  filletShoulderIndex,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -234,7 +236,11 @@ function storedString() {
     if (f === 'len') return s.len == null ? '' : fmtDec(s.len, s.lenDec || 0);
     if (f === 'lenEs') return s.lenTol ? fmtDev(s.lenTol.es, s.lenTol.dec) : '';
     if (f === 'lenEi') return s.lenTol ? fmtDev(s.lenTol.ei, s.lenTol.dec) : '';
-    if (f === 'fillet') return s.fillet == null ? '' : fmtDec(s.fillet, s.filletDec == null ? 1 : s.filletDec);
+    if (f === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      const fs = own >= 0 ? part.steps[own] : s;
+      return !fs || fs.fillet == null ? '' : fmtDec(fs.fillet, fs.filletDec == null ? 1 : fs.filletDec);
+    }
   }
   if ((entry.kind === 'groove' || entry.kind === 'gchamfer') && part.steps[entry.index] && part.steps[entry.index].groove) {
     const g = part.steps[entry.index].groove;
@@ -376,11 +382,8 @@ function applyBuf() {
         s.lenTol.dec = dec;
       }
     } else if (f === 'fillet') {
-      s.fillet = value;
-      if (value != null) {
-        s.filletDec = dec;
-        s.chamfer = null;
-      }
+      const own = putFillet(part, entry.index, value);
+      if (own >= 0) entry.index = own;
     }
   } else if (entry.kind === 'overall') {
     if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
@@ -613,8 +616,10 @@ function subtitle(solved) {
       bits.push('длины нет на чертеже: ' + smartFmt(st.len));
     } else     if (st.lenSource === 'missing') {
       bits.push('если этой длины нет на чертеже — «остаток»');
-    } else if (entry.field === 'fillet' && entry.index === part.steps.length - 1) {
-      bits.push('галтель справа ставится на ступень, после которой есть ещё одна');
+    } else if (entry.field === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      const r = own >= 0 && part.steps[own] ? part.steps[own].fillet : null;
+      bits.push(r > 0 ? 'галтель R' + smartFmt(r) + ' на уступе' : 'галтель на уступе, не на последней ступени');
     } else if (st.lenLimits && Math.abs(st.lenLimits.mid - st.lenLimits.nom) >= 0.005) {
       bits.push('длину держать ' + smartFmt(st.lenLimits.mid));
     }
@@ -822,6 +827,19 @@ function renderChrome(solved) {
     b.textContent = label;
     fields.appendChild(b);
   }
+  if (entry.kind === 'step' && entry.field === 'fillet') {
+    const own = filletShoulderIndex(part, entry.index);
+    const cur = own >= 0 && part.steps[own] ? part.steps[own].fillet : null;
+    for (const r of [0.2, 0.4, 0.8, 1, 1.5, 2, 3]) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip' + (cur != null && Math.abs(cur - r) < 0.001 ? ' on' : '');
+      chip.dataset.act = 'filletchip';
+      chip.dataset.r = String(r);
+      chip.textContent = 'R' + smartFmt(r);
+      fields.appendChild(chip);
+    }
+  }
 
   const tg = document.getElementById('toggles');
   tg.innerHTML = '';
@@ -857,6 +875,7 @@ function renderChrome(solved) {
     if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
       for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
     }
+    if (entry.field === 'fillet') addBtn('delfillet', 'без галтели', false);
     if (part.steps.length > 1) {
       addBtn('left', '←', false);
       addBtn('right', '→', false);
@@ -1073,6 +1092,18 @@ function onAct(act, btn) {
   if (act === 'field') {
     entry.field = btn.dataset.field;
     entry.mirror = false;
+    if (entry.kind === 'step' && btn.dataset.field === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      if (own >= 0) {
+        const cur = part.steps[own];
+        if (!(cur && cur.fillet > 0)) {
+          remember('tap');
+          const nose = (part.settings && part.settings.noseR) || 0.4;
+          putFillet(part, entry.index, Math.max(0.4, nose));
+        }
+        entry.index = own;
+      }
+    }
     syncBuf();
     render();
     return;
@@ -1243,6 +1274,27 @@ function onAct(act, btn) {
     part.steps[i] = part.steps[j];
     part.steps[j] = tmp;
     entry.index = j;
+    render();
+    return;
+  }
+  if (act === 'filletchip') {
+    const r = parseFloat(btn.dataset.r);
+    if (!(r > 0)) return;
+    remember('tap');
+    const own = putFillet(part, entry.index, r);
+    if (own >= 0) entry.index = own;
+    entry.kind = 'step';
+    entry.field = 'fillet';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delfillet') {
+    remember('tap');
+    putFillet(part, entry.index, null);
+    entry.kind = 'step';
+    entry.field = 'd';
+    syncBuf();
     render();
     return;
   }

@@ -826,6 +826,33 @@ export function stepOrder(part) {
   return part.settings && part.settings.chuck === 'right' ? idx : idx.slice().reverse();
 }
 
+export function filletShoulderIndex(part, index) {
+  const n = (part && part.steps || []).length;
+  if (n < 2) return -1;
+  const i = index | 0;
+  if (i < 0) return 0;
+  if (i >= n - 1) return n - 2;
+  return i;
+}
+
+export function putFillet(part, index, r) {
+  if (!part || !part.steps) return -1;
+  const own = filletShoulderIndex(part, index);
+  if (own < 0) return -1;
+  const s = part.steps[own];
+  if (!s) return -1;
+  const last = part.steps[part.steps.length - 1];
+  if (last && last !== s) last.fillet = null;
+  if (!(r > 0)) {
+    s.fillet = null;
+    return own;
+  }
+  s.fillet = r;
+  s.filletDec = Math.abs(r - Math.round(r)) < 1e-9 ? 0 : 1;
+  s.chamfer = null;
+  return own;
+}
+
 export function cycleAllowance(part, solved) {
   const cut = resolveCut(part);
   const doc = cut.doc;

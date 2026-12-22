@@ -1,6 +1,6 @@
 // Карточки «Начать точить» для универсала: что точить сейчас, без маршрута и термо.
 
-import { solve, smartFmt, stepOrder, resolveCut, raWill } from './model.js';
+import { solve, smartFmt, resolveCut, raWill } from './model.js';
 import { ensureTech, analyzeTech, barStock } from './route.js';
 import { threadLabel } from './threads.js';
 import { izhModeText } from './izh.js';
@@ -55,8 +55,36 @@ function holdOf(solved, i) {
   return st.dHold != null ? st.dHold : null;
 }
 
-function fromTail(part) {
-  return !part.settings || part.settings.chuck !== 'right';
+function shopTurnOrder(part) {
+  const steps = (part && part.steps) || [];
+  const idx = [];
+  for (let i = 0; i < steps.length; i++) idx.push(i);
+  idx.sort((a, b) => {
+    const da = steps[a] && steps[a].d > 0 ? steps[a].d : 0;
+    const db = steps[b] && steps[b].d > 0 ? steps[b].d : 0;
+    if (db !== da) return db - da;
+    return a - b;
+  });
+  return idx;
+}
+
+function dMaxOf(part) {
+  let m = 0;
+  for (const s of (part && part.steps) || []) {
+    if (s && s.d > m) m = s.d;
+  }
+  return m;
+}
+
+function chuckOnThin(part) {
+  const steps = (part && part.steps) || [];
+  if (steps.length < 2) return false;
+  const right = part.settings && part.settings.chuck === 'right';
+  const chuckI = right ? steps.length - 1 : 0;
+  const freeI = right ? 0 : steps.length - 1;
+  const dChuck = steps[chuckI] && steps[chuckI].d > 0 ? steps[chuckI].d : 0;
+  const dFree = steps[freeI] && steps[freeI].d > 0 ? steps[freeI].d : 0;
+  return dChuck > 0 && dFree > dChuck + 0.05;
 }
 
 function pushCard(cards, row) {
@@ -89,8 +117,8 @@ function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
   const n = steps.length;
   if (!n) return;
   const allow = rough ? analysis.allow.rough : 0;
-  const tail = fromTail(part);
-  const order = stepOrder(part).slice().reverse();
+  const dMax = dMaxOf(part);
+  const order = shopTurnOrder(part);
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -116,7 +144,10 @@ function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
           title: rough ? 'Точи начерно' : 'Точи в размер',
           size: 'Ø' + smartFmt(shown),
           line,
-          hint: tail ? 'с хвоста, бабка в центре' : 'со стороны патрона, бабка в центре',
+          hint:
+            dMax > 0 && nom >= dMax - 0.05
+              ? 'сначала крупный Ø. Не перехватывай, бабка на месте'
+              : 'проточить с хвоста. За тонкую шейку не зажимай — уведёт',
           stepIndex: i,
         },
         useCut,
@@ -281,6 +312,19 @@ export function shopTurnPlan(part) {
       smartFmt(bar.stub) +
       ' мм. Бабка в центр, подпри торец. Без бабки 5 мм не держат.',
     hint: 'Иж 1И611П · точить только с центром',
+  });
+  const dHold = dMaxOf(part);
+  const thinChuck = chuckOnThin(part);
+  pushCard(cards, {
+    kind: 'hold',
+    title: thinChuck ? 'Переложи в патрон' : 'Не перехватывай',
+    size: dHold > 0 ? 'Ø' + smartFmt(dHold) + ' к патрону' : '',
+    line: thinChuck
+      ? 'Сейчас тонкий в кулачках — так не точи. Переложи: Ø' +
+        smartFmt(dHold) +
+        ' в патрон, тонкий под бабку. Потом крупный Ø, шейку с хвоста. На шейку не перехватывай — выгнет.'
+      : 'Большой диаметр в кулачках, тонкий под бабкой. Сначала точи крупный Ø, потом шейку с хвоста. Если зажать за мелкий и точить большой — выгнет, точности не будет.',
+    hint: 'один установ, бабка на месте',
   });
 
   const turnOps = ops.filter((o) => o.kind === 'turn');

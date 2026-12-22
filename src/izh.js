@@ -132,7 +132,10 @@ export function izhModeText(cut, d, kind) {
   hintBits.push('скорость с коробки, подача из таблицы');
   if (nPick.vc > 0) hintBits.push('выйдет ' + nPick.vc + ' м/мин');
   if (nPick.maxed) hintBits.push('коробка до 2000, больше не набрать');
-  if (finish && cut.ra > 0) hintBits.push('получится Ra ' + izhFmt(cut.ra));
+  if (finish && cut.ra > 0) {
+    hintBits.push('в конце прохода Ra ' + izhFmt(cut.ra));
+    if (sWant > 0) hintBits.push('подачу выше ' + izhFmt(sWant) + ' не ставь');
+  }
   if (cut.flex && cut.flex.center && cut.flex.chatter) hintBits.push('люнет на шейке');
   else if (cut.flex && !cut.flex.center && (cut.flex.level === 'high' || cut.flex.level === 'mid')) {
     hintBits.push('поставь задний центр');

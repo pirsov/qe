@@ -374,6 +374,7 @@
   .shopcard.shop-wait { box-shadow: inset 4px 0 0 var(--warn); }
   .shopcard.shop-clamp { box-shadow: inset 4px 0 0 var(--accent); }
   .shopcard.shop-pull { box-shadow: inset 4px 0 0 var(--warn); }
+  .shopcard.shop-hold { box-shadow: inset 4px 0 0 var(--accent); }
   .shoptitle { font-size: 18px; font-weight: 700; }
   .shopsize {
     font-size: 48px;
@@ -3799,6 +3800,33 @@ function stepOrder(part) {
   return part.settings && part.settings.chuck === 'right' ? idx : idx.slice().reverse();
 }
 
+function filletShoulderIndex(part, index) {
+  const n = (part && part.steps || []).length;
+  if (n < 2) return -1;
+  const i = index | 0;
+  if (i < 0) return 0;
+  if (i >= n - 1) return n - 2;
+  return i;
+}
+
+function putFillet(part, index, r) {
+  if (!part || !part.steps) return -1;
+  const own = filletShoulderIndex(part, index);
+  if (own < 0) return -1;
+  const s = part.steps[own];
+  if (!s) return -1;
+  const last = part.steps[part.steps.length - 1];
+  if (last && last !== s) last.fillet = null;
+  if (!(r > 0)) {
+    s.fillet = null;
+    return own;
+  }
+  s.fillet = r;
+  s.filletDec = Math.abs(r - Math.round(r)) < 1e-9 ? 0 : 1;
+  s.chamfer = null;
+  return own;
+}
+
 function cycleAllowance(part, solved) {
   const cut = resolveCut(part);
   const doc = cut.doc;
@@ -5274,7 +5302,10 @@ function izhModeText(cut, d, kind) {
   hintBits.push('скорость с коробки, подача из таблицы');
   if (nPick.vc > 0) hintBits.push('выйдет ' + nPick.vc + ' м/мин');
   if (nPick.maxed) hintBits.push('коробка до 2000, больше не набрать');
-  if (finish && cut.ra > 0) hintBits.push('получится Ra ' + izhFmt(cut.ra));
+  if (finish && cut.ra > 0) {
+    hintBits.push('в конце прохода Ra ' + izhFmt(cut.ra));
+    if (sWant > 0) hintBits.push('подачу выше ' + izhFmt(sWant) + ' не ставь');
+  }
   if (cut.flex && cut.flex.center && cut.flex.chatter) hintBits.push('люнет на шейке');
   else if (cut.flex && !cut.flex.center && (cut.flex.level === 'high' || cut.flex.level === 'mid')) {
     hintBits.push('поставь задний центр');
@@ -5342,8 +5373,36 @@ function holdOf(solved, i) {
   return st.dHold != null ? st.dHold : null;
 }
 
-function fromTail(part) {
-  return !part.settings || part.settings.chuck !== 'right';
+function shopTurnOrder(part) {
+  const steps = (part && part.steps) || [];
+  const idx = [];
+  for (let i = 0; i < steps.length; i++) idx.push(i);
+  idx.sort((a, b) => {
+    const da = steps[a] && steps[a].d > 0 ? steps[a].d : 0;
+    const db = steps[b] && steps[b].d > 0 ? steps[b].d : 0;
+    if (db !== da) return db - da;
+    return a - b;
+  });
+  return idx;
+}
+
+function dMaxOf(part) {
+  let m = 0;
+  for (const s of (part && part.steps) || []) {
+    if (s && s.d > m) m = s.d;
+  }
+  return m;
+}
+
+function chuckOnThin(part) {
+  const steps = (part && part.steps) || [];
+  if (steps.length < 2) return false;
+  const right = part.settings && part.settings.chuck === 'right';
+  const chuckI = right ? steps.length - 1 : 0;
+  const freeI = right ? 0 : steps.length - 1;
+  const dChuck = steps[chuckI] && steps[chuckI].d > 0 ? steps[chuckI].d : 0;
+  const dFree = steps[freeI] && steps[freeI].d > 0 ? steps[freeI].d : 0;
+  return dChuck > 0 && dFree > dChuck + 0.05;
 }
 
 function pushCard(cards, row) {
@@ -5376,8 +5435,8 @@ function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
   const n = steps.length;
   if (!n) return;
   const allow = rough ? analysis.allow.rough : 0;
-  const tail = fromTail(part);
-  const order = stepOrder(part).slice().reverse();
+  const dMax = dMaxOf(part);
+  const order = shopTurnOrder(part);
   for (const i of order) {
     const s = steps[i];
     const st = solved.steps[i];
@@ -5403,7 +5462,10 @@ function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
           title: rough ? 'Точи начерно' : 'Точи в размер',
           size: 'Ø' + smartFmt(shown),
           line,
-          hint: tail ? 'с хвоста, бабка в центре' : 'со стороны патрона, бабка в центре',
+          hint:
+            dMax > 0 && nom >= dMax - 0.05
+              ? 'сначала крупный Ø. Не перехватывай, бабка на месте'
+              : 'проточить с хвоста. За тонкую шейку не зажимай — уведёт',
           stepIndex: i,
         },
         useCut,
@@ -5568,6 +5630,19 @@ function shopTurnPlan(part) {
       smartFmt(bar.stub) +
       ' мм. Бабка в центр, подпри торец. Без бабки 5 мм не держат.',
     hint: 'Иж 1И611П · точить только с центром',
+  });
+  const dHold = dMaxOf(part);
+  const thinChuck = chuckOnThin(part);
+  pushCard(cards, {
+    kind: 'hold',
+    title: thinChuck ? 'Переложи в патрон' : 'Не перехватывай',
+    size: dHold > 0 ? 'Ø' + smartFmt(dHold) + ' к патрону' : '',
+    line: thinChuck
+      ? 'Сейчас тонкий в кулачках — так не точи. Переложи: Ø' +
+        smartFmt(dHold) +
+        ' в патрон, тонкий под бабку. Потом крупный Ø, шейку с хвоста. На шейку не перехватывай — выгнет.'
+      : 'Большой диаметр в кулачках, тонкий под бабкой. Сначала точи крупный Ø, потом шейку с хвоста. Если зажать за мелкий и точить большой — выгнет, точности не будет.',
+    hint: 'один установ, бабка на месте',
   });
 
   const turnOps = ops.filter((o) => o.kind === 'turn');
@@ -10825,7 +10900,11 @@ function storedString() {
     if (f === 'len') return s.len == null ? '' : fmtDec(s.len, s.lenDec || 0);
     if (f === 'lenEs') return s.lenTol ? fmtDev(s.lenTol.es, s.lenTol.dec) : '';
     if (f === 'lenEi') return s.lenTol ? fmtDev(s.lenTol.ei, s.lenTol.dec) : '';
-    if (f === 'fillet') return s.fillet == null ? '' : fmtDec(s.fillet, s.filletDec == null ? 1 : s.filletDec);
+    if (f === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      const fs = own >= 0 ? part.steps[own] : s;
+      return !fs || fs.fillet == null ? '' : fmtDec(fs.fillet, fs.filletDec == null ? 1 : fs.filletDec);
+    }
   }
   if ((entry.kind === 'groove' || entry.kind === 'gchamfer') && part.steps[entry.index] && part.steps[entry.index].groove) {
     const g = part.steps[entry.index].groove;
@@ -10967,11 +11046,8 @@ function applyBuf() {
         s.lenTol.dec = dec;
       }
     } else if (f === 'fillet') {
-      s.fillet = value;
-      if (value != null) {
-        s.filletDec = dec;
-        s.chamfer = null;
-      }
+      const own = putFillet(part, entry.index, value);
+      if (own >= 0) entry.index = own;
     }
   } else if (entry.kind === 'overall') {
     if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
@@ -11204,8 +11280,10 @@ function subtitle(solved) {
       bits.push('длины нет на чертеже: ' + smartFmt(st.len));
     } else     if (st.lenSource === 'missing') {
       bits.push('если этой длины нет на чертеже — «остаток»');
-    } else if (entry.field === 'fillet' && entry.index === part.steps.length - 1) {
-      bits.push('галтель справа ставится на ступень, после которой есть ещё одна');
+    } else if (entry.field === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      const r = own >= 0 && part.steps[own] ? part.steps[own].fillet : null;
+      bits.push(r > 0 ? 'галтель R' + smartFmt(r) + ' на уступе' : 'галтель на уступе, не на последней ступени');
     } else if (st.lenLimits && Math.abs(st.lenLimits.mid - st.lenLimits.nom) >= 0.005) {
       bits.push('длину держать ' + smartFmt(st.lenLimits.mid));
     }
@@ -11413,6 +11491,19 @@ function renderChrome(solved) {
     b.textContent = label;
     fields.appendChild(b);
   }
+  if (entry.kind === 'step' && entry.field === 'fillet') {
+    const own = filletShoulderIndex(part, entry.index);
+    const cur = own >= 0 && part.steps[own] ? part.steps[own].fillet : null;
+    for (const r of [0.2, 0.4, 0.8, 1, 1.5, 2, 3]) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip' + (cur != null && Math.abs(cur - r) < 0.001 ? ' on' : '');
+      chip.dataset.act = 'filletchip';
+      chip.dataset.r = String(r);
+      chip.textContent = 'R' + smartFmt(r);
+      fields.appendChild(chip);
+    }
+  }
 
   const tg = document.getElementById('toggles');
   tg.innerHTML = '';
@@ -11448,6 +11539,7 @@ function renderChrome(solved) {
     if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
       for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
     }
+    if (entry.field === 'fillet') addBtn('delfillet', 'без галтели', false);
     if (part.steps.length > 1) {
       addBtn('left', '←', false);
       addBtn('right', '→', false);
@@ -11664,6 +11756,18 @@ function onAct(act, btn) {
   if (act === 'field') {
     entry.field = btn.dataset.field;
     entry.mirror = false;
+    if (entry.kind === 'step' && btn.dataset.field === 'fillet') {
+      const own = filletShoulderIndex(part, entry.index);
+      if (own >= 0) {
+        const cur = part.steps[own];
+        if (!(cur && cur.fillet > 0)) {
+          remember('tap');
+          const nose = (part.settings && part.settings.noseR) || 0.4;
+          putFillet(part, entry.index, Math.max(0.4, nose));
+        }
+        entry.index = own;
+      }
+    }
     syncBuf();
     render();
     return;
@@ -11834,6 +11938,27 @@ function onAct(act, btn) {
     part.steps[i] = part.steps[j];
     part.steps[j] = tmp;
     entry.index = j;
+    render();
+    return;
+  }
+  if (act === 'filletchip') {
+    const r = parseFloat(btn.dataset.r);
+    if (!(r > 0)) return;
+    remember('tap');
+    const own = putFillet(part, entry.index, r);
+    if (own >= 0) entry.index = own;
+    entry.kind = 'step';
+    entry.field = 'fillet';
+    syncBuf();
+    render();
+    return;
+  }
+  if (act === 'delfillet') {
+    remember('tap');
+    putFillet(part, entry.index, null);
+    entry.kind = 'step';
+    entry.field = 'd';
+    syncBuf();
     render();
     return;
   }

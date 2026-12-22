@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill, putFillet, filletShoulderIndex } from '../src/model.js';
 import { buildGcode, finishMoves, gcodeHazards } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
@@ -261,6 +261,19 @@ test('резьба не в уступ и не в патрон, отверсти�
   assert.match(gg, /G75/);
   assert.match(gg, /T0404\nG00 Z/);
   assert.doesNotMatch(gg, /Z-128\.000/);
+});
+
+test('галтель пишется на уступ, даже если выбрана последняя ступень', () => {
+  const p = emptyPart();
+  p.steps.push(Object.assign(newStep(p), { d: 19, dDec: 0, lenMode: 'rest' }));
+  p.steps.push(Object.assign(newStep(p), { d: 10, dDec: 0, len: 84, lenMode: 'draw' }));
+  p.overall = { len: 130, lenDec: 0 };
+  assert.equal(filletShoulderIndex(p, 1), 0);
+  assert.equal(putFillet(p, 1, 0.8), 0);
+  assert.equal(p.steps[0].fillet, 0.8);
+  assert.equal(p.steps[1].fillet, null);
+  putFillet(p, 0, null);
+  assert.equal(p.steps[0].fillet, null);
 });
 
 test('катет фаски из угла и перепада диаметров', () => {

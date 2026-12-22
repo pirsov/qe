@@ -15,7 +15,7 @@ test('универсал на стали 45: начерно, стой термо
   assert.ok(cards.some((c) => c.kind === 'stop'));
   assert.ok(cards.some((c) => c.kind === 'wait'));
   assert.ok(cards.some((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/.test(c.line)));
-  assert.ok(cards.some((c) => /получится Ra/.test((c.hint || '') + (c.line || '') + (c.mode || ''))));
+  assert.ok(cards.some((c) => /Ra/.test((c.hint || '') + (c.line || '') + (c.mode || ''))));
   assert.equal(cards[cards.length - 1].kind, 'check');
   assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
 });
@@ -104,7 +104,40 @@ test('Ст3 пруток: зажим 3Ø, вытяжка на 5 мм, бабка
   assert.match(d19.mode, /подача Иж /);
   assert.match(d10.mode, /скорость 2000/);
   assert.match(d10.hint, /Иж/);
+  const finishTurns = cards.filter((c) => c.kind === 'turn' && /держи/.test(c.line));
+  const i19 = finishTurns.findIndex((c) => /Ø19/.test(c.size));
+  const i10 = finishTurns.findIndex((c) => /Ø10\b/.test(c.size));
+  assert.ok(i19 >= 0 && i10 >= 0 && i19 < i10);
+  assert.ok(cards.some((c) => c.kind === 'hold' && /Не перехватывай/.test(c.title)));
+  assert.match(d19.hint, /Не перехватывай/);
+  assert.match(d10.hint, /не зажимай/);
+  assert.ok(!cards.some((c) => /перехватись|переверни|зажать за шейку/.test((c.title || '') + (c.line || '') + (c.hint || ''))));
   assert.ok(!cards.some((c) => /G71|G96|L\/D/.test(c.line + c.hint + c.title + (c.mode || ''))));
+});
+
+test('Точить: мелкий в списке первым — всё равно сначала крупный Ø', () => {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = 'st3';
+  p.settings.backCenter = true;
+  p.tech = { auto: false, ops: [{ id: 't1', kind: 'turn', title: 'Токарная чистовая' }] };
+  const thin = newStep(p);
+  thin.d = 10;
+  thin.len = 84;
+  thin.lenMode = 'draw';
+  const fat = newStep(p);
+  fat.d = 19;
+  fat.lenMode = 'rest';
+  p.steps.push(thin, fat);
+  p.overall = { len: 130, lenDec: 0 };
+  const cards = shopTurnPlan(p);
+  const turns = cards.filter((c) => c.kind === 'turn');
+  assert.match(turns[0].size, /Ø19/);
+  assert.match(turns[1].size, /Ø10/);
+  const hold = cards.find((c) => c.kind === 'hold');
+  assert.ok(hold);
+  assert.match(hold.title, /Переложи в патрон|Не перехватывай/);
+  assert.match(hold.line, /Переложи|тонкий в кулачках/);
 });
 
 test('нержавейка без термо — точить в размер, без стой', () => {
