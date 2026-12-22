@@ -208,3 +208,60 @@ test('текст технический: неопределённая форма
 test('пустая деталь — пустая карта', () => {
   assert.deepEqual(shopTurnPlan(emptyPart()), []);
 });
+
+test('у каждого блока перехода есть объяснение, и в нём нет пустых чисел', () => {
+  const parts = [
+    shaft130(),
+    exampleFromPhoto(),
+    shaftOf([{ d: 19, len: 46 }, { d: 10, len: 84 }], { ops: TWO }),
+    shaftOf([{ d: 40, len: 60 }], { metal: '20x' }),
+    shaftOf([{ d: 30, len: 50, groove: { d: 26, width: 3, offset: 2, from: 'right' }, chamfer: { c: 1, ang: 45 } }], { metal: '12x18' }),
+  ];
+  parts[3].hole = { d: 12, through: false, depth: 30 };
+  for (const p of parts) {
+    for (const c of shopTurnPlan(p)) {
+      const w = c.why;
+      assert.ok(w.do.length > 0, c.title);
+      if (c.tool) assert.ok(w.tool.length > 0, c.title + ': оснастка');
+      if (c.check) assert.ok(w.check.length > 0, c.title + ': контроль');
+      if (c.n > 0) assert.ok(w.mode.length > 0, c.title + ': режим');
+      if (c.role === 'turner') assert.ok(w.time.length > 0, c.title + ': время');
+      assert.doesNotMatch(Object.values(w).flat().join(' '), /NaN|undefined|Infinity|null|—\s*\.| 0 мм/, c.title);
+    }
+  }
+});
+
+test('объяснение считает теми же числами, что стоят на карточке', () => {
+  const c = turner(shaft130()).find((k) => k.title === 'Точить Ø13,2 начерно');
+  assert.match(c.why.mode.join(' '), /\(21 − 13,2\) \/ 2 = 3,9 мм/);
+  assert.match(c.why.do.join(' '), /1,6 мм на сторону/);
+});
+
+test('фаска под шлифование точится с запасом на припуск', () => {
+  const list = turner(shaft130()).filter((c) => c.kind === 'chamfer');
+  assert.match(list.find((c) => /3×45/.test(c.title)).line, /Катет выдержать 3,25 мм/);
+  assert.doesNotMatch(list.find((c) => /1×45/.test(c.title)).line, /Катет/);
+});
+
+test('правка — на призмах: у торца в патроне ещё нет центрового отверстия', () => {
+  const c = shopTurnPlan(shaft130()).find((k) => k.kind === 'bench');
+  assert.doesNotMatch(c.line + c.tool, /центр/);
+  assert.match(c.tool, /призмы/);
+  assert.match(c.check, /0,2 мм/);
+});
+
+test('под шлифование в центрах центруют и второй торец', () => {
+  const cards = shopTurnPlan(shaft130());
+  const k = cards.map((c) => c.kind);
+  assert.equal(k.filter((x) => x === 'center').length, 2);
+  assert.ok(k.lastIndexOf('center') > k.indexOf('length') && k.lastIndexOf('center') < k.indexOf('grind'));
+  assert.equal(cards[k.lastIndexOf('center')].size, 'А3,15');
+  assert.match(cards.find((c) => c.kind === 'grind').tool, /два центра/);
+  assert.equal(shopTurnPlan(exampleFromPhoto()).filter((c) => c.kind === 'center').length, 1);
+});
+
+test('фаска не под 45° — не резцом φ = 45°', () => {
+  const c = turner(shaftOf([{ d: 30, len: 50, chamfer: { c: 2, ang: 30 } }])).find((x) => x.kind === 'chamfer');
+  assert.doesNotMatch(c.tool, /φ = 45/);
+  assert.match(c.tool, /30°/);
+});

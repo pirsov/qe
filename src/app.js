@@ -74,6 +74,7 @@ import {
   fmtShopTime,
   SHOP_ROLES,
 } from './shop.js';
+import { opWhy } from './why.js';
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
@@ -2136,9 +2137,9 @@ function paintTech() {
   const busy = document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
   if (busy) return;
   fillStockBox();
+  const plan = analyzeTech(part);
   const sum = root.querySelector('#techSum');
   if (sum) {
-    const plan = analyzeTech(part);
     const warp = plan.warp && plan.warp.level;
     sum.className = 'cutread' + (warp === 'high' ? ' bad' : warp === 'mid' ? ' hint' : '');
     const bar = plan.bar;
@@ -2231,6 +2232,7 @@ function paintTech() {
       html += '<textarea data-f="text" rows="4">' + escHtml(op.text || '') + '</textarea>';
     }
     html +=
+      whyHtml(opWhy(ops, i, plan), 'операция ' + fmtOpNo(i)) +
       '<div class="opbtns">' +
       '<button type="button" data-tech="up" data-i="' +
       i +
@@ -2442,8 +2444,21 @@ function shopCutsHtml(card) {
   );
 }
 
+// <details> сам открывается и доступен с клавиатуры; содержимое не зависит от перерисовки.
+function whyHtml(list, about) {
+  if (!list || !list.length) return '';
+  return (
+    '<details class="why"><summary aria-label="Почему так: ' +
+    escHtml(about) +
+    '">Почему так?</summary><div>' +
+    list.map((t) => '<p>' + escHtml(t) + '</p>').join('') +
+    '</div></details>'
+  );
+}
+
 function shopCardHtml(card, num, total) {
-  const row = (k, v) => (v ? '<dt>' + k + '</dt><dd>' + escHtml(v) + '</dd>' : '');
+  const why = card.why || {};
+  const row = (k, v, w) => (v ? '<dt>' + k + '</dt><dd>' + escHtml(v.replace(/-(?=[IV\d])/g, '\u2011')) + whyHtml(w, k) + '</dd>' : '');
   return (
     '<article class="shopstep" id="' +
     card.id +
@@ -2465,13 +2480,15 @@ function shopCardHtml(card, num, total) {
     '<div class="shopline">' +
     escHtml(card.line) +
     '</div>' +
+    whyHtml(why.do, 'переход') +
     shopModeHtml(card) +
     shopCutsHtml(card) +
+    whyHtml(why.mode, 'режим') +
     '<dl class="shopdata">' +
-    row('Оснастка', card.tool) +
-    row('Контроль', card.check) +
+    row('Оснастка', card.tool, why.tool) +
+    row('Контроль', card.check, why.check) +
     row('Указание', card.note) +
-    (card.role === 'turner' ? row('Время', fmtShopTime(card.min)) : '') +
+    (card.role === 'turner' ? row('Время', fmtShopTime(card.min), why.time) : '') +
     '</dl></article>'
   );
 }
@@ -2554,7 +2571,23 @@ function mountShop(parent) {
     haltShopAuto();
     goShop(0);
   });
+  wrap.addEventListener(
+    'toggle',
+    (e) => {
+      const el = e.target;
+      if (!el.open) return;
+      const room = document.getElementById('sheetBody').clientHeight - wrap.querySelector('.shopnav').offsetHeight;
+      el.scrollIntoView({ block: el.offsetHeight > room ? 'start' : 'nearest', behavior: 'smooth' });
+    },
+    true
+  );
   wrap.addEventListener('click', (e) => {
+    if (shopUi.auto && e.target.closest('.why')) {
+      haltShopAuto();
+      const auto = wrap.querySelector('[data-shop="auto"]');
+      auto.textContent = 'Авто';
+      auto.classList.remove('on');
+    }
     const b = e.target.closest('button[data-shop]');
     if (!b) return;
     const act = b.dataset.shop;

@@ -441,6 +441,28 @@
   .shopdata { display: grid; grid-template-columns: 76px 1fr; gap: 7px 10px; margin: 14px 0 0; font-size: 14px; line-height: 1.4; }
   .shopdata dt { color: var(--muted); }
   .shopdata dd { margin: 0; }
+  .shopdata .why { margin-bottom: 6px; }
+  .why { margin-top: 8px; }
+  .shopstep .why { scroll-margin: 8px 0 calc(100px + env(safe-area-inset-bottom)); }
+  .why summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid #3a3f46;
+    border-radius: 17px;
+    color: var(--txt);
+    font-size: 13px;
+    cursor: pointer;
+    list-style: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .why summary::-webkit-details-marker { display: none; }
+  .why[open] summary { border-color: var(--accent); color: var(--accent); }
+  .why > div { margin: 10px 0 4px; padding-left: 12px; border-left: 2px solid var(--accent); }
+  .why p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+  .why p:last-child { margin: 0; }
   .shopnav {
     position: sticky;
     bottom: calc(-16px - env(safe-area-inset-bottom));

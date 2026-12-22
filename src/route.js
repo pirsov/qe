@@ -9,6 +9,9 @@ function fmtLd(n) {
   return smartFmt(Math.round(n * 10) / 10);
 }
 
+// Допустимое биение вала после правки, мм.
+export const STRAIGHT_RUNOUT = 0.2;
+
 export const OP_KINDS = [
   { id: 'stock', name: 'Заготовка' },
   { id: 'turn', name: 'Токарная' },
@@ -293,7 +296,7 @@ function heatPlace(heat) {
   return 'mid';
 }
 
-function warpAdvice(warp, geom, allow) {
+function warpAdvice(warp, geom, allow, carbon) {
   if (!warp || warp.level === 'none') return '';
   const bits = [];
   if (warp.level === 'high') bits.push('Ожидается сильное коробление, биение ~' + smartFmt(warp.mm) + ' мм.');
@@ -304,11 +307,11 @@ function warpAdvice(warp, geom, allow) {
     bits.push((r.charAt(0).toUpperCase() + r.slice(1)) + '.');
   }
   if (warp.media === 'water' && (warp.level === 'mid' || warp.level === 'high')) {
-    bits.push('Предпочтительна закалка в масле: коробление меньше, чем в воде.');
+    bits.push(carbon ? 'В масле коробление меньше, чем в воде, но прокаливаемость ниже: твёрдость проверить на наибольшем сечении.' : 'Предпочтительна закалка в масле: коробление меньше, чем в воде.');
   }
   if (geom && geom.slender >= 6) bits.push('Подвешивать вертикально, нагревать равномерно, погружать в закалочную среду вдоль оси.');
   if (warp.level === 'mid' || warp.level === 'high') {
-    bits.push('После термообработки — правка в центрах, затем чистовое точение.');
+    bits.push('После термообработки — правка на призмах, затем чистовое точение.');
     if (allow) bits.push('Припуск на коробление ' + smartFmt(allow.rough) + ' мм на сторону до термообработки, после правки ' + smartFmt(allow.finish) + ' мм.');
   }
   return bits.join(' ');
@@ -316,7 +319,7 @@ function warpAdvice(warp, geom, allow) {
 
 function heatText(metal, heat, warp, geom, allow) {
   let t = heatRecipe(metal, heat);
-  const extra = warpAdvice(warp, geom, allow);
+  const extra = warpAdvice(warp, geom, allow, !!(metal && metal.group === 'carbon'));
   if (extra) t += ' ' + extra;
   return t;
 }
@@ -459,8 +462,8 @@ function finishText(plan) {
 function straightenText(plan) {
   const { warp, geom } = plan;
   let t = 'Правка после термообработки. Ожидаемое биение ~' + smartFmt(warp.mm) + ' мм.';
-  if (geom.slender >= 6) t += ' Править в центрах, усилие к тонким ступеням не прикладывать.';
-  t += ' Остаточное биение не должно превышать припуск на чистовую обработку. Контроль индикатором.';
+  if (geom.slender >= 6) t += ' Править на призмах, усилие к тонким ступеням не прикладывать.';
+  t += ' Остаточное биение не более ' + smartFmt(STRAIGHT_RUNOUT) + ' мм. Контроль индикатором.';
   return t;
 }
 

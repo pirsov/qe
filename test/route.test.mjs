@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { opWhy } from '../src/why.js';
 import assert from 'node:assert/strict';
 import { emptyPart, exampleFromPhoto, exampleShaft130, newStep, solve } from '../src/model.js';
 import { buildGcode } from '../src/gcode.js';
@@ -176,4 +177,17 @@ test('пруток тоньше детали — замечание', () => {
   assert.ok(bar.issues.some((t) => /меньше диаметра/.test(t)));
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'bar-thin'));
+});
+
+test('«Почему так?» есть у каждой операции и не оправдывает неверное место термообработки', () => {
+  const p = exampleShaft130();
+  const plan = analyzeTech(p);
+  const ops = suggestRoute(p);
+  ops.forEach((o, i) => assert.ok(opWhy(ops, i, plan).length > 0, o.title));
+  const heat = ops.find((o) => o.kind === 'heat');
+  assert.doesNotMatch(opWhy(ops, ops.indexOf(heat), plan).join(' '), /Внимание/);
+  const wrong = [...ops.filter((o) => o !== heat), heat];
+  assert.match(opWhy(wrong, wrong.length - 1, plan).join(' '), /Внимание: после этой операции/);
+  const thread = wrong.findIndex((o) => o.kind === 'thread');
+  assert.match(opWhy(wrong, thread, plan).join(' '), /Внимание: в этом маршруте после резьбы/);
 });

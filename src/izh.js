@@ -156,6 +156,7 @@ export function izhPickMode(cut, d, kind) {
     pitch,
     maxed: !!nPick.maxed,
     vc: nPick.vc,
+    vcAim,
     kind: kind || '',
   };
 }

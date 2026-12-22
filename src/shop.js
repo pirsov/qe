@@ -3,13 +3,16 @@
 // что осталось после предыдущего, а не с прутка.
 
 import { solve, smartFmt, resolveCut } from './model.js';
-import { ensureTech, analyzeTech, resolveBar, fmtOpNo } from './route.js';
+import { ensureTech, analyzeTech, resolveBar, fmtOpNo, STRAIGHT_RUNOUT } from './route.js';
 import { threadLabel, threadGeom, threadSpan } from './threads.js';
 import { izhPickMode, IZH_NAME } from './izh.js';
+import { cardWhy, whyPasses } from './why.js';
 
 const FINISH_T = 0.3;
 const SHOULDER_ALLOW = 0.5;
 const STUB_MIN = 4;
+// Биение вала, мм: после правки и при повторной установке.
+const REMOUNT_RUNOUT = 0.3;
 
 // ГОСТ 14034-74, форма А: d — диаметр сверла, D — конус на торце.
 const CENTER_HOLES = [
@@ -76,12 +79,12 @@ function shopBar(part, analysis) {
   return { d: raw.d || geom.Dmax || 0, len, partL, faceT, stub: r2(Math.max(0, excess - faceT)), issues };
 }
 
-function centerHoleFor(ctx) {
-  const i = ctx.free ? ctx.steps.length - 1 : 0;
+function centerHoleFor(ctx, second) {
+  const i = ctx.free !== !!second ? ctx.steps.length - 1 : 0;
   const s = ctx.steps[i];
   let core = s && s.d > 0 ? s.d : ctx.bar.d;
   if (s && s.thread && s.thread.d > 0) core = threadGeom(s.thread).minor;
-  return CENTER_HOLES.find((c) => core - c.D >= 1.4) || CENTER_HOLES[CENTER_HOLES.length - 1];
+  return { core, hole: CENTER_HOLES.find((c) => core - c.D >= 1.4) || CENTER_HOLES[CENTER_HOLES.length - 1] };
 }
 
 function toolGrade(metal) {
@@ -90,8 +93,7 @@ function toolGrade(metal) {
 }
 
 // Жёсткость считается по диаметрам текущей стадии: на черновой вал ещё толще чертёжного.
-function needLunet(ctx, allow) {
-  if (!allow && ctx.cut.flex && ctx.cut.flex.center && ctx.cut.flex.chatter) return true;
+function shaftRatio(ctx, allow) {
   let sum = 0;
   let L = 0;
   ctx.steps.forEach((s, i) => {
@@ -101,7 +103,12 @@ function needLunet(ctx, allow) {
       L += l;
     }
   });
-  return L > 0 && L / (sum / L) >= 12;
+  return L > 0 ? (L * L) / sum : 0;
+}
+
+function needLunet(ctx, allow) {
+  if (!allow && ctx.cut.flex && ctx.cut.flex.center && ctx.cut.flex.chatter) return true;
+  return shaftRatio(ctx, allow) >= 12;
 }
 
 export function shopPassPlan(fromD, toD, t, last) {
@@ -135,6 +142,7 @@ function addCard(ctx, row) {
     phase: 'finish',
     op: ctx.op.no,
     opTitle: ctx.op.title,
+    opIndex: ctx.op.i,
     title: '',
     size: '',
     line: '',
@@ -156,17 +164,46 @@ function addCard(ctx, row) {
     cutMin: 0,
     aux: 0,
     min: 0,
+    x: {},
     ...row,
   });
 }
 
 function modeOf(ctx, d, kind, pitch) {
   const m = izhPickMode(pitch ? { ...ctx.cut, pitch } : ctx.cut, d, kind);
-  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed };
+  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vcAim: m.vcAim };
 }
 
 function passMin(len, n, s) {
   return n > 0 && s > 0 && len > 0 ? len / (n * s) : 0;
+}
+
+// Второй торец центруют только под шлифование в центрах.
+function centerCard(ctx, second) {
+  const { core, hole: c } = centerHoleFor(ctx, second);
+  const cm = modeOf(ctx, c.d, 'center');
+  addCard(ctx, {
+    kind: 'center',
+    phase: 'center',
+    title: second ? 'Центровать второй торец' : 'Центровать торец',
+    size: c.name,
+    line:
+      'Сверлить центровое отверстие ' +
+      c.name +
+      ' ГОСТ 14034-74: сверло ' +
+      dia(c.d) +
+      ', конус 60° до ' +
+      dia(c.D) +
+      ' на торце.',
+    tool: 'сверло центровочное ' + c.name + ' в пиноли задней бабки',
+    check: 'диаметр конуса, штангенциркуль ШЦ-I',
+    note: 'Пиноль подавать вручную, с СОЖ.' + (second ? ' Если чертёж не допускает центрового отверстия на этом торце, согласовать с технологом.' : ''),
+    x: { hole: c, core, second, thread: !second && core < ctx.steps[ctx.free ? ctx.steps.length - 1 : 0].d - 0.01 },
+    ...cm,
+    manual: true,
+    cutMin: passMin(c.D, cm.n, cm.s),
+    aux: 0.5,
+  });
 }
 
 function mountFirst(ctx) {
@@ -190,6 +227,7 @@ function mountFirst(ctx) {
     tool: 'патрон трёхкулачковый, ключ',
     check: 'радиальное биение у торца не более 0,5 мм, индикатор ИЧ-10',
     warn: bar.issues.join(' '),
+    x: { grip, deep },
     aux: 1,
   });
   const fm = modeOf(ctx, bar.d, 'face');
@@ -210,29 +248,7 @@ function mountFirst(ctx) {
     cutMin: passMin(bar.d / 2 + 2, fm.n, fm.s),
     aux: 0.25,
   });
-  const c = centerHoleFor(ctx);
-  const cm = modeOf(ctx, c.d, 'center');
-  addCard(ctx, {
-    kind: 'center',
-    phase: 'center',
-    title: 'Центровать торец',
-    size: c.name,
-    line:
-      'Сверлить центровое отверстие ' +
-      c.name +
-      ' ГОСТ 14034-74: сверло ' +
-      dia(c.d) +
-      ', конус 60° до ' +
-      dia(c.D) +
-      ' на торце.',
-    tool: 'сверло центровочное ' + c.name + ' в пиноли задней бабки',
-    check: 'диаметр конуса, штангенциркуль ШЦ-I',
-    note: 'Пиноль подавать вручную, с СОЖ.',
-    ...cm,
-    manual: true,
-    cutMin: passMin(c.D, cm.n, cm.s),
-    aux: 0.5,
-  });
+  centerCard(ctx, false);
   const h = ctx.part.hole;
   if (holeIsLatheAxial(h)) {
     const depth = h.through ? bar.partL + bar.stub : h.depth > 0 ? h.depth : 0;
@@ -250,6 +266,7 @@ function mountFirst(ctx) {
       tool: 'сверло спиральное ' + dia(h.d) + ', Р6М5',
       check: 'диаметр и глубина, штангенциркуль ШЦ-I',
       note: 'Пиноль подавать вручную. Через каждые 1–2 диаметра выводить сверло для удаления стружки.',
+      x: { d: h.d },
       ...dm,
       manual: true,
       cutMin: passMin(depth || 20, dm.n, dm.s),
@@ -297,15 +314,17 @@ function mountAgain(ctx, after, finished) {
     tool: finished ? 'кулачки сырые или втулка разрезная, центр вращающийся' : 'центр вращающийся, шлифовальная шкурка',
     check:
       'радиальное биение шеек не более ' +
-      smartFmt(finished ? 0.03 : ctx.analysis.allow.finish) +
+      smartFmt(finished ? 0.03 : REMOUNT_RUNOUT) +
       ' мм, индикатор ИЧ-10',
     note: finished ? '' : 'При большем биении вернуть деталь на правку: припуска на чистовую обработку не хватит.',
+    x: { finished, runout: REMOUNT_RUNOUT },
     aux: 1.5,
   });
 }
 
 function lunetCard(ctx, allow) {
   if (ctx.lunetOn || !needLunet(ctx, allow)) return;
+  const roughOnly = !allow && ctx.roughAllow > 0 && !needLunet(ctx, ctx.roughAllow);
   ctx.lunetOn = true;
   addCard(ctx, {
     kind: 'lunet',
@@ -316,6 +335,7 @@ function lunetCard(ctx, allow) {
     tool: 'люнет подвижный',
     check: 'вал проворачивается от руки, следов нагрева под кулачками нет',
     note: 'При переходе на следующий диаметр кулачки настроить заново.',
+    x: { ld: shaftRatio(ctx, allow), roughLd: roughOnly ? shaftRatio(ctx, ctx.roughAllow) : 0 },
     aux: 1.2,
   });
 }
@@ -324,6 +344,7 @@ function turnCards(ctx, finish, allow) {
   const { steps, solved, cur, part, metal } = ctx;
   const dBig = Math.max(...steps.map((s) => s.d || 0));
   const grinding = finish ? ctx.grind : 0;
+  if (!finish) ctx.roughAllow = allow;
   let warn = '';
   for (const i of shopTurnOrder(part)) {
     const s = steps[i];
@@ -332,7 +353,7 @@ function turnCards(ctx, finish, allow) {
     const isRef = !st.machined;
     const hold = st.dHold != null ? st.dHold : s.d;
     if (isRef && !(cur[i] > s.d + 0.1)) continue;
-    const toGrind = grinding > 0 && !(s.thread && s.thread.d > 0) && !isRef;
+    const toGrind = grinding > 0 && isGround(ctx, i);
     const target = finish ? r2(hold + (toGrind ? 2 * grinding : 0)) : Math.round((hold + 2 * allow) * 10) / 10;
     if (cur[i] <= target + 0.02) {
       if (!finish && cur[i] > hold) {
@@ -434,26 +455,47 @@ function turnCards(ctx, finish, allow) {
       cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, fm.n, c.s) + 0.1, 0),
       aux: 0.3,
       len,
+      x: {
+        atChuck,
+        allow: r2((target - hold) / 2),
+        heatNext: !finish && ctx.heatAfterRough,
+        toGrind,
+        tight: finish && tight && !toGrind,
+        thread: finish && !!(s.thread && s.thread.d > 0),
+        fillet: finish && !atChuck && (ctx.free ? steps[a - 1] : steps[b]) ? (ctx.free ? steps[a - 1] : steps[b]).fillet || 0 : 0,
+      },
     });
     warn = '';
   }
 }
 
-function chamferCard(ctx, c, d, where) {
+// Поверхность, которую после точения доводит шлифовщик.
+function isGround(ctx, i) {
+  const s = ctx.steps[i];
+  return ctx.grind > 0 && !(s.thread && s.thread.d > 0) && !!(ctx.solved.steps[i] && ctx.solved.steps[i].machined);
+}
+
+function chamferCard(ctx, c, i, where) {
+  const d = ctx.cur[i];
+  const comp = isGround(ctx, i) ? ctx.grind : 0;
+  const even = Math.abs((c.ang || 45) - 45) < 0.5;
   const m = modeOf(ctx, d, 'chamfer');
   const size = smartFmt(c.c) + '×' + smartFmt(c.ang || 45) + '°';
   addCard(ctx, {
     kind: 'chamfer',
     phase: 'extra',
     title: 'Точить фаску ' + size,
-    line: 'Точить фаску ' + size + ' ' + where + '.',
-    tool: 'резец проходной отогнутый φ = 45°, ' + toolGrade(ctx.metal),
+    line:
+      'Точить фаску ' + size + ' ' + where + '.' +
+      (!comp ? '' : even ? ' Катет выдержать ' + smartFmt(r2(c.c + comp)) + ' мм: ' + smartFmt(comp) + ' мм снимет шлифование.' : ' Размер указан после шлифования: дать запас на припуск ' + smartFmt(comp) + ' мм на сторону.'),
+    tool: (even ? 'резец проходной отогнутый φ = 45°, ' : 'резец проходной, кромку установить под угол ' + smartFmt(c.ang) + '° по шаблону; ') + toolGrade(ctx.metal),
     check: 'катет фаски, штангенциркуль ШЦ-I',
     ...m,
     t: 0,
     manual: true,
     cutMin: passMin(c.c + 1, m.n, m.s),
     aux: 0.25,
+    x: { d, comp, even, thread: !!(ctx.steps[i].thread && ctx.steps[i].thread.d > 0) },
   });
 }
 
@@ -478,16 +520,17 @@ function extraCards(ctx) {
       t: 0,
       passes: plunges,
       cutMin: plunges * passMin((ctx.cur[i] - g.d) / 2 + 1, m.n, m.s),
+      x: { d: ctx.cur[i] },
       aux: 0.4,
     });
   }
   for (const i of order) {
     const c = steps[i].chamfer;
-    if (c && c.c > 0) chamferCard(ctx, c, ctx.cur[i], 'на поверхности ' + dia(steps[i].d));
+    if (c && c.c > 0) chamferCard(ctx, c, i, 'на поверхности ' + dia(steps[i].d));
   }
   const c = ctx.free ? part.chamferRight : part.chamferLeft;
   const i = ctx.free ? steps.length - 1 : 0;
-  if (c && c.c > 0) chamferCard(ctx, c, ctx.cur[i], 'на торце у задней бабки, ' + dia(steps[i].d));
+  if (c && c.c > 0) chamferCard(ctx, c, i, 'на торце у задней бабки, ' + dia(steps[i].d));
 }
 
 function threadCards(ctx) {
@@ -533,8 +576,14 @@ function threadCards(ctx) {
       passes,
       cutMin: 2 * passes * passMin((len || 15) + 3 * th.pitch, m.n, th.pitch),
       aux: 1,
+      x: { d: th.d, depth: r2(depth), angle: geo.angle, toShoulder },
     });
   }
+}
+
+function needSecondCenter(ctx) {
+  const h = ctx.part.hole;
+  return ctx.grind > 0 && ctx.steps.some((s, i) => isGround(ctx, i)) && !(holeIsLatheAxial(h) && h.through);
 }
 
 // Второй установ: торец у патрона и его фаска недоступны, пока за них держат деталь.
@@ -544,7 +593,7 @@ function secondEnd(ctx) {
   const { bar, steps, part } = ctx;
   const i = ctx.free ? 0 : steps.length - 1;
   const c = ctx.free ? part.chamferLeft : part.chamferRight;
-  if (!(bar.stub > 0.05) && !(c && c.c > 0)) return;
+  if (!(bar.stub > 0.05) && !(c && c.c > 0) && !needSecondCenter(ctx)) return;
   let base = 0;
   steps.forEach((s, k) => {
     if ((s.d || 0) > (steps[base].d || 0)) base = k;
@@ -578,8 +627,7 @@ function secondEnd(ctx) {
         'Снять технологический припуск ' +
         smartFmt(bar.stub) +
         ' мм за ' +
-        passes +
-        (passes % 10 === 1 && passes !== 11 ? ' проход' : passes % 10 >= 2 && passes % 10 <= 4 && (passes < 12 || passes > 14) ? ' прохода' : ' проходов') +
+        whyPasses(passes) +
         ', выдержать общую длину ' +
         smartFmt(bar.partL) +
         ' мм.',
@@ -591,7 +639,8 @@ function secondEnd(ctx) {
       aux: 0.4,
     });
   }
-  if (c && c.c > 0) chamferCard(ctx, c, ctx.cur[i], 'на втором торце, ' + dia(steps[i].d));
+  if (needSecondCenter(ctx)) centerCard(ctx, true);
+  if (c && c.c > 0) chamferCard(ctx, c, i, 'на втором торце, ' + dia(steps[i].d));
 }
 
 function selfCheck(ctx) {
@@ -632,6 +681,7 @@ function handOver(ctx, ops, from) {
       (back >= 0 ? ' После них деталь возвращается на оп. ' + fmtOpNo(k + back) + ' ' + ops[k + back].title + '.' : ''),
     note: 'Вал укладывать в тару на опоры, обработанные поверхности не соударять.',
     aux: 0.3,
+    x: { to: from, back },
   });
   ctx.lunetOn = false;
 }
@@ -656,17 +706,20 @@ function offCard(ctx, op) {
       title: String(op.title || 'Термическая обработка').replace(/^Термическая,\s*(.)/, (m, a) => a.toUpperCase()),
       line: recipe ? recipe.map((x) => x.trim()).join(' ') : 'Режим назначить по марке стали и требуемой твёрдости.',
       check: 'твёрдость по чертежу, биение вала',
-      note: 'Валы подвешивать вертикально, греть равномерно.' + (water ? ' Закалка в масле предпочтительна: коробление меньше.' : ''),
+      note: 'Валы подвешивать вертикально, греть равномерно.' + (!water
+          ? ''
+          : analysis.metal && analysis.metal.group === 'carbon'
+            ? ' Масло уменьшает коробление, но после него проверить твёрдость на наибольшем сечении.'
+            : ' Закалка в масле предпочтительна: коробление меньше.'),
     });
   } else if (op.kind === 'bench') {
-    const need = analysis.allow.finish;
     addCard(ctx, {
       ...base,
       title: op.title || 'Слесарная',
       line:
-        'Установить вал в центрах, определить индикатором место наибольшего прогиба. Править на прессе с опорами по обе стороны прогиба, начиная с большего диаметра.',
-      tool: 'пресс ручной, призмы, центры поверочные, индикатор ИЧ-10',
-      check: 'радиальное биение не более ' + smartFmt(need) + ' мм',
+        'Уложить вал на призмы крайними ступенями, проворачивая, определить индикатором место наибольшего прогиба. Править на прессе с опорами по обе стороны прогиба, начиная с большего диаметра.',
+      tool: 'пресс ручной, призмы, индикатор ИЧ-10',
+      check: 'радиальное биение не более ' + smartFmt(STRAIGHT_RUNOUT) + ' мм',
     });
   } else if (op.kind === 'grind') {
     const list = ctx.steps.filter((s, i) => s.d > 0 && !(s.thread && s.thread.d > 0) && ctx.solved.steps[i].machined).map((s) => dia(s.d));
@@ -674,7 +727,7 @@ function offCard(ctx, op) {
       ...base,
       title: 'Шлифовать цилиндрические поверхности',
       line: 'Шлифовать ' + list.join('; ') + ' в размер чертежа' + (ctx.grind ? ', припуск ' + smartFmt(ctx.grind) + ' мм на сторону' : '') + '. Поверхности под резьбу не шлифовать.',
-      tool: 'станок круглошлифовальный, патрон и центр',
+      tool: needSecondCenter(ctx) ? 'станок круглошлифовальный, два центра, хомутик поводковый' : 'станок круглошлифовальный, патрон или оправка, центр',
       check: 'диаметры, микрометр МК; биение, индикатор ИЧ-10',
     });
   } else if (op.kind === 'drill') {
@@ -714,7 +767,7 @@ function offCard(ctx, op) {
         (ctx.steps.some((s) => s.thread) ? ', резьбу калибрами' : '') +
         (analysis.heat ? ', твёрдость' : '') +
         ', радиальное биение ступеней.',
-      tool: 'микрометр МК, штангенциркули, калибры, центры поверочные, индикатор ИЧ-10',
+      tool: 'микрометр МК, штангенциркули, калибры, ' + (needSecondCenter(ctx) ? 'центры поверочные' : 'призмы поверочные') + ', индикатор ИЧ-10',
       check: 'соответствие чертежу по всем размерам',
     });
   }
@@ -748,7 +801,9 @@ export function shopTurnPlan(part) {
     metal: analysis.metal,
     cards: [],
     cur: steps.map(() => bar.d),
-    op: { no: '', title: '' },
+    op: { no: '', title: '', i: -1 },
+    roughAllow: 0,
+    heatAfterRough: false,
     grind: ops.some((o) => o.kind === 'grind') ? analysis.allow.grind || 0.25 : 0,
     lunetOn: false, threadsDone: false, endDone: false,
   };
@@ -756,6 +811,7 @@ export function shopTurnPlan(part) {
   const threadOp = ops.findIndex((o, i) => o.kind === 'thread' && i > lastTurn);
   const hasThread = steps.some((s) => s.thread && s.thread.d > 0);
   const heatAfterRough = ops.some((o, i) => o.kind === 'heat' && i < lastTurn);
+  ctx.heatAfterRough = heatAfterRough;
   let mounted = false;
   let started = false;
   let offNo = '';
@@ -764,7 +820,7 @@ export function shopTurnPlan(part) {
     const isTurn = op.kind === 'turn';
     const isThread = op.kind === 'thread' && i === threadOp && hasThread;
     if (isTurn || isThread) {
-      ctx.op = { no: fmtOpNo(i), title: op.title || 'Токарная' };
+      ctx.op = { no: fmtOpNo(i), title: op.title || 'Токарная', i };
       if (!started) mountFirst(ctx);
       else if (!mounted) mountAgain(ctx, offNo, ctx.endDone);
       started = true;
@@ -790,11 +846,14 @@ export function shopTurnPlan(part) {
       mounted = false;
     }
     offNo = fmtOpNo(i);
-    ctx.op = { no: offNo, title: op.title || '' };
+    ctx.op = { no: offNo, title: op.title || '', i };
     offCard(ctx, op);
   });
 
-  for (const c of ctx.cards) c.min = c.cutMin + c.aux;
+  for (const c of ctx.cards) {
+    c.min = c.cutMin + c.aux;
+    c.why = cardWhy(c, ctx, ops);
+  }
   return ctx.cards;
 }
 
