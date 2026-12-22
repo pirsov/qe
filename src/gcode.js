@@ -4,7 +4,9 @@
 
 import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut, raWill } from './model.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
-import { ensureTech, turningOpNos, analyzeTech } from './route.js';
+import { ensureTech, turningOpNos, analyzeTech, resolveBar } from './route.js';
+import { IZH_SMAX, IZH_XMAX } from './izh.js';
+import { centerClearMm } from './shop.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -17,7 +19,19 @@ function rpm(vc, d) {
 }
 
 const CHUCK_GAP = 0.5;
-const CENTER_GAP = 0.8;
+
+function chuckGap(part, solved) {
+  const hold = solved && solved.overall && solved.overall.hold;
+  if (!(hold > 0)) return CHUCK_GAP;
+  const bar = resolveBar(part);
+  // Кулачки держат припуск сверх готовой длины: контур доходит до торца детали.
+  if (bar && bar.len > hold + 1) return 0;
+  return CHUCK_GAP;
+}
+
+function centerGap(part) {
+  return centerClearMm(part);
+}
 
 function gcNote(s) {
   return String(s || '')
@@ -29,15 +43,16 @@ function gcNote(s) {
 function gcSafeX(stockD, part) {
   const d = Number(stockD) > 0 ? Number(stockD) : 20;
   const center = !!(part && part.settings && part.settings.backCenter);
-  return Math.max(d + 50, center ? 180 : 160);
+  const want = Math.max(d + 24, center ? d + 40 : d + 30);
+  return Math.min(IZH_XMAX, want);
 }
 
 function gcClearZ(part) {
   return part && part.settings && part.settings.backCenter ? 2 : 5;
 }
 
-function gcChuckZ(zFar, zFrom) {
-  const z = Number(zFar) + CHUCK_GAP;
+function gcChuckZ(zFar, zFrom, gap) {
+  const z = Number(zFar) + (gap == null ? CHUCK_GAP : gap);
   if (!(Number(zFrom) > z + 0.2)) return zFrom;
   return z;
 }
@@ -47,8 +62,13 @@ function gcChuckLimit(solved) {
   return -Number(solved.overall.hold) + CHUCK_GAP;
 }
 
-function gcClampZ(z, solved) {
-  const lim = gcChuckLimit(solved);
+function gcChuckLimitOf(part, solved) {
+  if (!solved || !solved.overall || solved.overall.hold == null) return null;
+  return -Number(solved.overall.hold) + chuckGap(part, solved);
+}
+
+function gcClampZ(z, solved, part) {
+  const lim = part ? gcChuckLimitOf(part, solved) : gcChuckLimit(solved);
   if (lim == null || !(Number(z) < lim)) return z;
   return lim;
 }
@@ -68,7 +88,8 @@ function gcChangeTool(lines, sx, tcode, zSafe) {
 }
 
 function gcSpinS(cut, vcUse, d) {
-  const smax = (cut && cut.smax) || 2000;
+  const raw = cut && Number(cut.smax);
+  const smax = raw > 0 ? Math.min(IZH_SMAX, raw) : IZH_SMAX;
   const n = rpm(vcUse, d);
   if (!n) return Math.min(smax, 400);
   return Math.min(smax, n);
@@ -210,7 +231,8 @@ function emitThreads(lines, part, solved, cut, approach) {
     const spin = th.hand === 'lh' ? 'M04' : 'M03';
     let zApp = zStart + Math.max(2, geom.P * 1.5);
     if (backC) {
-      if (zApp > -CENTER_GAP) zApp = Math.min(zStart, -CENTER_GAP);
+      const gap = centerGap(part);
+      if (zApp > -gap) zApp = Math.min(zStart, -gap);
     } else {
       zApp = Math.min(gcClearZ(part), zApp);
     }
@@ -327,7 +349,7 @@ export function finishMoves(part, solved, opt) {
   const backC = !!(part.settings && part.settings.backCenter);
   const firstLen = Math.abs(first.zFar - first.zNear);
   const zFace =
-    forCycle && backC ? -Math.min(CENTER_GAP, Math.max(0.8, firstLen * 0.05)) : 0;
+    forCycle && backC ? -Math.min(centerGap(part), Math.max(1, firstLen - 1)) : 0;
   const cham = forCycle && backC ? null : legs(chamferAtFree(part));
   let zCursor = zFace;
 
@@ -389,7 +411,7 @@ export function finishMoves(part, solved, opt) {
 
     if (!next) {
       if (!stopAlong && toUm(zCursor) > toUm(cur.zFar) + 2) {
-        const zEnd = forCycle ? gcChuckZ(cur.zFar, zCursor) : cur.zFar;
+        const zEnd = forCycle ? gcChuckZ(cur.zFar, zCursor, chuckGap(part, solved)) : cur.zFar;
         if (toUm(zEnd) < toUm(zCursor) - 2) {
           moves.push({ t: 'line', x: cur.d, z: zEnd });
           if (forCycle && Math.abs(zEnd - cur.zFar) > 0.2) {
@@ -453,7 +475,7 @@ function emitGrooves(lines, part, solved, cut, approach) {
   const prof = finishMoves(part, solved, { cycle: true });
   const placed = prof.placed || [];
   const sx = gcSafeX(approach, part);
-  const chuckLim = gcChuckLimit(solved);
+  const chuckLim = gcChuckLimitOf(part, solved);
   let toolOn = false;
   for (const cur of placed) {
     const gr = steps[cur.idx] && steps[cur.idx].groove;
@@ -640,9 +662,26 @@ function emitGcode(part, opt) {
   for (const c of prof.comments || []) lines.push('(' + c + ')');
   if (part.settings && part.settings.backCenter) {
     lines.push('(задний центр: подрезку в этой УП не делаю — сначала торец и центровочное, потом центр)');
+    lines.push('(бурт у центра снять подрезкой торца после отвода центра, центровое отверстие сохранить)');
   }
 
-  const cut = gcClampCut((solved && solved.cut) || resolveCut(part));
+  let cut = gcClampCut((solved && solved.cut) || resolveCut(part));
+  const planHeat = analyzeTech(part);
+  const opsHeat = ensureTech(part).ops || [];
+  const lastTurnHeat = opsHeat.map((o) => o.kind).lastIndexOf('turn');
+  if (phase === 'finish' && planHeat.heat === 'improve' && opsHeat.some((o, i) => o.kind === 'heat' && i < lastTurnHeat)) {
+    const metal = planHeat.metal;
+    cut = gcClampCut(
+      resolveCut({
+        ...part,
+        settings: {
+          ...(part.settings || {}),
+          sigma: Math.round((metal && metal.sigma ? metal.sigma : 600) * 1.3),
+          k: Math.round(((metal && metal.k) || 1) * 0.85 * 100) / 100,
+        },
+      })
+    );
+  }
   const kgf = Math.round(cut.sigma / 10);
   lines.push(
     '(металл ' +
@@ -666,6 +705,9 @@ function emitGcode(part, opt) {
         (cut.shop || '') +
         ')'
     );
+  }
+  if (phase === 'finish' && planHeat.heat === 'improve') {
+    lines.push('(после улучшения HB выше нормализации, Vc и подача пересчитаны)');
   }
   const dMinHint = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
   const vcFact = dMinHint > 0 && cut.smax ? (Math.PI * dMinHint * cut.smax) / 1000 : cut.vc;
@@ -728,7 +770,7 @@ function emitGcode(part, opt) {
   lines.push('(в ноль станка не гоняю: G28 U0 W0 с хвоста бьёт в заднюю бабку)');
   lines.push('G21 G18 G40 G90 G99');
   gcChangeTool(lines, sx, 'T0101', cz);
-  lines.push('G50 S' + cut.smax);
+  lines.push('G50 S' + (Number(cut.smax) > 0 ? Math.min(IZH_SMAX, Number(cut.smax)) : IZH_SMAX));
   lines.push('G96 S' + vc + ' M03');
   lines.push('M08');
   if (n) {
@@ -798,7 +840,10 @@ function emitGcode(part, opt) {
   if (prof.moves.length === 1) lines.push('N200 G01 X' + g(m0.x) + ' Z' + g(m0.z));
 
   if (phase !== 'rough') {
+    lines.push('(коррекция на радиус пластины R' + smartFmt(cut.noseR || 0.4) + ', в D01 занести этот радиус)');
+    lines.push('G42 D01');
     lines.push('G70 P100 Q200 F' + g(cut.feedFinish));
+    lines.push('G40');
   } else {
     lines.push('(черновая: G70 не ставить, припуск U' + g(u) + ' на диаметр и W' + g(wLeave) + ' оставить)');
   }
@@ -831,7 +876,7 @@ function emitGcode(part, opt) {
         const holeFeedR = Math.max(0.06, Math.min(0.25, Math.round(cut.feedRough * 0.67 * 100) / 100));
         const holeFeedF = Math.max(0.04, Math.round(cut.feedFinish * 0.75 * 100) / 100);
         let zHole = -depth;
-        const chuckLim = gcChuckLimit(solved);
+        const chuckLim = gcChuckLimitOf(part, solved);
         const thru = !!(part.hole.through || (chuckLim != null && zHole < chuckLim - 0.05));
         if (chuckLim != null && zHole < chuckLim) zHole = chuckLim;
         gcChangeTool(lines, sx, 'T0202', cz);

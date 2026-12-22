@@ -5,7 +5,7 @@
 import { solve, smartFmt, resolveCut, shaftNeedsCenter } from './model.js';
 import { ensureTech, analyzeTech, resolveBar, fmtOpNo, STRAIGHT_RUNOUT } from './route.js';
 import { threadLabel, threadGeom, threadSpan } from './threads.js';
-import { izhPickMode, IZH_NAME } from './izh.js';
+import { izhPickMode, IZH_NAME, IZH_JAW_MM } from './izh.js';
 import { cardWhy, whyPasses } from './why.js';
 
 const FINISH_T = 0.3;
@@ -23,10 +23,12 @@ const CENTER_HOLES = [
   { name: 'А1', d: 1, D: 2.12 },
 ];
 
-const OFF_ROLE = { heat: 'heat', bench: 'bench', grind: 'grind', drill: 'drill', mill: 'mill', inspect: 'inspect' };
+const OFF_ROLE = { stock: 'stock', heat: 'heat', bench: 'bench', grind: 'grind', drill: 'drill', mill: 'mill', inspect: 'inspect' };
 
 export const SHOP_ROLES = [
+  { id: 'all', name: 'Весь маршрут' },
   { id: 'turner', name: 'Токарь' },
+  { id: 'stock', name: 'Заготовитель' },
   { id: 'heat', name: 'Термист' },
   { id: 'bench', name: 'Слесарь' },
   { id: 'grind', name: 'Шлифовщик' },
@@ -70,13 +72,34 @@ function shopBar(part, analysis) {
   const partL = geom.L || 0;
   const issues = (raw.issues || []).slice();
   let len = raw.len || 0;
-  if (partL > 0 && len > partL + 10) {
-    len = Math.ceil(partL + 6);
+  const extra = part.settings && part.settings.backCenter ? 12 : 6;
+  if (partL > 0 && len > partL + extra + 4) {
+    len = Math.ceil(partL + extra);
     issues.push('Пруток длиннее нужного: до установки отрезать заготовку длиной ' + smartFmt(len) + ' мм.');
   }
   const excess = partL > 0 && len > partL ? len - partL : 0;
   const faceT = excess > STUB_MIN + 1 ? 1 : 0.5;
-  return { d: raw.d || geom.Dmax || 0, len, partL, faceT, stub: r2(Math.max(0, excess - faceT)), issues };
+  const centerFace = part.settings && part.settings.backCenter ? centerClearMm(part) : 0;
+  return {
+    d: raw.d || geom.Dmax || 0,
+    len,
+    partL,
+    faceT,
+    centerFace,
+    stub: r2(Math.max(0, excess - faceT - centerFace)),
+    issues,
+  };
+}
+
+export function centerClearMm(part) {
+  const steps = (part && part.steps) || [];
+  if (!steps.length) return 4.6;
+  const freeLeft = part.settings && part.settings.freeEnd === 'left';
+  const s = freeLeft ? steps[0] : steps[steps.length - 1];
+  const core = s && s.d > 0 ? s.d : 10;
+  const hole = CENTER_HOLES.find((c) => core - c.D >= 1.4) || CENTER_HOLES[CENTER_HOLES.length - 1];
+  const cone = (hole.D - hole.d) / (2 * Math.tan(Math.PI / 6));
+  return Math.round(Math.max(4, cone + 1.5) * 10) / 10;
 }
 
 function centerHoleFor(ctx, second) {
@@ -215,7 +238,8 @@ function mountFirst(ctx) {
   const { bar, metal } = ctx;
   const three = r2(3 * bar.d);
   const deep = bar.len >= three + 20;
-  const grip = deep ? three : r2(2 * bar.d);
+  const want = deep ? three : r2(2 * bar.d);
+  const grip = Math.min(want, IZH_JAW_MM);
   const big = dia(Math.max(...ctx.steps.map((s) => s.d || 0)));
   addCard(ctx, {
     kind: 'clamp',
@@ -225,11 +249,14 @@ function mountFirst(ctx) {
     line:
       'Закрепить пруток в трёхкулачковом самоцентрирующем патроне на длине ' +
       smartFmt(grip) +
-      ' мм (' +
-      (deep ? '3' : '2') +
-      ' диаметра).' +
-      (bar.len > grip ? ' Вылет ' + smartFmt(r2(bar.len - grip)) + ' мм.' : ''),
-    tool: 'патрон трёхкулачковый, ключ',
+      ' мм. Стандартные кулачки 1И611П держат не более ' +
+      smartFmt(IZH_JAW_MM) +
+      ' мм' +
+      (want > IZH_JAW_MM ? '; для зажима ' + smartFmt(want) + ' мм нужны длинные кулачки' : '') +
+      '.' +
+      (bar.len > grip ? ' Вылет ' + smartFmt(r2(bar.len - grip)) + ' мм.' : '') +
+      (bar.len - grip > 4 * bar.d ? ' Вылет больше 4 диаметров: подрезать и центровать с поджимом центром.' : ''),
+    tool: want > IZH_JAW_MM ? 'патрон трёхкулачковый, ключ; при наличии — длинные кулачки' : 'патрон трёхкулачковый, ключ',
     check: 'радиальное биение у торца не более 0,5 мм, индикатор ИЧ-10',
     warn: bar.issues.join(' '),
     x: { grip, deep },
@@ -302,8 +329,24 @@ function mountFirst(ctx) {
   });
 }
 
+function boreJaws(ctx, d) {
+  addCard(ctx, {
+    kind: 'jaws',
+    phase: 'setup',
+    title: 'Расточить сырые кулачки',
+    line:
+      'Расточить сырые кулачки под ' +
+      dia(d) +
+      ' с отклонением не более 0,02 мм. Без расточки биение 0,03 мм на сырых кулачках не выдержать.',
+    tool: 'резец расточной, индикатор ИЧ-10 на стойке',
+    check: 'биение расточки кулачков не более 0,02 мм',
+    aux: 8,
+  });
+}
+
 function mountAgain(ctx, after, finished) {
   const big = Math.max(...ctx.steps.map((s) => s.d || 0));
+  if (finished && ctx.analysis.geom && ctx.analysis.geom.tight) boreJaws(ctx, big);
   addCard(ctx, {
     kind: 'remount',
     phase: 'setup',
@@ -323,11 +366,11 @@ function mountAgain(ctx, after, finished) {
     tool: finished || ctx.stubCut ? 'кулачки сырые или втулка разрезная, центр вращающийся' : 'центр вращающийся, шлифовальная шкурка',
     check:
       'радиальное биение шеек не более ' +
-      smartFmt(finished ? 0.03 : REMOUNT_RUNOUT) +
-      ' мм, индикатор ИЧ-10',
+      smartFmt(finished ? (ctx.analysis.geom && ctx.analysis.geom.tight ? 0.03 : 0.05) : REMOUNT_RUNOUT) +
+      ' мм, индикатор ИЧ-10 на стойке',
     note: finished ? '' : 'При большем биении вернуть деталь на правку: припуска на чистовую обработку не хватит.',
     x: { finished, runout: REMOUNT_RUNOUT },
-    aux: 1.5,
+    aux: 3,
   });
 }
 
@@ -441,6 +484,9 @@ function turnCards(ctx, finish, allow) {
         note = 'Участок под резьбу ' + threadLabel(th) + ' точить до ' + dia(r2(th.d - 0.1 * th.pitch)) + ': при нарезании профиль поднимается.';
       }
       if (ctx.cut.ra > 0) note += (note ? ' ' : '') + 'Расчётная шероховатость Ra ' + smartFmt(ctx.cut.ra) + ' (резец с R' + smartFmt(ctx.cut.noseR || 0.4) + ').';
+      if (!(s.fillet > 0) && steps.some((o, k) => k !== i && o.d > s.d + 0.2)) {
+        note += (note ? ' ' : '') + 'Уступ без галтели: радиус пластины угол не снимет. Угол зачистить подрезным резцом.';
+      }
     }
     const fromShoulder = !atFree;
     addCard(ctx, {
@@ -452,7 +498,7 @@ function turnCards(ctx, finish, allow) {
         'резец проходной упорный φ = 90°' +
         (fromShoulder && atChuck && steps[near + (ctx.free ? 1 : -1)].d > s.d ? ' левый' : '') +
         ', ' +
-        toolGrade(metal),
+        (finish ? toolGrade(metal) : toolGradeRough(metal)),
       check,
       note,
       warn,
@@ -729,8 +775,11 @@ function secondEnd(ctx) {
       (grip > 0 ? ' на длине ' + smartFmt(grip) + ' мм' : '') +
       ' в сырых кулачках или разрезной втулке. Тонкие ступени за кулачками не зажимать.',
     tool: 'кулачки сырые или втулка разрезная',
-    check: 'радиальное биение у торца не более 0,03 мм, индикатор ИЧ-10',
-    aux: 1.5,
+    check:
+      'радиальное биение у торца не более ' +
+      (ctx.analysis.geom && ctx.analysis.geom.tight ? '0,03' : '0,05') +
+      ' мм, индикатор ИЧ-10 на стойке',
+    aux: 3,
   });
   ctx.lunetOn = false;
   if (faceLeft > 0.05) {
@@ -743,9 +792,9 @@ function secondEnd(ctx) {
         line:
           'Подрезать торец начисто, снять ' +
           smartFmt(faceLeft) +
-          ' мм, выдержать общую длину ' +
+          ' мм. Общая длина ' +
           smartFmt(ctx.bar.partL) +
-          ' мм.',
+          ' мм — сумма ступеней. Погрешность подрезки отнести на длину остатка, размер ступени с чертежа выдержать.',
         tool: 'резец подрезной отогнутый, ' + toolGrade(ctx.metal),
         check: 'длина ' + smartFmt(ctx.bar.partL) + ' мм, штангенциркуль ШЦ-II',
         ...fm,
@@ -758,6 +807,66 @@ function secondEnd(ctx) {
   }
   if (needSecondCenter(ctx)) centerCard(ctx, true);
   if (c && c.c > 0) chamferCard(ctx, c, i, 'на втором торце, ' + dia(steps[i].d));
+  faceCenterEnd(ctx);
+}
+
+function faceCenterEnd(ctx) {
+  if (!(ctx.part.settings && ctx.part.settings.backCenter) || !(ctx.bar.centerFace > 0.2)) return;
+  const i = ctx.free ? ctx.steps.length - 1 : 0;
+  const d = ctx.cur[i] || ctx.steps[i].d;
+  addCard(ctx, {
+    kind: 'flip',
+    phase: 'setup',
+    title: 'Переустановить деталь торцом с центром к задней бабке',
+    line:
+      'Отвести центр, развернуть деталь. Закрепить за обработанную поверхность, центр не поджимать: торец с центровым отверстием должен быть свободен.',
+    tool: 'кулачки сырые или втулка разрезная',
+    check: 'биение у торца не более 0,05 мм, индикатор ИЧ-10 на стойке',
+    aux: 3,
+  });
+  const leave = 0.3;
+  const rough = r2(ctx.bar.centerFace - leave);
+  if (rough > 0.15) {
+    const rm = modeOf(ctx, d, 'faceRough');
+    const passes = Math.max(1, Math.ceil(rough / rm.t - 0.02));
+    addCard(ctx, {
+      kind: 'face',
+      phase: 'rough',
+      title: 'Снять бурт у центра',
+      size: dia(d),
+      line:
+        'Подрезать торец, снять ' +
+        smartFmt(rough) +
+        ' мм бурта, оставленного у вращающегося центра. Оставить ' +
+        smartFmt(leave) +
+        ' мм на чистовую подрезку. Центровое отверстие сохранить.',
+      tool: 'резец подрезной отогнутый, ' + toolGradeRough(ctx.metal),
+      check: 'припуск на торце ' + smartFmt(leave) + ' мм, штангенциркуль ШЦ-I',
+      ...rm,
+      t: r2(rough / passes),
+      passes,
+      cutMin: passes * (passMin(d / 2 + 2, rm.n, rm.s) + 0.1),
+      aux: 0.4,
+    });
+  }
+  const fm = modeOf(ctx, d, 'face');
+  addCard(ctx, {
+    kind: 'face',
+    phase: 'finish',
+    title: 'Подрезать торец со стороны центра',
+    size: dia(d),
+    line:
+      'Подрезать торец начисто, снять ' +
+      smartFmt(leave) +
+      ' мм. Центровое отверстие сохранить. Выдержать длину ступени с чертежа.',
+    tool: 'резец подрезной отогнутый, ' + toolGrade(ctx.metal),
+    check: 'торец без бурта, центровое отверстие целое, штангенциркуль ШЦ-I',
+    ...fm,
+    t: leave,
+    passes: 1,
+    cutMin: passMin(d / 2 + 2, fm.n, fm.s),
+    aux: 0.4,
+  });
 }
 
 function selfCheck(ctx) {
@@ -772,8 +881,12 @@ function selfCheck(ctx) {
       'Проверить диаметры ' +
       list.join('; ') +
       (ctx.bar.partL > 0 ? ', общую длину ' + smartFmt(ctx.bar.partL) + ' мм' : '') +
-      ', положение уступов и фаски. Осмотреть поверхность: рисок и огранки быть не должно.',
-    tool: 'микрометр МК, штангенциркули ШЦ-I и ШЦ-II, образцы шероховатости',
+      ', положение уступов' +
+      (ctx.part.chamferLeft || ctx.part.chamferRight || ctx.steps.some((s) => s.chamferLeft || s.chamferRight) ? ' и фаски' : '') +
+      '. Осмотреть поверхность: рисок и огранки быть не должно.',
+    tool: ctx.analysis.geom && ctx.analysis.geom.tight
+      ? 'микрометр МК, штангенциркули ШЦ-I и ШЦ-II, образцы шероховатости'
+      : 'штангенциркули ШЦ-I и ШЦ-II, образцы шероховатости',
     check: 'размеры без допуска — по общим допускам чертежа',
     aux: 1.2,
   });
@@ -875,12 +988,21 @@ function offCard(ctx, op) {
       tool: 'призмы или делительная головка, фреза по чертежу паза',
       check: 'расположение и размеры пазов по чертежу',
     });
+  } else if (op.kind === 'stock') {
+    addCard(ctx, {
+      ...base,
+      title: op.title || 'Заготовительная',
+      line: op.text || 'Отрезать заготовку по наряду.',
+      tool: 'пила или отрезной станок',
+      check: 'диаметр и длина заготовки, штангенциркуль ШЦ-I',
+    });
   } else if (op.kind === 'inspect') {
     addCard(ctx, {
       ...base,
       title: 'Контроль готовой детали',
       line:
-        'Проверить по чертежу: диаметры, линейные размеры, фаски' +
+        'Проверить по чертежу: диаметры, линейные размеры' +
+        (part.chamferLeft || part.chamferRight || ctx.steps.some((s) => s.chamferLeft || s.chamferRight) ? ', фаски' : '') +
         (ctx.steps.some((s) => s.thread) ? ', резьбу калибрами' : '') +
         (analysis.heat ? ', твёрдость' : '') +
         ', радиальное биение ступеней.',
@@ -898,10 +1020,22 @@ export function shopTurnPlan(part) {
   const bar = shopBar(part, analysis);
   let ops = ensureTech(part).ops || [];
   if (!ops.some((o) => o.kind === 'turn')) ops = [...ops.filter((o) => o.kind === 'stock'), { kind: 'turn', title: 'Токарная' }, ...ops.filter((o) => o.kind !== 'stock')];
-  const cut = resolveCut({
-    ...part,
-    settings: { ...(part.settings || {}), backCenter: !!(part.settings && part.settings.backCenter) || shaftNeedsCenter(part) },
-  });
+  const cutSettings = {
+    ...(part.settings || {}),
+    backCenter: !!(part.settings && part.settings.backCenter) || shaftNeedsCenter(part),
+  };
+  const cut = resolveCut({ ...part, settings: cutSettings });
+  const improved = analysis.heat === 'improve';
+  const cutFinish = improved
+    ? resolveCut({
+        ...part,
+        settings: {
+          ...cutSettings,
+          sigma: Math.round((analysis.metal && analysis.metal.sigma ? analysis.metal.sigma : 600) * 1.3),
+          k: Math.round(((analysis.metal && analysis.metal.k) || 1) * 0.85 * 100) / 100,
+        },
+      })
+    : cut;
   const free = freeEndIsRight(part);
   const len = (i) => (solved.steps[i] && solved.steps[i].len > 0 ? solved.steps[i].len : 0);
   // Расстояние от свободного торца до ближней (far = false) или дальней границы ступени.
@@ -917,7 +1051,7 @@ export function shopTurnPlan(part) {
     return null;
   };
   const ctx = {
-    part, steps, solved, analysis, bar, cut, free, len, off,
+    part, steps, solved, analysis, bar, cut, cutFinish, free, len, off,
     metal: analysis.metal,
     cards: [],
     cur: steps.map(() => bar.d),
@@ -948,6 +1082,7 @@ export function shopTurnPlan(part) {
       mounted = true;
       if (isTurn) {
         const finish = i === lastTurn;
+        if (finish && ctx.cutFinish) ctx.cut = ctx.cutFinish;
         turnCards(ctx, finish, heatAfterRough ? analysis.allow.rough : analysis.allow.finish);
         if (finish) {
           extraCards(ctx);
@@ -980,7 +1115,8 @@ export function shopTurnPlan(part) {
 }
 
 export function shopCardsFor(cards, role) {
-  const mine = (cards || []).filter((c) => c.role === (role || 'turner'));
+  const who = role || 'turner';
+  const mine = who === 'all' ? (cards || []).slice() : (cards || []).filter((c) => c.role === who);
   return mine.map((c, i) => ({ ...c, next: mine[i + 1] ? mine[i + 1].title : '' }));
 }
 

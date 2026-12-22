@@ -73,7 +73,8 @@ test('порядок: установ, торец, центр, поджим, че
   assert.ok(k.lastIndexOf('turn') > pass && k.indexOf('turn') < pass);
   assert.ok(k.lastIndexOf('flip') > k.lastIndexOf('turn'));
   assert.ok(k.indexOf('flip') < k.indexOf('heat') || k.indexOf('flip') < k.indexOf('pass'));
-  assert.equal(k[k.lastIndexOf('flip') + 1], 'length');
+  assert.equal(k[k.lastIndexOf('flip') + 1], 'face');
+  assert.ok(k.includes('length'));
   assert.ok(k.indexOf('thread') > k.lastIndexOf('chamfer'));
   const cards = shopTurnPlan(shaft130());
   const nos = cards.map((c) => Number(c.op));
@@ -281,10 +282,14 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   const heatPass = cards.findIndex((c) => c.kind === 'pass');
   const stub = cards.findIndex((c) => c.kind === 'length' && c.phase === 'rough');
   assert.ok(stub > 0 && stub < heatPass, 'бобышку снимают до передачи на термообработку');
-  assert.match(cards[stub].line, /4,6 мм/);
+  assert.match(cards[stub].line, /технологического припуска/);
+  assert.match(cards.map((c) => c.title).join(' '), /Снять бурт у центра/);
+  const collar = cards.find((c) => c.title === 'Снять бурт у центра');
+  assert.ok(collar.t <= 2.1 && collar.passes >= 2, JSON.stringify(collar));
+  assert.match(collar.tool, /Т5К10/);
   assert.doesNotMatch(cards[stub].line, /на сторону/);
-  const fin = cards.find((c) => c.title === 'Точить Ø18,5 начисто');
-  assert.ok(fin.cuts.every((x) => x.t <= 0.35), JSON.stringify(fin.cuts));
+  const fin = cards.find((c) => c.kind === 'turn' && c.phase === 'finish' && /Ø18,5/.test(c.title));
+  assert.ok(fin && fin.cuts.every((x) => x.t <= 0.35), fin ? JSON.stringify(fin.cuts) : cards.map((c) => c.title).join(' | '));
   const face = cards.find((c) => c.kind === 'center');
   assert.ok(face.n <= 1000);
   assert.ok(cards.find((c) => c.kind === 'face').n <= 1250);

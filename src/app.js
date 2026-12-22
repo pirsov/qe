@@ -82,7 +82,7 @@ const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
 const SHOP_ROLE_KEY = 'tokar.shop.role';
-const shopUi = { i: 0, role: 'turner', auto: false };
+const shopUi = { i: 0, role: 'all', auto: false };
 let shopAutoTid = 0;
 const spanUi = { on: false, i0: null, i1: null, second: false, face: null };
 
@@ -1937,7 +1937,7 @@ function paintCutPanel() {
   const read = wrap.querySelector('#cutRead');
   if (read) {
     read.textContent =
-      (auto ? 'Оптимально под резание: ' : 'Вручную: ') +
+      (auto ? (cut.flex && cut.flex.derated ? 'Режим с учётом вылета: ' : 'По таблице резания: ') : 'Вручную: ') +
       cut.name +
       ' — Vc ' +
       cut.vc +
@@ -2400,7 +2400,7 @@ function loadShopRole() {
   } catch (e) {
     /* ignore */
   }
-  return 'turner';
+  return 'all';
 }
 
 function saveShopRole(id) {
@@ -2530,13 +2530,14 @@ function paintShop() {
     '<div class="shoprow"><label>Профессия <select id="shopRole">' +
     SHOP_ROLES.map((r) => '<option value="' + r.id + '"' + (r.id === shopUi.role ? ' selected' : '') + '>' + escHtml(r.name) + '</option>').join('') +
     '</select></label>' +
-    (shopUi.role === 'turner'
+    (shopUi.role === 'turner' || shopUi.role === 'all'
       ? '<div class="shopclock"><b>' +
         escHtml(fmtShopTime(t.lathe)) +
-        '</b><span>осн. ' +
+        '</b><span>токарь, осн. ' +
         escHtml(fmtShopTime(t.cut)) +
         '<br>всп. ' +
         escHtml(fmtShopTime(t.aux)) +
+        '. Термообработка и правка в эту норму не входят' +
         '</span></div>'
       : '') +
     '</div></div>' +

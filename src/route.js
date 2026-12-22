@@ -120,12 +120,14 @@ export function partGeom(part) {
   if (Dmin === Infinity) Dmin = 0;
   const L = partLen(part);
   const slender = Dmax > 0 ? L / Dmax : 0;
+  const slenderMin = Dmin > 0 ? L / Dmin : 0;
   const neck = Dmax > 0 && Dmin > 0 ? Dmin / Dmax : 1;
   return {
     L,
     Dmax,
     Dmin,
     slender,
+    slenderMin,
     neck,
     tight: hasTightTol(part),
     hole: techHoles(part).length > 0,
@@ -367,7 +369,8 @@ function stockD(geom, allow) {
 
 function stockL(geom) {
   if (!(geom && geom.L > 0)) return 0;
-  return Math.ceil(geom.L + 6);
+  // Торец, зажим и подрезка бурта у центра после отвода задней бабки.
+  return Math.ceil(geom.L + (geom.center ? 12 : 6));
 }
 
 export function suggestBar(geom, allow) {
@@ -510,7 +513,8 @@ export function techSummary(plan) {
   const g = plan.geom || {};
   let t = metal;
   if (g.Dmax > 0 && g.L > 0) t += ' · Ø' + smartFmt(g.Dmax) + '×' + smartFmt(g.L);
-  if (g.slender >= 3) t += ' · L/D ' + fmtLd(g.slender);
+  if (g.slender >= 3) t += ' · L/D ' + fmtLd(g.slender) + ' по Ø' + smartFmt(g.Dmax);
+  if (g.slenderMin > g.slender + 0.2) t += ', ' + fmtLd(g.slenderMin) + ' по Ø' + smartFmt(g.Dmin);
   if (plan.warp && plan.warp.level !== 'none') {
     if (plan.warp.level === 'high') t += ' · сильное коробление ~' + smartFmt(plan.warp.mm) + ' мм';
     else if (plan.warp.level === 'mid') t += ' · коробление ~' + smartFmt(plan.warp.mm) + ' мм';

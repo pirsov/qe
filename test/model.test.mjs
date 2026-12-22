@@ -154,7 +154,8 @@ test('УП для станка: G90, без G28, подвод X потом Z, н
   assert.match(g, /G99/);
   assert.doesNotMatch(g, /^G28 /m);
   assert.doesNotMatch(g, /G00 X[0-9.]+ Z/);
-  assert.doesNotMatch(g, /Z-130\.000/);
+  assert.match(g, /Z-130\.000/);
+  assert.doesNotMatch(g, /Z-13[1-9]/);
   assert.match(g, /патрон|кулач/);
   assert.match(g, /не подрезаю/);
   assert.match(g, /M00/);
@@ -245,14 +246,14 @@ test('резьба не в уступ и не в патрон, отверсти�
   const g20 = buildGcode(p20).text;
   assert.match(g20, /G76/);
   assert.doesNotMatch(g20, /Z-132/);
-  assert.doesNotMatch(g20, /Z-130\.000/);
+  assert.doesNotMatch(g20, /Z-13[1-9]/);
 
   const hole = slenderShaft(false, 'st45', 600);
   hole.hole = { d: 8, depth: 130, from: 'right', through: true };
   const gh = buildGcode(hole).text;
   assert.match(gh, /просверл/);
   assert.match(gh, /T0202\nG00 Z/);
-  assert.doesNotMatch(gh, /G01 Z-130\.000/);
+  assert.doesNotMatch(gh, /G01 Z-13[1-9]/);
   assert.doesNotMatch(gh, /N400 G01 X7/);
   const hz = gcodeHazards(hole);
   assert.ok(hz.some((i) => i.code === 'gc-hole-drill'));
@@ -263,8 +264,8 @@ test('резьба не в уступ и не в патрон, отверсти�
   assert.match(gg, /G97 S/);
   assert.match(gg, /G75/);
   assert.match(gg, /T0404\nG00 Z/);
-  assert.doesNotMatch(gg, /Z-130\.000/);
-  assert.match(gg, /кулач/);
+  assert.doesNotMatch(gg, /Z-13[1-9]/);
+  assert.match(gg, /патрон|кулач/);
 });
 
 test('галтель пишется на уступ, даже если выбрана последняя ступень', () => {
@@ -462,7 +463,7 @@ test('запуск УП: алюминий быстрее стали 45, тита
 test('чистовой в запуске тише чернового, иначе гребешок', () => {
   const plan = buildCutPlan(stubby45());
   assert.equal(plan.ok, true);
-  assert.equal(plan.feedFinish, 0.05);
+  assert.equal(plan.feedFinish, 0.1);
   const durs = planDurations(plan);
   let phase = 'rough';
   let prev = { x: plan.stockD + 4, z: 2 };
@@ -553,7 +554,7 @@ function slenderShaft(center, metal, sigma) {
   return p;
 }
 
-test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,05 под Ra 0,8', () => {
+test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 / 0,10 под Ra 0,8', () => {
   const p = stubby45();
   const cut = resolveCut(p);
   assert.equal(cut.auto, true);
@@ -561,28 +562,28 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.equal(cut.vc, 150);
   assert.equal(cut.doc, 1.2);
   assert.equal(cut.feedRough, 0.18);
-  assert.equal(cut.feedFinish, 0.05);
+  assert.equal(cut.feedFinish, 0.1);
   assert.equal(cut.raRow, 0.8);
   const g = buildGcode(p).text;
   assert.match(g, /Сталь 45/);
   assert.match(g, /G96 S150/);
   assert.match(g, /G71 U1\.200/);
   assert.match(g, /F0\.180/);
-  assert.match(g, /G70 P100 Q200 F0\.050/);
+  assert.match(g, /G70 P100 Q200 F0\.100/);
   assert.match(g, /Получится Ra 0,8/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
 });
 
-test('чистовая подача от радиуса пластины: R0,4 → F0,05, R0,8 больше', () => {
-  assert.equal(feedForRa(0.8, 0.4), 0.05);
+test('чистовая подача от радиуса пластины: R0,4 → F0,10, R0,8 больше', () => {
+  assert.equal(feedForRa(0.8, 0.4), 0.1);
   assert.ok(feedForRa(0.8, 0.8) > feedForRa(0.8, 0.4));
   assert.ok(raUmFromFeed(0.05, 0.4) <= 0.9);
-  assert.ok(raUmFromFeed(0.12, 0.4) > 3);
+  assert.ok(raUmFromFeed(0.12, 0.4) > 1);
   const fat = stubby45();
   fat.settings.noseR = 0.8;
   const cut = resolveCut(fat);
-  assert.ok(cut.feedFinish > 0.05, 'R0,8 F ' + cut.feedFinish);
+  assert.ok(cut.feedFinish > 0.1, 'R0,8 F ' + cut.feedFinish);
 });
 
 test('пишет какая шероховатость получится от F и R', () => {
@@ -590,12 +591,12 @@ test('пишет какая шероховатость получится от F
   const cut = resolveCut(p);
   assert.equal(cut.ra, 0.8);
   assert.match(raWill(cut), /Получится Ra 0,8/);
-  assert.match(raWill(cut), /F 0,05/);
+  assert.match(raWill(cut), /F 0,1/);
   assert.match(buildGcode(p).text, /Получится Ra 0,8/);
   p.settings.cutMode = 'manual';
-  p.settings.feedFinish = 0.12;
+  p.settings.feedFinish = 0.16;
   const coarse = resolveCut(p);
-  assert.ok(coarse.ra > 3, 'Ra ' + coarse.ra);
+  assert.ok(coarse.ra > 1, 'Ra ' + coarse.ra);
   assert.match(raWill(coarse), /Получится Ra/);
   assert.match(raWill(coarse), /грубо/);
   assert.match(buildGcode(p).text, /грубо для чистовой/);

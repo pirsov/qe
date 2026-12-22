@@ -317,14 +317,15 @@ export function sigmaToInput(mpa, unit) {
 export function feedForRa(raUm, noseR) {
   const r = pos(noseR, 0.4);
   const ra = Math.max(0.4, Number(raUm) || 0.8);
-  return Math.round(Math.sqrt((ra * r) / 125) * 100) / 100;
+  // Ra ≈ S² / (32 R), перевод в мкм: S = sqrt(Ra_мкм · R / 31,25).
+  return Math.round(Math.sqrt((ra * r) / 31.25) * 100) / 100;
 }
 
 export function raUmFromFeed(f, noseR) {
   const r = pos(noseR, 0.4);
   const ff = Number(f);
   if (!(ff > 0) || !(r > 0)) return null;
-  return Math.round(((125 * ff * ff) / r) * 10) / 10;
+  return Math.round(((31.25 * ff * ff) / r) * 10) / 10;
 }
 
 export function raRow(um) {
@@ -634,9 +635,8 @@ export function resolveCut(part) {
   const metal = metalById(st.metal) || metalById('st45');
   let sigma = Number(st.sigma);
   if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
-  const k = metal ? metal.k : 1;
+  const k = Number(st.k) > 0 ? Number(st.k) : metal ? metal.k : 1;
   const opt = optimalCut(sigma, k, st.noseR);
-  // Иж 1И611П: верх коробки 2000 об/мин. Для УП это потолок G50.
   const smax = 2000;
   const name = metal ? metal.name : 'своё';
   const extra = {
