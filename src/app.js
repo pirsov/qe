@@ -2435,10 +2435,14 @@ function shopModeHtml(card) {
 
 function shopCutsHtml(card) {
   if (!card.cuts.length) return '';
+  // Предварительные и чистовой проходы чистовой операции идут с разными оборотами и подачей.
+  const vary = card.cuts.some((c) => c.n > 0 && c.n !== card.cuts[0].n);
   return (
-    '<table class="shopcuts"><thead><tr><th>Проход</th><th>Ø до</th><th>Ø после</th><th>t, мм</th><th>S, мм/об</th></tr></thead><tbody>' +
+    '<table class="shopcuts"><thead><tr><th>Проход</th><th>Ø до</th><th>Ø после</th><th>t, мм</th><th>S, мм/об</th>' +
+    (vary ? '<th>n</th>' : '') +
+    '</tr></thead><tbody>' +
     card.cuts
-      .map((c, i) => '<tr><td>' + [i + 1, smartFmt(c.from), smartFmt(c.to), smartFmt(c.t), smartFmt(c.s)].map((x) => escHtml(String(x))).join('</td><td>') + '</td></tr>')
+      .map((c, i) => '<tr><td>' + [i + 1, smartFmt(c.from), smartFmt(c.to), smartFmt(c.t), smartFmt(c.s)].concat(vary ? [smartFmt(c.n)] : []).map((x) => escHtml(String(x))).join('</td><td>') + '</td></tr>')
       .join('') +
     '</tbody></table>'
   );

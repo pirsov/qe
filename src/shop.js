@@ -2,13 +2,15 @@
 // Диаметр каждой ступени ведётся насквозь (ctx.cur): следующий проход начинается с того,
 // что осталось после предыдущего, а не с прутка.
 
-import { solve, smartFmt, resolveCut } from './model.js';
+import { solve, smartFmt, resolveCut, raUmFromFeed } from './model.js';
 import { ensureTech, analyzeTech, resolveBar, fmtOpNo, STRAIGHT_RUNOUT } from './route.js';
 import { threadLabel, threadGeom, threadSpan } from './threads.js';
-import { izhPickMode, IZH_NAME } from './izh.js';
+import { IZH_NAME } from './izh.js';
+import { latheMode } from './cutMode.js';
 import { cardWhy, whyPasses } from './why.js';
 
-const FINISH_T = 0.3;
+// Наибольшая глубина чернового прохода: станок мощностью 3 кВт, державка 16×16.
+const ROUGH_T_MAX = 3;
 const SHOULDER_ALLOW = 0.5;
 const STUB_MIN = 4;
 // Биение вала, мм: после правки и при повторной установке.
@@ -41,6 +43,10 @@ function dia(d) {
 
 function r2(x) {
   return Math.round(x * 100) / 100;
+}
+
+function raByFeed(s, r) {
+  return s > 0 ? raUmFromFeed(s, r || 0.4) : 0;
 }
 
 function holeIsLatheAxial(h) {
@@ -169,9 +175,27 @@ function addCard(ctx, row) {
   });
 }
 
-function modeOf(ctx, d, kind, pitch) {
-  const m = izhPickMode(pitch ? { ...ctx.cut, pitch } : ctx.cut, d, kind);
-  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vcAim: m.vcAim };
+// Режим по литературе токаря для текущей стадии: жёсткость — по наименьшему диаметру этой стадии.
+function modeOf(ctx, d, kind, extra) {
+  const x = extra || {};
+  const done = (ctx.cur || []).filter((v) => v > 0);
+  const stage = done.length ? Math.min(...done) : d;
+  const m = latheMode({
+    kind,
+    d,
+    group: ctx.metal && ctx.metal.group,
+    sigma: ctx.cut.sigma,
+    noseR: ctx.cut.noseR,
+    L: ctx.analysis.geom.L,
+    dMin: kind === 'rough' || kind === 'finish' ? Math.min(d, stage) : d,
+    center: true,
+    lunet: !!ctx.lunetOn,
+    manual: !ctx.cut.auto,
+    cut: ctx.cut,
+    tMax: ROUGH_T_MAX,
+    ...x,
+  });
+  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vcAim: m.vcAim, info: m.info, manual: m.manual };
 }
 
 function passMin(len, n, s) {
@@ -230,7 +254,7 @@ function mountFirst(ctx) {
     x: { grip, deep },
     aux: 1,
   });
-  const fm = modeOf(ctx, bar.d, 'face');
+  const fm = modeOf(ctx, bar.d, 'face', { stock: bar.faceT });
   addCard(ctx, {
     kind: 'face',
     phase: 'center',
@@ -345,6 +369,7 @@ function turnCards(ctx, finish, allow) {
   const dBig = Math.max(...steps.map((s) => s.d || 0));
   const grinding = finish ? ctx.grind : 0;
   if (!finish) ctx.roughAllow = allow;
+  // Ступени идут от большей к меньшей: жёсткость считают по наименьшему диаметру, уже полученному к этому переходу.
   let warn = '';
   for (const i of shopTurnOrder(part)) {
     const s = steps[i];
@@ -394,11 +419,20 @@ function turnCards(ctx, finish, allow) {
     const atChuck = far === (ctx.free ? 0 : steps.length - 1);
     if (s.d < dBig - 0.05) lunetCard(ctx, finish ? 0 : allow);
 
-    const rm = modeOf(ctx, from, 'rough');
-    const fm = finish ? modeOf(ctx, target, 'finish') : rm;
-    const cuts = shopPassPlan(from, target, rm.t, finish ? Math.min(FINISH_T, fm.t || FINISH_T) : 0);
+    const stock = r2((from - target) / 2);
+    // Черновая и предварительные проходы чистовой — по корке или по ранее обточенной поверхности.
+    // Предварительные проходы чистовой операции снимают припуск получисто: подача не выше 0,25.
+    const rm = modeOf(ctx, from, 'rough', {
+      stock: finish ? Math.max(0.5, stock - 0.3) : stock,
+      skin: !finish && Math.abs(from - ctx.bar.d) < 0.01,
+      sMax: finish ? 0.25 : 0,
+    });
+    const fm = finish ? modeOf(ctx, target, 'finish', { stock: Math.min(stock, 0.4), grind: toGrind }) : rm;
+    const cuts = shopPassPlan(from, target, rm.t, finish ? Math.min(stock, fm.t || 0.3) : 0);
     cuts.forEach((c, k) => {
-      c.s = finish && k === cuts.length - 1 ? fm.s : rm.s;
+      const last = finish && k === cuts.length - 1;
+      c.s = last ? fm.s : rm.s;
+      c.n = last ? fm.n : rm.n;
     });
     const L = len > 0 ? len : 20;
 
@@ -431,7 +465,8 @@ function turnCards(ctx, finish, allow) {
       if (th && th.d > 0 && th.side !== 'int' && th.family === 'metric' && !tight) {
         note = 'Участок под резьбу ' + threadLabel(th) + ' точить до ' + dia(r2(th.d - 0.1 * th.pitch)) + ': при нарезании профиль поднимается.';
       }
-      if (ctx.cut.ra > 0) note += (note ? ' ' : '') + 'Расчётная шероховатость Ra ' + smartFmt(ctx.cut.ra) + ' (резец с R' + smartFmt(ctx.cut.noseR || 0.4) + ').';
+      const raGot = raByFeed(fm.s, ctx.cut.noseR);
+      if (raGot > 0) note += (note ? ' ' : '') + 'Расчётная шероховатость Ra ' + smartFmt(raGot) + ' при S ' + smartFmt(fm.s) + ' (резец с R' + smartFmt(ctx.cut.noseR || 0.4) + ').';
     }
     const fromShoulder = !atFree;
     addCard(ctx, {
@@ -452,7 +487,7 @@ function turnCards(ctx, finish, allow) {
       t: cuts.length ? cuts[cuts.length - 1].t : fm.t,
       cuts,
       passes: cuts.length,
-      cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, fm.n, c.s) + 0.1, 0),
+      cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, c.n, c.s) + 0.1, 0),
       aux: 0.3,
       len,
       x: {
@@ -617,7 +652,7 @@ function secondEnd(ctx) {
   });
   ctx.lunetOn = false;
   if (bar.stub > 0.05) {
-    const m = modeOf(ctx, ctx.bar.d, 'face');
+    const m = modeOf(ctx, ctx.bar.d, 'face', { stock: bar.stub });
     const passes = Math.ceil(bar.stub / m.t - 0.02);
     addCard(ctx, {
       kind: 'length',
