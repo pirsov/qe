@@ -569,7 +569,7 @@ export function gcodeHazards(part) {
     out.push({
       level: 'warn',
       code: 'gc-lunette',
-      text: 'Перед G71 в УП стоит M00 — без люнета тонкую шейку уведёт или сломает.',
+      text: 'Перед G71 в УП стоит M00 — тонкую шейку точить после остановки и проверки.',
     });
   }
   if ((part.steps || []).some((s) => s.groove && s.groove.d > 0 && s.groove.width > 0)) {
@@ -794,7 +794,7 @@ function emitGcode(part, opt) {
   if (cut.flex && (cut.flex.level === 'high' || (cut.flex.ld > 14 && cut.flex.center))) {
     lines.push('M09');
     lines.push('M05');
-    lines.push('M00 (люнет на тонкой шейке — без него цикл гнёт деталь)');
+    lines.push('M00 (тонкая шейка — остановить и проверить перед проходом)');
     lines.push('G96 S' + vc + ' M03');
     lines.push('M08');
   }

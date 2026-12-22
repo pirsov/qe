@@ -176,11 +176,9 @@
   .runtopline b { font-size: 13px; font-weight: 800; }
   .runprogress { height: 8px; background: #1c232d; border-radius: 999px; overflow: hidden; margin: 8px 0; }
   .runprogress > i { display: block; height: 100%; width: 0; background: var(--accent); }
-  .runbtns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+  .runbtns { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0 12px; position: sticky; bottom: 0; z-index: 2; }
   .runbtns button { height: 46px; border: none; border-radius: 12px; font-size: 14px; font-weight: 800; }
-  .runbtns .gostart { background: #22c55e; color: #06130a; }
-  .runbtns .gopauses { background: #fbbf24; color: #1a1300; }
-  .runbtns .gostop { background: #ef4444; color: #fff; }
+  .runbtns .goreplay { background: var(--accent); color: #1a1204; }
   .runbtns button:disabled { opacity: 0.4; }
   .runcard { background: var(--panel); border-radius: 12px; padding: 10px 12px 4px; margin: 4px 0 8px; }
   .runcard b { font-size: 14px; }
@@ -4592,7 +4590,7 @@ function solve(part) {
         text:
           'Даже с задним центром вылет ' +
           ldTxt +
-          ' диаметра. Подачу не завышать, люнет иметь в виду.',
+          ' диаметра. Подачу не завышать.',
       });
     }
   }
@@ -6221,7 +6219,7 @@ function whyHalfCenter(c) {
       'Полуцентр или центр с выточкой держит шейку и оставляет проход резцу. Торец на весу у тонкой длинной шейки отжимается и дробит.',
       'Бурт снимают в том же установе, где точили шейку: лишний переворот добавляет биение.',
     ],
-    tool: ['Выточка полуцентра открывает торец. Если такого центра нет, люнет держит шейку рядом с местом подрезки.'],
+    tool: ['Выточка полуцентра открывает торец, а шейка остаётся на опоре.'],
     check: ['Зазор у центра даёт дробление на торце. Биение шейки больше 0,05 мм перейдёт на длину ступени.'],
   };
 }
@@ -7030,7 +7028,6 @@ function turnCards(ctx, finish, allow) {
     const atChuck = far === (ctx.free ? 0 : steps.length - 1);
     const neckLd = finish && s.d > 0 && len > 0 ? len / s.d : 0;
     const slender = finish && s.d > 0 && s.d <= 12 && neckLd >= 5.5;
-    if (s.d < dBig - 0.05) lunetCard(ctx, finish ? 0 : allow, slender);
 
     const rm = modeOf(ctx, from, 'rough');
     const fm = finish ? modeOf(ctx, target, 'finish') : rm;
@@ -7082,7 +7079,7 @@ function turnCards(ctx, finish, allow) {
           dia(s.d) +
           ' с L/D ' +
           smartFmt(Math.round(neckLd * 10) / 10) +
-          ': точить с люнетом или при поджатом центре, глубина прохода не более 0,2 мм.' +
+          ': точить при поджатом центре, глубина прохода не более 0,2 мм.' +
           (fm.n >= 1600 ? ' ' + smartFmt(fm.n) + ' об/мин — ступень коробки; держать её только если шпиндель работает спокойно.' : '');
       }
     }
@@ -7333,9 +7330,7 @@ function cutStubBeforeHeat(ctx) {
     title: 'Переустановить деталь вторым торцом к задней бабке',
     size: 'база ' + dia(ctx.cur[base]),
     line:
-      'Отвести центр' +
-      (ctx.lunetOn ? ', снять люнет' : '') +
-      ', раскрепить деталь и развернуть. ' +
+      'Отвести центр, раскрепить деталь и развернуть. ' +
       machinedClampText(ctx.cur[base], grip) +
       ' Технологический припуск ' +
       smartFmt(bar.stub) +
@@ -7399,9 +7394,7 @@ function secondEnd(ctx) {
     title: 'Переустановить деталь вторым торцом к задней бабке',
     size: 'база ' + dia(ctx.cur[base]),
     line:
-      'Отвести центр' +
-      (ctx.lunetOn ? ', снять люнет' : '') +
-      ', раскрепить деталь и развернуть. ' +
+      'Отвести центр, раскрепить деталь и развернуть. ' +
       machinedClampText(ctx.cur[base], grip) +
       ' Тонкие ступени за кулачками не зажимать.',
     tool: machinedClampTool(),
@@ -7476,9 +7469,8 @@ function faceCenterEnd(ctx) {
       dia(d) +
       (neckL > 0 ? ' длиной ' + smartFmt(neckL) + ' мм' : '') +
       ' остаётся на опоре.' +
-      (ld >= 4 ? ' Без опоры L/D ' + smartFmt(Math.round(ld * 10) / 10) + ': торец на весу даёт отжим и вибрацию.' : '') +
-      ' Если полуцентра нет — подвести подвижный люнет к готовой шейке.',
-    tool: 'полуцентр или центр с выточкой; при отсутствии — люнет подвижный',
+      (ld >= 4 ? ' Без опоры L/D ' + smartFmt(Math.round(ld * 10) / 10) + ': торец на весу даёт отжим и вибрацию.' : ''),
+    tool: 'полуцентр или центр с выточкой',
     check: 'центр без осевого зазора, биение шейки не более 0,05 мм',
     note: 'Бурт снимают в том же установе, где точили шейку: деталь не переворачивают.',
     x: { half: true, ld },
@@ -9118,7 +9110,7 @@ function gcodeHazards(part) {
     out.push({
       level: 'warn',
       code: 'gc-lunette',
-      text: 'Перед G71 в УП стоит M00 — без люнета тонкую шейку уведёт или сломает.',
+      text: 'Перед G71 в УП стоит M00 — тонкую шейку точить после остановки и проверки.',
     });
   }
   if ((part.steps || []).some((s) => s.groove && s.groove.d > 0 && s.groove.width > 0)) {
@@ -9343,7 +9335,7 @@ function emitGcode(part, opt) {
   if (cut.flex && (cut.flex.level === 'high' || (cut.flex.ld > 14 && cut.flex.center))) {
     lines.push('M09');
     lines.push('M05');
-    lines.push('M00 (люнет на тонкой шейке — без него цикл гнёт деталь)');
+    lines.push('M00 (тонкая шейка — остановить и проверить перед проходом)');
     lines.push('G96 S' + vc + ' M03');
     lines.push('M08');
   }
@@ -10338,14 +10330,6 @@ function applyRunCard(scene, card, u, geom) {
     scene.spin = 0.3 + t * 6;
     return scene;
   }
-  if (kind === 'lunet') {
-    scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
-    scene.center = Math.max(scene.center, 1);
-    scene.lunet = t;
-    setTool(scene, scene.stockD + 8, faceNow(scene, geom) - (geom.work || 40) * 0.45, 'idle');
-    return scene;
-  }
   if (kind === 'turn') {
     scene.out = 0;
     scene.jaws = 1;
@@ -10839,21 +10823,6 @@ function drawRunScene(canvas, scene) {
   ctx.restore();
 
   drawCenter(ctx, Xz(zFace), cy, chuckRight ? -1 : 1, scene.center || 0, scene.half);
-
-  if (scene.lunet > 0.02) {
-    const z = zChuck + shown * 0.55;
-    const gap = mix(16, rMax * scaleR + 1.5, scene.lunet);
-    ctx.fillStyle = '#355242';
-    ctx.fillRect(Xz(z) - 6, cy - gap - 14, 12, 12);
-    ctx.fillRect(Xz(z) - 6, cy + gap + 2, 12, 12);
-    ctx.beginPath();
-    ctx.arc(Xz(z), cy - gap, 4.2, 0, Math.PI * 2);
-    ctx.arc(Xz(z), cy + gap, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#e4dece';
-    ctx.fill();
-    ctx.strokeStyle = '#24382c';
-    ctx.stroke();
-  }
 
   if (scene.gauge > 0.02 && scene.tool) {
     const x = Xz(scene.tool.z);
@@ -15341,31 +15310,8 @@ function onAct(act, btn) {
     setTab('gost');
     return;
   }
-  if (act === 'runstart') {
-    startRunAnim();
-    return;
-  }
-  if (act === 'runpause') {
-    stopRunAnim();
-    paintRun();
-    return;
-  }
-  if (act === 'runreset') {
-    stopRunAnim();
-    runUi.u = 0;
-    runUi.done = false;
-    paintRun();
-    return;
-  }
-  if (act === 'runprev' || act === 'runnext') {
-    runUi.auto = false;
-    goRun(act === 'runprev' ? runUi.i - 1 : runUi.i + 1, false);
-    return;
-  }
-  if (act === 'runauto') {
-    runUi.auto = !runUi.auto;
-    if (runUi.auto && !runUi.playing) startRunAnim();
-    else paintRun();
+  if (act === 'runreplay') {
+    goRun(runUi.i, true);
     return;
   }
   if (act === 'gostpage') {
@@ -15804,10 +15750,8 @@ function paintRunReadout() {
     state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done ? 'ГОТОВО' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
     state.style.color = !ready ? '' : runUi.playing ? '#ff9f0a' : runUi.done ? '#7ddea0' : runUi.u > 0 ? '#ffd60a' : '#7ddea0';
   }
-  const go = document.getElementById('runStart');
-  if (go) go.disabled = !ready || runUi.playing;
-  const pause = document.getElementById('runPause');
-  if (pause) pause.disabled = !runUi.playing;
+  const replay = document.getElementById('runReplay');
+  if (replay) replay.disabled = !ready;
   const bar = document.getElementById('runProgress');
   if (bar) {
     const total = Math.max(1, runCards().length);
@@ -15839,11 +15783,6 @@ function paintRun() {
     const follow = cards[runUi.i + 1];
     next.textContent = follow ? 'Следующий: ' + follow.title : cards.length ? 'Последний переход' : '';
   }
-  const auto = document.getElementById('runAuto');
-  if (auto) {
-    auto.textContent = runUi.auto ? 'Стоп' : 'Авто';
-    auto.classList.toggle('on', runUi.auto);
-  }
   paintRunReadout();
   const canvas = document.getElementById('runSimView');
   if (canvas) drawRunScene(canvas, currentRunScene());
@@ -15873,15 +15812,11 @@ function loopRun(ts) {
     runUi.playing = false;
     runUi.done = true;
     paintRun();
-    if (runUi.auto) {
-      runAutoTid = setTimeout(() => {
-        if (!runUi.auto) return;
-        const total = runCards().length;
-        if (runUi.i < total - 1) goRun(runUi.i + 1, true);
-        else runUi.auto = false;
-        paintRun();
-      }, 700);
-    }
+    runAutoTid = setTimeout(() => {
+      const total = runCards().length;
+      if (runUi.i < total - 1) goRun(runUi.i + 1, true);
+      else paintRun();
+    }, 700);
     return;
   }
   paintRun();
@@ -15932,9 +15867,7 @@ function mountRun(parent) {
     '<div class="dro"><div><span>X, диаметр</span><b id="runX">0,000</b></div><div><span>Z, мм</span><b id="runZ">0,000</b></div></div>' +
     '<div class="runmodes"><div><span>n, об/мин</span><b id="runN">—</b></div><div><span>S, мм/об</span><b id="runS">—</b></div><div><span>t, мм</span><b id="runT">—</b></div></div>' +
     '<div class="runbtns">' +
-    '<button type="button" class="gostart" id="runStart" data-act="runstart">Пуск</button>' +
-    '<button type="button" class="gopauses" id="runPause" data-act="runpause">Пауза</button>' +
-    '<button type="button" class="gostop" data-act="runreset">Сброс</button>' +
+    '<button type="button" class="goreplay" id="runReplay" data-act="runreplay">Повтор</button>' +
     '</div>' +
     '<div class="runcard"><b>Чек-лист перед рабочим ходом</b>' +
     '<ul class="runcheck">' +
@@ -15949,14 +15882,10 @@ function mountRun(parent) {
     '<button type="button" data-tab="shop">Открыть переходы</button>' +
     '<button type="button" data-tab="gcode">Открыть УП</button>' +
     '</div>' +
-    '<div class="shopnav">' +
-    '<div class="shopnext" id="runNext"></div>' +
-    '<button type="button" data-act="runprev">Предыдущий</button>' +
-    '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
-    '<button type="button" id="runAuto" data-act="runauto">Авто</button>' +
-    '</div>';
+    '<div class="shopnext" id="runNext"></div>';
   parent.appendChild(wrap);
   paintRun();
+  if (runCards().length) startRunAnim();
   requestAnimationFrame(() => paintRun());
 }
 

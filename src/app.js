@@ -1650,31 +1650,8 @@ function onAct(act, btn) {
     setTab('gost');
     return;
   }
-  if (act === 'runstart') {
-    startRunAnim();
-    return;
-  }
-  if (act === 'runpause') {
-    stopRunAnim();
-    paintRun();
-    return;
-  }
-  if (act === 'runreset') {
-    stopRunAnim();
-    runUi.u = 0;
-    runUi.done = false;
-    paintRun();
-    return;
-  }
-  if (act === 'runprev' || act === 'runnext') {
-    runUi.auto = false;
-    goRun(act === 'runprev' ? runUi.i - 1 : runUi.i + 1, false);
-    return;
-  }
-  if (act === 'runauto') {
-    runUi.auto = !runUi.auto;
-    if (runUi.auto && !runUi.playing) startRunAnim();
-    else paintRun();
+  if (act === 'runreplay') {
+    goRun(runUi.i, true);
     return;
   }
   if (act === 'gostpage') {
@@ -2113,10 +2090,8 @@ function paintRunReadout() {
     state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done ? 'ГОТОВО' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
     state.style.color = !ready ? '' : runUi.playing ? '#ff9f0a' : runUi.done ? '#7ddea0' : runUi.u > 0 ? '#ffd60a' : '#7ddea0';
   }
-  const go = document.getElementById('runStart');
-  if (go) go.disabled = !ready || runUi.playing;
-  const pause = document.getElementById('runPause');
-  if (pause) pause.disabled = !runUi.playing;
+  const replay = document.getElementById('runReplay');
+  if (replay) replay.disabled = !ready;
   const bar = document.getElementById('runProgress');
   if (bar) {
     const total = Math.max(1, runCards().length);
@@ -2148,11 +2123,6 @@ function paintRun() {
     const follow = cards[runUi.i + 1];
     next.textContent = follow ? 'Следующий: ' + follow.title : cards.length ? 'Последний переход' : '';
   }
-  const auto = document.getElementById('runAuto');
-  if (auto) {
-    auto.textContent = runUi.auto ? 'Стоп' : 'Авто';
-    auto.classList.toggle('on', runUi.auto);
-  }
   paintRunReadout();
   const canvas = document.getElementById('runSimView');
   if (canvas) drawRunScene(canvas, currentRunScene());
@@ -2182,15 +2152,11 @@ function loopRun(ts) {
     runUi.playing = false;
     runUi.done = true;
     paintRun();
-    if (runUi.auto) {
-      runAutoTid = setTimeout(() => {
-        if (!runUi.auto) return;
-        const total = runCards().length;
-        if (runUi.i < total - 1) goRun(runUi.i + 1, true);
-        else runUi.auto = false;
-        paintRun();
-      }, 700);
-    }
+    runAutoTid = setTimeout(() => {
+      const total = runCards().length;
+      if (runUi.i < total - 1) goRun(runUi.i + 1, true);
+      else paintRun();
+    }, 700);
     return;
   }
   paintRun();
@@ -2241,9 +2207,7 @@ function mountRun(parent) {
     '<div class="dro"><div><span>X, диаметр</span><b id="runX">0,000</b></div><div><span>Z, мм</span><b id="runZ">0,000</b></div></div>' +
     '<div class="runmodes"><div><span>n, об/мин</span><b id="runN">—</b></div><div><span>S, мм/об</span><b id="runS">—</b></div><div><span>t, мм</span><b id="runT">—</b></div></div>' +
     '<div class="runbtns">' +
-    '<button type="button" class="gostart" id="runStart" data-act="runstart">Пуск</button>' +
-    '<button type="button" class="gopauses" id="runPause" data-act="runpause">Пауза</button>' +
-    '<button type="button" class="gostop" data-act="runreset">Сброс</button>' +
+    '<button type="button" class="goreplay" id="runReplay" data-act="runreplay">Повтор</button>' +
     '</div>' +
     '<div class="runcard"><b>Чек-лист перед рабочим ходом</b>' +
     '<ul class="runcheck">' +
@@ -2258,14 +2222,10 @@ function mountRun(parent) {
     '<button type="button" data-tab="shop">Открыть переходы</button>' +
     '<button type="button" data-tab="gcode">Открыть УП</button>' +
     '</div>' +
-    '<div class="shopnav">' +
-    '<div class="shopnext" id="runNext"></div>' +
-    '<button type="button" data-act="runprev">Предыдущий</button>' +
-    '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
-    '<button type="button" id="runAuto" data-act="runauto">Авто</button>' +
-    '</div>';
+    '<div class="shopnext" id="runNext"></div>';
   parent.appendChild(wrap);
   paintRun();
+  if (runCards().length) startRunAnim();
   requestAnimationFrame(() => paintRun());
 }
 

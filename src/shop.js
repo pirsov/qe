@@ -594,7 +594,6 @@ function turnCards(ctx, finish, allow) {
     const atChuck = far === (ctx.free ? 0 : steps.length - 1);
     const neckLd = finish && s.d > 0 && len > 0 ? len / s.d : 0;
     const slender = finish && s.d > 0 && s.d <= 12 && neckLd >= 5.5;
-    if (s.d < dBig - 0.05) lunetCard(ctx, finish ? 0 : allow, slender);
 
     const rm = modeOf(ctx, from, 'rough');
     const fm = finish ? modeOf(ctx, target, 'finish') : rm;
@@ -646,7 +645,7 @@ function turnCards(ctx, finish, allow) {
           dia(s.d) +
           ' с L/D ' +
           smartFmt(Math.round(neckLd * 10) / 10) +
-          ': точить с люнетом или при поджатом центре, глубина прохода не более 0,2 мм.' +
+          ': точить при поджатом центре, глубина прохода не более 0,2 мм.' +
           (fm.n >= 1600 ? ' ' + smartFmt(fm.n) + ' об/мин — ступень коробки; держать её только если шпиндель работает спокойно.' : '');
       }
     }
@@ -897,9 +896,7 @@ function cutStubBeforeHeat(ctx) {
     title: 'Переустановить деталь вторым торцом к задней бабке',
     size: 'база ' + dia(ctx.cur[base]),
     line:
-      'Отвести центр' +
-      (ctx.lunetOn ? ', снять люнет' : '') +
-      ', раскрепить деталь и развернуть. ' +
+      'Отвести центр, раскрепить деталь и развернуть. ' +
       machinedClampText(ctx.cur[base], grip) +
       ' Технологический припуск ' +
       smartFmt(bar.stub) +
@@ -963,9 +960,7 @@ function secondEnd(ctx) {
     title: 'Переустановить деталь вторым торцом к задней бабке',
     size: 'база ' + dia(ctx.cur[base]),
     line:
-      'Отвести центр' +
-      (ctx.lunetOn ? ', снять люнет' : '') +
-      ', раскрепить деталь и развернуть. ' +
+      'Отвести центр, раскрепить деталь и развернуть. ' +
       machinedClampText(ctx.cur[base], grip) +
       ' Тонкие ступени за кулачками не зажимать.',
     tool: machinedClampTool(),
@@ -1040,9 +1035,8 @@ function faceCenterEnd(ctx) {
       dia(d) +
       (neckL > 0 ? ' длиной ' + smartFmt(neckL) + ' мм' : '') +
       ' остаётся на опоре.' +
-      (ld >= 4 ? ' Без опоры L/D ' + smartFmt(Math.round(ld * 10) / 10) + ': торец на весу даёт отжим и вибрацию.' : '') +
-      ' Если полуцентра нет — подвести подвижный люнет к готовой шейке.',
-    tool: 'полуцентр или центр с выточкой; при отсутствии — люнет подвижный',
+      (ld >= 4 ? ' Без опоры L/D ' + smartFmt(Math.round(ld * 10) / 10) + ': торец на весу даёт отжим и вибрацию.' : ''),
+    tool: 'полуцентр или центр с выточкой',
     check: 'центр без осевого зазора, биение шейки не более 0,05 мм',
     note: 'Бурт снимают в том же установе, где точили шейку: деталь не переворачивают.',
     x: { half: true, ld },

@@ -159,12 +159,10 @@ test('канавка, фаска, потом резьба; резьба не б�
   assert.ok(cards.find((c) => c.kind === 'thread').n <= 200);
 });
 
-test('люнет только на нежёстком валу', () => {
+test('в карте токаря нет отдельного перехода люнета', () => {
   assert.ok(!kinds(turner(shaftOf([{ d: 40, len: 60 }, { d: 30, len: 40 }]))).includes('lunet'));
-  assert.ok(kinds(turner(shaftOf([{ d: 20, len: 100 }, { d: 14, len: 250 }]))).includes('lunet'));
-  const cards = turner(exampleShaft130());
-  const at = kinds(cards).indexOf('lunet');
-  assert.ok(at > kinds(cards).indexOf('remount'), 'на черновой вал ещё жёсткий');
+  assert.ok(!kinds(turner(shaftOf([{ d: 20, len: 100 }, { d: 14, len: 250 }]))).includes('lunet'));
+  assert.ok(!kinds(turner(exampleShaft130())).includes('lunet'));
 });
 
 test('паспорт Иж 1И611П: обороты и подачи из ряда', () => {
@@ -319,7 +317,7 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   assert.match(fin.note, /Ra 0,5 получается только при расточенных кулачках/);
   const finNeck = cards.find((c) => /Ø10,5/.test(c.title) && c.kind === 'turn');
   assert.match(finNeck.line, /угол острый/);
-  assert.match(finNeck.line, /люнетом/);
+  assert.match(finNeck.line, /поджатом центре/);
   assert.ok(finNeck.cuts.every((x) => x.t <= 0.25), JSON.stringify(finNeck.cuts));
   assert.ok(finNeck.n <= 1600);
   assert.match(finNeck.tool, /Т15К6/);
@@ -330,7 +328,7 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   assert.match(remount.line, /притереть/);
   assert.doesNotMatch(cards.map((c) => c.line + c.tool).join(' '), /сырых кулачках или/);
   assert.ok(cards.find((c) => c.kind === 'align'));
-  assert.ok(cards.find((c) => c.kind === 'lunet'));
+  assert.ok(!cards.find((c) => c.kind === 'lunet'));
   assert.ok(cards.find((c) => c.kind === 'halfcenter'));
   assert.ok(cards.findIndex((c) => c.kind === 'halfcenter') < cards.findIndex((c) => c.title === 'Снять бурт у центра'));
   const stubCard = cards[stub];

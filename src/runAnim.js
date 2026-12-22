@@ -280,14 +280,6 @@ export function applyRunCard(scene, card, u, geom) {
     scene.spin = 0.3 + t * 6;
     return scene;
   }
-  if (kind === 'lunet') {
-    scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
-    scene.center = Math.max(scene.center, 1);
-    scene.lunet = t;
-    setTool(scene, scene.stockD + 8, faceNow(scene, geom) - (geom.work || 40) * 0.45, 'idle');
-    return scene;
-  }
   if (kind === 'turn') {
     scene.out = 0;
     scene.jaws = 1;
@@ -781,21 +773,6 @@ export function drawRunScene(canvas, scene) {
   ctx.restore();
 
   drawCenter(ctx, Xz(zFace), cy, chuckRight ? -1 : 1, scene.center || 0, scene.half);
-
-  if (scene.lunet > 0.02) {
-    const z = zChuck + shown * 0.55;
-    const gap = mix(16, rMax * scaleR + 1.5, scene.lunet);
-    ctx.fillStyle = '#355242';
-    ctx.fillRect(Xz(z) - 6, cy - gap - 14, 12, 12);
-    ctx.fillRect(Xz(z) - 6, cy + gap + 2, 12, 12);
-    ctx.beginPath();
-    ctx.arc(Xz(z), cy - gap, 4.2, 0, Math.PI * 2);
-    ctx.arc(Xz(z), cy + gap, 4.2, 0, Math.PI * 2);
-    ctx.fillStyle = '#e4dece';
-    ctx.fill();
-    ctx.strokeStyle = '#24382c';
-    ctx.stroke();
-  }
 
   if (scene.gauge > 0.02 && scene.tool) {
     const x = Xz(scene.tool.z);
