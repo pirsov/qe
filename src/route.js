@@ -1,6 +1,6 @@
 // Маршрут изготовления: операции 005, 010, 015… Термичку и прочее вставляют между.
 
-import { smartFmt } from './model.js';
+import { smartFmt, suggestBarDiameter } from './model.js';
 import { metalById } from './metals.js';
 import { threadLabel } from './threads.js';
 
@@ -363,8 +363,7 @@ export function makeHeatOp(part, metal, heat) {
 
 function stockD(geom, allow) {
   if (!(geom && geom.Dmax > 0)) return 0;
-  const extra = 2 * (allow && allow.rough ? allow.rough : 1) + 1;
-  return Math.ceil(geom.Dmax + Math.max(3, extra));
+  return suggestBarDiameter(geom.Dmax, allow && allow.rough);
 }
 
 function stockL(geom) {

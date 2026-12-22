@@ -620,7 +620,15 @@ function subtitle(solved) {
       bits.push('поле Ø ' + smartFmt(st.dLimits.min) + '…' + smartFmt(st.dLimits.max));
       if (Math.abs(st.dLimits.mid - st.dLimits.nom) >= 0.005) bits.push('держать ' + smartFmt(st.dLimits.mid));
     }
-    if (st.stockSide > 0) bits.push('снять ' + smartFmt(st.stockSide) + ' на сторону — вводить не нужно');
+    if (st.stockSide > 0) {
+      bits.push(
+        'снять ' +
+          smartFmt(st.stockSide) +
+          ' на сторону' +
+          (solved.stockD > 0 ? ' с Ø' + smartFmt(solved.stockD) : '') +
+          ' — вводить не нужно'
+      );
+    }
     if (st.lenSource === 'rest' && st.lenLimits) {
       bits.push('остаток ' + smartFmt(st.len) + ', держать ' + smartFmt(st.lenLimits.mid));
     } else if (s.lenComputed && st.len != null) {

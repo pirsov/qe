@@ -35,6 +35,14 @@ export function inferDec(n) {
   return 3;
 }
 
+// Пруток под наибольший Ø: припуск с двух сторон и запас на биение, не меньше 3 мм по диаметру.
+export function suggestBarDiameter(dMax, roughAllow) {
+  if (!(dMax > 0) || !Number.isFinite(Number(dMax))) return 0;
+  const rough = roughAllow > 0 ? Number(roughAllow) : 1;
+  const extra = 2 * rough + 1;
+  return Math.ceil(Number(dMax) + Math.max(3, extra));
+}
+
 function gostChamfer(d) {
   if (d == null || !(d > 0)) return 1;
   if (d <= 3) return 0.2;
@@ -1142,9 +1150,20 @@ export function solve(part) {
     if (s.d == null || !Number.isFinite(Number(s.d))) continue;
     if (stockD == null || toUm(s.d) > toUm(stockD)) stockD = s.d;
   }
+  const partMax = stockD;
+  const refBlank = partMax != null && steps.some((s) => s.ref && s.d != null && toUm(s.d) === toUm(partMax));
   const barD = part.settings && part.settings.barD > 0 ? Number(part.settings.barD) : null;
   const barL = part.settings && part.settings.barL > 0 ? Number(part.settings.barL) : null;
+  let barAuto = false;
   if (barD > 0 && (stockD == null || toUm(barD) > toUm(stockD))) stockD = barD;
+  else if (!(barD > 0) && !refBlank && stockD != null) {
+    // Пока пруток не вписан, съём считают от того же автоØ, что стоит в поле «Заготовка».
+    const sug = suggestBarDiameter(stockD, 1);
+    if (sug > stockD) {
+      stockD = sug;
+      barAuto = true;
+    }
+  }
   if (barD > 0 && stockD != null && toUm(barD) + 20 < toUm(stockD)) {
     issues.push({
       level: 'warn',
@@ -1242,6 +1261,15 @@ export function solve(part) {
           smartFmt(barD) +
           (barL > 0 ? ' × ' + smartFmt(barL) : '') +
           '. Съём на Ø считается от него.',
+      });
+    } else if (barAuto) {
+      issues.push({
+        level: 'info',
+        code: 'bar-auto',
+        text:
+          'Пруток авто Ø' +
+          smartFmt(stockD) +
+          '. Съём на Ø считается от него, не от перепада ступеней. Если пруток другой — впиши заготовку в Техн.',
       });
     } else if (steps.some((s) => s.d != null && !s.ref && toUm(s.d) === toUm(stockD))) {
       issues.push({

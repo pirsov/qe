@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill, putFillet, filletShoulderIndex } from '../src/model.js';
+import { exampleFromPhoto, solve, fitTol, itMm, smartFmt, emptyPart, newStep, chamferFromDims, holeForStep, newGroove, grooveSpan, grooveChamferDraft, turnDown, resolveCut, sigmaFromInput, sigmaToInput, spanOf, optimalCut, workFlex, feedForRa, raUmFromFeed, raWill, putFillet, filletShoulderIndex, suggestBarDiameter, syncBackCenter } from '../src/model.js';
 import { buildGcode, finishMoves, gcodeHazards } from '../src/gcode.js';
 import { buildCutPlan, freshStock, runAll, planDurations, createPlayer, simLayout } from '../src/sim.js';
 
@@ -49,6 +49,35 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   const rest = solved.issues.find((i) => i.code === 'rest');
   assert.match(rest.text, /44,8/);
   assert.match(rest.text, /На чертеже этой длины нет/);
+});
+
+test('автопруток: съём на сторону от Ø22, не от перепада ступеней 4 мм', () => {
+  assert.equal(suggestBarDiameter(18.5, 0.6), 22);
+  const p = emptyPart();
+  p.settings.metal = 'st45';
+  const a = newStep(p);
+  a.d = 18.5;
+  a.len = 56;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 10.5;
+  b.lenMode = 'rest';
+  p.steps.push(a, b);
+  p.overall = { len: 140, lenDec: 0 };
+  syncBackCenter(p);
+  const auto = solve(p);
+  assert.equal(auto.stockD, 22);
+  assert.equal(auto.steps[0].stockSide, 1.75);
+  assert.equal(auto.steps[1].stockSide, 5.75);
+  assert.notEqual(auto.steps[1].stockSide, 4);
+  assert.ok(auto.issues.some((i) => i.code === 'bar-auto'));
+  assert.match(auto.issues.find((i) => i.code === 'stock' && /Ø10,5/.test(i.text)).text, /с Ø22/);
+  p.settings.barD = 22;
+  p.settings.barL = 152;
+  const set = solve(p);
+  assert.equal(set.stockD, 22);
+  assert.equal(set.steps[1].stockSide, 5.75);
+  assert.ok(set.issues.some((i) => i.code === 'bar-set'));
 });
 
 test('остаток не требуют вводить, пока нет общей длины', () => {

@@ -355,6 +355,40 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   assert.ok(cards.filter((c) => c.n > 0 && c.kind !== 'center').every((c) => c.n < 2000));
 });
 
+test('вал Ø18,5×140: баланс 152, черновая шейка не от перепада 4 мм', () => {
+  const p = emptyPart();
+  p.settings.metal = 'st45';
+  p.settings.cutMode = 'auto';
+  const a = newStep(p);
+  a.d = 18.5;
+  a.len = 56;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 10.5;
+  b.lenMode = 'rest';
+  p.steps.push(a, b);
+  p.overall = { len: 140, lenDec: 0 };
+  syncBackCenter(p);
+  const job = shopJob(p);
+  assert.equal(job.bar.d, 22);
+  assert.equal(job.bar.len, 152);
+  assert.equal(job.bar.budget, 152);
+  assert.equal(job.bar.faceT + job.bar.stub + job.bar.centerFace + job.bar.partL, 152);
+  assert.equal(job.bar.stub, 6.4);
+  const cards = turner(p);
+  const roughBig = cards.find((c) => c.title === 'Точить Ø19,7 начерно');
+  const roughNeck = cards.find((c) => c.title === 'Точить Ø11,7 начерно');
+  assert.equal(roughBig.cuts[0].from, 22);
+  assert.equal(roughBig.cuts.at(-1).to, 19.7);
+  assert.equal(roughNeck.cuts[0].from, 19.7);
+  assert.equal(roughNeck.cuts.at(-1).to, 11.7);
+  assert.ok(roughNeck.cuts.length >= 3);
+  const pull = cards.find((c) => c.kind === 'pull');
+  assert.match(pull.line, /144,6/);
+  assert.match(pull.line, /6,4/);
+  assert.ok(job.time.lathe > 20 && job.time.lathe < 28);
+});
+
 test('фаска не под 45° — не резцом φ = 45°', () => {
   const c = turner(shaftOf([{ d: 30, len: 50, chamfer: { c: 2, ang: 30 } }])).find((x) => x.kind === 'chamfer');
   assert.doesNotMatch(c.tool, /φ = 45/);
