@@ -696,6 +696,8 @@ function turnCards(ctx, finish, allow) {
       aux: 0.3,
       len,
       x: {
+        a,
+        b,
         atChuck,
         allow: r2((target - hold) / 2),
         heatNext: !finish && ctx.heatAfterRough,
