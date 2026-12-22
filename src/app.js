@@ -67,6 +67,7 @@ import {
 } from './threads.js';
 import { buildGcode, gcodeHazards } from './gcode.js';
 import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
+import { sceneAtStep, actionDuration, drawRunScene } from './runAnim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
@@ -1650,30 +1651,30 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'runstart') {
-    if (!simPlayer) resetSim();
-    if (!simPlayer || !simPlayer.plan || !simPlayer.plan.ok) {
-      paintRun();
-      return;
-    }
-    toggleSim();
-    paintRun();
+    startRunAnim();
     return;
   }
   if (act === 'runpause') {
-    stopSim();
-    paintSim();
+    stopRunAnim();
+    paintRun();
     return;
   }
   if (act === 'runreset') {
-    resetSim();
+    stopRunAnim();
+    runUi.u = 0;
+    runUi.done = false;
     paintRun();
     return;
   }
   if (act === 'runprev' || act === 'runnext') {
-    const { total } = currentShopCard();
-    if (act === 'runprev') runUi.i = Math.max(0, runUi.i - 1);
-    else runUi.i = Math.min(Math.max(0, total - 1), runUi.i + 1);
-    paintRun();
+    runUi.auto = false;
+    goRun(act === 'runprev' ? runUi.i - 1 : runUi.i + 1, false);
+    return;
+  }
+  if (act === 'runauto') {
+    runUi.auto = !runUi.auto;
+    if (runUi.auto && !runUi.playing) startRunAnim();
+    else paintRun();
     return;
   }
   if (act === 'gostpage') {
@@ -1714,8 +1715,6 @@ function paintSim() {
   const opt = { playing: simPlayer.playing, spin: simPlayer.spin };
   const canvas = document.getElementById('simView');
   if (canvas) drawSim(canvas, simPlayer.plan, simPlayer.stock, opt);
-  const runCanvas = document.getElementById('runSimView');
-  if (runCanvas) drawSim(runCanvas, simPlayer.plan, simPlayer.stock, opt);
   paintRunReadout();
   const st = document.getElementById('simStatus');
   if (st) {
@@ -1801,6 +1800,7 @@ function paintTabs() {
 
 function closeSheet() {
   haltShopAuto();
+  stopRunAnim();
   stopSim();
   simPlayer = null;
   sheet = null;
@@ -2074,7 +2074,10 @@ function paintSub() {
   else if (sub === 'stock') mountStockPane(pane);
 }
 
-let runUi = { i: 0 };
+let runUi = { i: 0, u: 0, playing: false, done: false, auto: false };
+let runRaf = 0;
+let runLastTs = 0;
+let runAutoTid = 0;
 
 function currentShopCard() {
   const job = shopJob(part, 'turner');
@@ -2084,24 +2087,41 @@ function currentShopCard() {
   return { job, card: mine[i], n: i + 1, total: mine.length };
 }
 
+function runCards() {
+  const job = shopJob(part, 'turner');
+  return (job && job.mine) || [];
+}
+
+function currentRunScene() {
+  const cards = runCards();
+  if (!cards.length) return null;
+  return sceneAtStep(part, cards, runUi.i, runUi.u);
+}
+
 function paintRunReadout() {
   const xEl = document.getElementById('runX');
   if (!xEl) return;
-  const tool = simPlayer && simPlayer.stock && simPlayer.stock.tool ? simPlayer.stock.tool : null;
+  const scene = currentRunScene();
+  const tool = scene && scene.tool ? scene.tool : null;
   const x = tool && tool.x != null ? tool.x : 0;
   const z = tool && tool.z != null ? tool.z : 0;
   xEl.textContent = x.toFixed(3).replace('.', ',');
   document.getElementById('runZ').textContent = z.toFixed(3).replace('.', ',');
   const state = document.getElementById('runState');
-  const ready = !!(simPlayer && simPlayer.plan && simPlayer.plan.ok);
-  const idle = ready && !simPlayer.playing && !simPlayer.done && simPlayer.i === 0 && !(simPlayer.t > 0);
+  const ready = runCards().length > 0;
   if (state) {
-    state.textContent = !ready ? 'НЕТ КОНТУРА' : simPlayer.playing ? 'ХОД' : simPlayer.done ? 'ГОТОВО' : idle ? 'ГОТОВ' : 'ПАУЗА';
+    state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done ? 'ГОТОВО' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
+    state.style.color = !ready ? '' : runUi.playing ? '#ff9f0a' : runUi.done ? '#7ddea0' : runUi.u > 0 ? '#ffd60a' : '#7ddea0';
   }
   const go = document.getElementById('runStart');
-  if (go) {
-    go.textContent = simPlayer && simPlayer.playing ? 'Пауза' : 'Пуск';
-    go.disabled = !ready;
+  if (go) go.disabled = !ready || runUi.playing;
+  const pause = document.getElementById('runPause');
+  if (pause) pause.disabled = !runUi.playing;
+  const bar = document.getElementById('runProgress');
+  if (bar) {
+    const total = Math.max(1, runCards().length);
+    const frac = (runUi.i + (runUi.done ? 1 : runUi.u)) / total;
+    bar.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
   }
 }
 
@@ -2110,54 +2130,141 @@ function paintRun() {
   if (!head) return;
   const { job, card, n, total } = currentShopCard();
   head.textContent =
+    'Режим «Точить» · ' +
     (job.metal && job.metal.name ? job.metal.name : 'Сталь') +
     ' · ' +
-    (job.machine || '') +
-    (total ? ' · переход ' + n + ' из ' + total : '');
+    (job.machine || '1И611П');
+  const count = document.getElementById('runCount');
+  if (count) count.textContent = total ? 'Переход ' + n + ' из ' + total : 'Нет переходов';
   document.getElementById('runTitle').textContent = card ? card.title : 'Нет размеров детали';
   document.getElementById('runN').textContent = card && card.n > 0 ? String(card.n) : '—';
   document.getElementById('runS').textContent = card && card.s > 0 ? smartFmt(card.s) : '—';
   document.getElementById('runT').textContent = card && card.t > 0 ? smartFmt(card.t) : '—';
   const line = document.getElementById('runLine');
-  if (line) {
-    if (simPlayer && simPlayer.plan && !simPlayer.plan.ok) line.textContent = simPlayer.plan.note || 'Сначала наберите деталь на вкладке Деталь.';
-    else line.textContent = card ? card.line : 'Сначала наберите деталь на вкладке Деталь.';
+  if (line) line.textContent = card ? card.line : 'Сначала наберите деталь на вкладке Деталь.';
+  const next = document.getElementById('runNext');
+  if (next) {
+    const cards = runCards();
+    const follow = cards[runUi.i + 1];
+    next.textContent = follow ? 'Следующий: ' + follow.title : cards.length ? 'Последний переход' : '';
+  }
+  const auto = document.getElementById('runAuto');
+  if (auto) {
+    auto.textContent = runUi.auto ? 'Стоп' : 'Авто';
+    auto.classList.toggle('on', runUi.auto);
   }
   paintRunReadout();
-  paintSim();
+  const canvas = document.getElementById('runSimView');
+  if (canvas) drawRunScene(canvas, currentRunScene());
+}
+
+function stopRunAnim() {
+  if (runRaf) cancelAnimationFrame(runRaf);
+  runRaf = 0;
+  runLastTs = 0;
+  runUi.playing = false;
+  clearTimeout(runAutoTid);
+  runAutoTid = 0;
+}
+
+function loopRun(ts) {
+  runRaf = 0;
+  if (!runUi.playing) {
+    paintRun();
+    return;
+  }
+  const dt = runLastTs ? Math.min(48, ts - runLastTs) : 16;
+  runLastTs = ts;
+  const card = runCards()[runUi.i];
+  const dur = actionDuration(card);
+  runUi.u = Math.min(1, runUi.u + dt / dur);
+  if (runUi.u >= 1) {
+    runUi.playing = false;
+    runUi.done = true;
+    paintRun();
+    if (runUi.auto) {
+      runAutoTid = setTimeout(() => {
+        if (!runUi.auto) return;
+        const total = runCards().length;
+        if (runUi.i < total - 1) goRun(runUi.i + 1, true);
+        else runUi.auto = false;
+        paintRun();
+      }, 700);
+    }
+    return;
+  }
+  paintRun();
+  runRaf = requestAnimationFrame(loopRun);
+}
+
+function startRunAnim() {
+  if (!runCards().length) {
+    paintRun();
+    return;
+  }
+  if (runUi.done) {
+    runUi.u = 0;
+    runUi.done = false;
+  }
+  runUi.playing = true;
+  runLastTs = 0;
+  if (runRaf) cancelAnimationFrame(runRaf);
+  runRaf = requestAnimationFrame(loopRun);
+}
+
+function goRun(i, play) {
+  stopRunAnim();
+  const total = runCards().length;
+  runUi.i = Math.max(0, Math.min(Math.max(0, total - 1), i));
+  runUi.u = 0;
+  runUi.done = false;
+  paintRun();
+  const body = document.getElementById('sheetBody');
+  if (body) body.scrollTop = 0;
+  if (play) startRunAnim();
 }
 
 function mountRun(parent) {
+  stopRunAnim();
   runUi.i = 0;
+  runUi.u = 0;
+  runUi.done = false;
+  runUi.auto = false;
   const wrap = document.createElement('div');
   wrap.id = 'runRoot';
   wrap.innerHTML =
-    '<div class="runhead" id="runHead"></div>' +
+    '<div class="runmeta" id="runHead"></div>' +
+    '<div class="runtopline"><span id="runCount"></span><b id="runState">ГОТОВ</b></div>' +
     '<div class="runtitle" id="runTitle"></div>' +
-    '<div class="runhead" id="runState">ГОТОВ</div>' +
+    '<div class="runprogress"><i id="runProgress"></i></div>' +
     '<div id="simBox"><canvas id="runSimView"></canvas></div>' +
     '<div class="dro"><div><span>X, диаметр</span><b id="runX">0,000</b></div><div><span>Z, мм</span><b id="runZ">0,000</b></div></div>' +
     '<div class="runmodes"><div><span>n, об/мин</span><b id="runN">—</b></div><div><span>S, мм/об</span><b id="runS">—</b></div><div><span>t, мм</span><b id="runT">—</b></div></div>' +
-    '<p class="runnote" id="runLine"></p>' +
+    '<div class="runbtns">' +
+    '<button type="button" class="gostart" id="runStart" data-act="runstart">Пуск</button>' +
+    '<button type="button" class="gopauses" id="runPause" data-act="runpause">Пауза</button>' +
+    '<button type="button" class="gostop" data-act="runreset">Сброс</button>' +
+    '</div>' +
+    '<div class="runcard"><b>Чек-лист перед рабочим ходом</b>' +
     '<ul class="runcheck">' +
     '<li>Выбрать люфт винта подачей в рабочую сторону и поджать каретку.</li>' +
     '<li>Проверить стопорение пиноли задней бабки.</li>' +
     '<li>Включить СОЖ. Сливную стружку ломать отводом резца.</li>' +
     '<li>Намотанную стружку снимать крючком при остановленном шпинделе.</li>' +
     '<li>Проверить биение и соосность индикатором ИЧ-10.</li>' +
-    '</ul>' +
-    '<p class="runnote">Координаты и контур — имитация по программе. На 1И611П размер ведут по лимбу и карте переходов.</p>' +
-    '<div class="runbtns">' +
-    '<button type="button" class="go" id="runStart" data-act="runstart">Пуск</button>' +
-    '<button type="button" data-act="runreset">Сброс</button>' +
+    '</ul></div>' +
+    '<p class="runnote" id="runLine"></p>' +
+    '<div class="runlinks">' +
+    '<button type="button" data-tab="shop">Открыть переходы</button>' +
+    '<button type="button" data-tab="gcode">Открыть УП</button>' +
     '</div>' +
     '<div class="shopnav">' +
+    '<div class="shopnext" id="runNext"></div>' +
     '<button type="button" data-act="runprev">Предыдущий</button>' +
     '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
-    '<button type="button" data-tab="shop">Переходы</button>' +
+    '<button type="button" id="runAuto" data-act="runauto">Авто</button>' +
     '</div>';
   parent.appendChild(wrap);
-  if (!simPlayer) resetSim();
   paintRun();
   requestAnimationFrame(() => paintRun());
 }

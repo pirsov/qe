@@ -17,6 +17,7 @@ const files = [
   'src/gost.js',
   'src/gcode.js',
   'src/sim.js',
+  'src/runAnim.js',
   'src/draw.js',
   'src/drawGost.js',
   'src/charset.js',

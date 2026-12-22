@@ -171,11 +171,29 @@
   .runmodes div { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
   .runmodes span { display: block; color: var(--muted); font-size: 11px; }
   .runmodes b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .runbtns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin: 8px 0 12px; }
-  .runbtns button { height: 44px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; }
-  .runbtns .go { background: var(--accent); color: #1a1204; }
+  .runmeta { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 2px 0 6px; }
+  .runtopline { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .runtopline b { font-size: 13px; font-weight: 800; }
+  .runprogress { height: 8px; background: #1c232d; border-radius: 999px; overflow: hidden; margin: 8px 0; }
+  .runprogress > i { display: block; height: 100%; width: 0; background: var(--accent); }
+  .runbtns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+  .runbtns button { height: 46px; border: none; border-radius: 12px; font-size: 14px; font-weight: 800; }
+  .runbtns .gostart { background: #22c55e; color: #06130a; }
+  .runbtns .gopauses { background: #fbbf24; color: #1a1300; }
+  .runbtns .gostop { background: #ef4444; color: #fff; }
   .runbtns button:disabled { opacity: 0.4; }
-  .runbtns button:not(.go) { background: var(--panel2); color: var(--txt); }
+  .runcard { background: var(--panel); border-radius: 12px; padding: 10px 12px 4px; margin: 4px 0 8px; }
+  .runcard b { font-size: 14px; }
+  .runlinks { display: flex; gap: 8px; margin: 8px 0 4px; }
+  .runlinks button {
+    flex: 1;
+    height: 36px;
+    border: none;
+    border-radius: 10px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 13px;
+  }
   .runcheck { margin: 8px 0 0; padding-left: 18px; color: #d7dae0; font-size: 13px; line-height: 1.45; }
   .runnote { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 8px 0 0; }
   .stockcard { background: var(--panel2); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
@@ -304,7 +322,7 @@
     margin: 4px 0 8px;
   }
   #runRoot { padding-bottom: 8px; }
-  #runRoot #simBox { height: 148px; min-height: 132px; }
+  #runRoot #simBox { height: 176px; min-height: 156px; }
   #runRoot .shopnav {
     position: static;
     margin: 12px 0 0;
