@@ -10,6 +10,8 @@
 Внутри основания 17 мм (дно 2 мм). Крышка — коробка: стенки 2 мм, внутри 8 мм.
 Кромка, которая ложится на стол, скруглена на 2 мм и снаружи, и изнутри.
 Скругление сделано до петель и защёлки, поэтому STL остаётся одной замкнутой сеткой.
+Усиления петель стоят в стенке. Крышку держит язычок в пазу наружного пояска,
+полость изнутри свободная.
 
 Механизм открывания
   • Петля по задней длинной стороне: три узла, ось — печатный штифт.
@@ -51,6 +53,15 @@ LID_H = 10.0  # высота крышки
 LID_T = 2.0  # крыша и стенки крышки
 LID_GAP = 0.15  # зазор в стыке, чтобы крышка села до конца
 EDGE_R = 2.0  # скругление кромки, которая ложится на стол
+
+# Посадка крышки в стенке, полость остаётся свободной.
+TONGUE_T = 1.2
+TONGUE_H = 2.2
+FIT = 0.30
+LIP_T = 1.4
+GROOVE_OUT = FIT + TONGUE_T + FIT  # 1.8
+RIM_OUT = GROOVE_OUT + LIP_T  # 3.2
+RIM_H = 3.4
 
 # --- петля ------------------------------------------------------------------
 LABEL = "MK 0-25"
@@ -227,7 +238,112 @@ def make_base():
         RIB_X,
     )
     body = body.union(rib).cut(pocket).cut(chamfer)
+    body = body.union(_base_rim())
+    groove = _cut_back_rim(_groove_cut(BASE_H), BASE_H - TONGUE_H - 0.6, TONGUE_H + 1.2)
+    body = body.cut(groove)
     return body
+
+
+def _ring(length, width, height, radius, z):
+    return _rounded_box(length, width, height, radius).translate((0, 0, z))
+
+
+def _cut_rim_gaps(shape, z0, height):
+    """Проёмы в пояске стенки: сзади под петли, спереди под защёлку."""
+    back = OUTER_W / 2
+    front = -OUTER_W / 2
+    for center in STATION_CENTERS:
+        gap = (
+            cq.Workplane("XY")
+            .box(STATION + 2.4, RIM_OUT + 3.0, height, centered=(True, False, False))
+            .translate((center, back - 0.2, z0))
+        )
+        shape = shape.cut(gap)
+    latch_gap = (
+        cq.Workplane("XY")
+        .box(RIB_X * 2 + 8.0, RIM_OUT + 3.0, height, centered=(True, False, False))
+        .translate((0, front - RIM_OUT - 2.8, z0))
+    )
+    return shape.cut(latch_gap)
+
+
+def _base_rim():
+    """Наружный поясок. Паз под язычок крышки режется отдельно."""
+    rim = _ring(
+        OUTER_L + 2 * RIM_OUT,
+        OUTER_W + 2 * RIM_OUT,
+        RIM_H,
+        CORNER_R + RIM_OUT,
+        BASE_H - RIM_H,
+    )
+    # Поясок заходит в стенку на 0,4 мм, иначе он не срастается с корпусом.
+    inner = _ring(OUTER_L - 0.8, OUTER_W - 0.8, RIM_H + 0.4, max(CORNER_R - 0.4, 1.0), BASE_H - RIM_H - 0.2)
+    rim = rim.cut(inner)
+    rim = _cut_rim_gaps(rim, BASE_H - RIM_H - 0.2, RIM_H + 0.6)
+    return _cut_back_rim(rim, BASE_H - RIM_H - 0.2, RIM_H + 0.6)
+
+
+def _groove_cut(top_z):
+    """Паз в пояске, открыт вверх. Внутренняя стенка полости не режется."""
+    depth = TONGUE_H + 0.45
+    outer = _ring(
+        OUTER_L + 2 * GROOVE_OUT,
+        OUTER_W + 2 * GROOVE_OUT,
+        depth + 0.3,
+        CORNER_R + GROOVE_OUT,
+        top_z - depth,
+    )
+    inner = _ring(
+        OUTER_L - 0.8,
+        OUTER_W - 0.8,
+        depth + 0.8,
+        max(CORNER_R - 0.4, 1.0),
+        top_z - depth - 0.3,
+    )
+    return outer.cut(inner)
+
+
+def _lid_tongue(z0):
+    """Язычок крышки сидит в пазу стенки и не заходит в полость."""
+    reach = FIT + TONGUE_T
+    fuse = _ring(
+        OUTER_L + 2 * reach,
+        OUTER_W + 2 * reach,
+        1.3,
+        CORNER_R + reach,
+        z0,
+    )
+    fuse_inner = _ring(OUTER_L - 1.0, OUTER_W - 1.0, 1.7, max(CORNER_R - 0.6, 1.0), z0 - 0.2)
+    fuse = fuse.cut(fuse_inner)
+    tongue = _ring(
+        OUTER_L + 2 * reach,
+        OUTER_W + 2 * reach,
+        TONGUE_H + 0.5,
+        CORNER_R + reach,
+        z0 - TONGUE_H,
+    )
+    tongue_inner = _ring(
+        OUTER_L + 2 * FIT,
+        OUTER_W + 2 * FIT,
+        TONGUE_H + 0.9,
+        CORNER_R + FIT,
+        z0 - TONGUE_H - 0.2,
+    )
+    tongue = tongue.cut(tongue_inner)
+    shape = fuse.union(tongue)
+    shape = _cut_rim_gaps(shape, z0 - TONGUE_H - 0.3, TONGUE_H + 2.0)
+    # Сзади язычок не ставим: там петля, и он задевал поясок при закрывании.
+    return _cut_back_rim(shape, z0 - TONGUE_H - 0.3, TONGUE_H + 2.0)
+
+
+def _cut_back_rim(shape, z0, height):
+    """Убирает поясок и язычок со стороны петель."""
+    cut = (
+        cq.Workplane("XY")
+        .box(OUTER_L + 2 * RIM_OUT + 4.0, RIM_OUT + 2.0, height, centered=(True, False, False))
+        .translate((0, OUTER_W / 2 - 0.3, z0))
+    )
+    return shape.cut(cut)
 
 
 def make_lid():
@@ -255,10 +371,12 @@ def make_lid():
             .extrude(EAR_W)
         )
         # Перемычка в плите крышки и шейка вниз к диску.
+        # Усиление петли остаётся в стенке и снаружи, в полость не заходит.
+        wall_inner_y = wall_outer_y - WALL
         link = _yz(
             [
-                (wall_outer_y - 6.0, z0),
-                (wall_outer_y - 6.0, z0 + LID_H),
+                (wall_inner_y, z0),
+                (wall_inner_y, z0 + LID_H),
                 (AXIS_Y + EAR_R, z0 + LID_H),
                 (AXIS_Y + EAR_R, AXIS_Z + 1.1),
                 (AXIS_Y - 1.1, AXIS_Z + 1.1),
@@ -273,31 +391,8 @@ def make_lid():
             _teardrop(ear0 - 0.2, ear1 + 0.2, AXIS_Y, AXIS_Z, BORE_R, True)
         )
 
-    # Бортик, который садится внутрь полости и не даёт крышке съезжать.
-    lip_z = z0 - 2.4
-    lip_h = (LID_H - LID_T) + 2.4 + 0.6  # до крыши, 0,6 мм в неё
-    inset = 0.35
-    lip_t = 1.6
-    inner_x = INNER_L / 2
-    inner_y = INNER_W / 2
-    front_lip = (
-        cq.Workplane("XY")
-        .box(inner_x * 2 - 16, lip_t, lip_h, centered=(True, True, False))
-        .translate((0, -inner_y + inset + lip_t / 2, lip_z))
-    )
-    side_len = 40.0
-    side_y = -5.0
-    left_lip = (
-        cq.Workplane("XY")
-        .box(lip_t, side_len, lip_h, centered=(True, True, False))
-        .translate((-inner_x + inset + lip_t / 2, side_y, lip_z))
-    )
-    right_lip = (
-        cq.Workplane("XY")
-        .box(lip_t, side_len, lip_h, centered=(True, True, False))
-        .translate((inner_x - inset - lip_t / 2, side_y, lip_z))
-    )
-    plate = plate.union(front_lip).union(left_lip).union(right_lip)
+    # Язычок в пазу стенки держит крышку. В полость он не свисает.
+    plate = plate.union(_lid_tongue(z0))
 
     # Язычок защёлки. Крюк смотрит в карман ребра.
     front_y = -OUTER_W / 2
