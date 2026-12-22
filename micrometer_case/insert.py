@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Вкладыш и крышки отсеков по фотографии внутреннего ложемента.
+"""Вкладыш микрометра.
 
-Раскладка как на фото, петли справа (+Y), защёлка слева (−Y):
-  • один торец — ложемент с канавками и карман у петель;
-  • другой торец — крышка с окном и длинный карман у петель.
-Боковой карман по эскизу 23 мм. Вкладыш отступает от стенки на 2,4 мм, чтобы сесть
-внутрь скругления дна, и не достаёт до бортика крышки.
+Лоток без средней перегородки. Ребрение высотой 5 мм, остальной лоток 1,5 мм.
+Слева внизу, за ребрением, уголок держит скобу. Справа внизу куб держит рукоять.
+Вкладыш отступает от стенки на 2,4 мм, чтобы сесть внутрь скругления дна.
 """
 
 from __future__ import annotations
@@ -18,23 +16,15 @@ from micrometer_case import case
 
 # Скругление дна 2 мм, поэтому вкладыш отступает от стенки на 2,4 мм.
 CLEAR = 2.40
-WALL = 1.6
-FLOOR = 1.6
-WALL_H = 8.0
-POCKET_W = 23.0  # эскиз: узкий карман
-COVER_T = 1.4
-CHANNEL_D = (3.2, 3.8, 4.4, 5.0, 5.6, 6.2, 6.8)
-
-
-def _box(l, w, h, r=1.2):
-    r = min(r, l / 2 - 0.2, w / 2 - 0.2)
-    return (
-        cq.Workplane("XY")
-        .rect(l, w)
-        .extrude(h)
-        .edges("|Z")
-        .fillet(r)
-    )
+TRAY_H = 1.5
+RIB_H = 5.0
+HOLD_H = 8.0
+RIB_COUNT = 7
+RIB_T = 1.6
+CORNER_LEG = 12.0
+CORNER_T = 2.0
+CUBE = 12.0
+HANDLE_R = 4.2
 
 
 def insert_size():
@@ -64,156 +54,80 @@ def _floor():
     return case.FLOOR
 
 
+def _box(l, w, h, r=0.6):
+    r = min(r, l / 2 - 0.15, w / 2 - 0.15)
+    body = cq.Workplane("XY").rect(l, w).extrude(h)
+    if r > 0.2:
+        body = body.edges("|Z").fillet(r)
+    return body
+
+
 def make_insert():
     """Лоток на дне основания. Низ на z = FLOOR корпуса."""
     length, width = insert_size()
-    body = _box(length, width, FLOOR + WALL_H, 2.0)
+    body = _box(length, width, TRAY_H, 2.0)
 
-    # Внутренние карманы. Спереди (−Y) широкие отсеки, у петель (+Y) карманы 23 мм.
-    pocket_w = POCKET_W
-    front_w = width - pocket_w - 3 * WALL
-    bay_l = (length - 3 * WALL) / 2
-    front_y = -width / 2 + WALL + front_w / 2
-    back_y = width / 2 - WALL - pocket_w / 2
-    left_x = -length / 2 + WALL + bay_l / 2
-    right_x = length / 2 - WALL - bay_l / 2
-
-    cut_h = WALL_H + 0.4
-    for cx, cy, cl, cw in (
-        (left_x, front_y, bay_l, front_w),
-        (right_x, front_y, bay_l, front_w),
-        (left_x, back_y, bay_l, pocket_w),
-        (right_x, back_y, bay_l, pocket_w),
-    ):
-        pocket = (
+    # Ребрение слева, вдоль длины. Верх рёбер на 5 мм.
+    rib_span = width - 18.0
+    rib_len = length * 0.38
+    rib_x = -length / 2 + 18.0 + rib_len / 2
+    pitch = rib_span / RIB_COUNT
+    y0 = -rib_span / 2 + pitch / 2 + 2.0
+    for i in range(RIB_COUNT):
+        rib = (
             cq.Workplane("XY")
-            .box(cl, cw, cut_h, centered=(True, True, False))
-            .translate((cx, cy, FLOOR))
+            .box(rib_len, RIB_T, RIB_H - TRAY_H, centered=(True, True, False))
+            .translate((rib_x, y0 + i * pitch, TRAY_H))
         )
-        body = body.cut(pocket)
+        body = body.union(rib)
 
-    # Канавки вдоль длины, как на фото: слева уже, к перегородке шире.
-    pad_h = 5.6
-    pad = (
+    # Уголок слева внизу, у края ребрения: держит скобу микрометра.
+    corner_x = -length / 2 + 3.0 + CORNER_LEG / 2
+    corner_y = -width / 2 + 3.0 + CORNER_LEG / 2
+    left_wall = (
         cq.Workplane("XY")
-        .box(bay_l - 1.2, front_w - 1.2, pad_h, centered=(True, True, False))
-        .translate((left_x, front_y, FLOOR))
+        .box(CORNER_T, CORNER_LEG, HOLD_H - TRAY_H, centered=(True, True, False))
+        .translate((corner_x - CORNER_LEG / 2 + CORNER_T / 2, corner_y, TRAY_H))
     )
-    body = body.union(pad)
-    span = front_w - 4.0
-    weights = [d + 1.6 for d in CHANNEL_D]
-    scale = span / sum(weights)
-    cursor = front_y - span / 2
-    pad_top = FLOOR + pad_h
-    for diameter, weight in zip(CHANNEL_D, weights):
-        pitch = weight * scale
-        cy = cursor + pitch / 2
-        groove = (
-            cq.Workplane("YZ")
-            .workplane(offset=left_x - bay_l / 2 + 1.0)
-            .center(cy, pad_top)
-            .circle(diameter / 2)
-            .extrude(bay_l - 2.0)
-        )
-        body = body.cut(groove)
-        cursor += pitch
+    front_wall = (
+        cq.Workplane("XY")
+        .box(CORNER_LEG, CORNER_T, HOLD_H - TRAY_H, centered=(True, True, False))
+        .translate((corner_x, corner_y - CORNER_LEG / 2 + CORNER_T / 2, TRAY_H))
+    )
+    body = body.union(left_wall).union(front_wall)
 
-    # Стойка, как штифт на исходном ложементе.
-    post = (
+    # Куб справа внизу с ложем под рукоять.
+    cube_x = length / 2 - 3.0 - CUBE / 2
+    cube_y = -width / 2 + 3.0 + CUBE / 2
+    cube = (
         cq.Workplane("XY")
-        .circle(2.2)
-        .extrude(WALL_H + 1.2)
-        .translate((left_x - bay_l / 2 + 6.0, front_y - front_w / 2 + 6.0, FLOOR))
+        .box(CUBE, CUBE, HOLD_H - TRAY_H, centered=(True, True, False))
+        .translate((cube_x, cube_y, TRAY_H))
     )
-    body = body.union(post)
+    saddle = (
+        cq.Workplane("YZ")
+        .workplane(offset=cube_x - CUBE / 2 - 0.2)
+        .center(cube_y, TRAY_H + (HOLD_H - TRAY_H))
+        .circle(HANDLE_R)
+        .extrude(CUBE + 0.4)
+    )
+    body = body.union(cube).cut(saddle)
     return body.translate((0, 0, _floor()))
 
 
-def _channel_bay():
-    length, width = insert_size()
-    pocket_w = POCKET_W
-    front_w = width - pocket_w - 3 * WALL
-    bay_l = (length - 3 * WALL) / 2
-    front_y = -width / 2 + WALL + front_w / 2
-    left_x = -length / 2 + WALL + bay_l / 2
-    return left_x, front_y, bay_l, front_w
-
-
-def _window_bay():
-    length, width = insert_size()
-    pocket_w = POCKET_W
-    front_w = width - pocket_w - 3 * WALL
-    bay_l = (length - 3 * WALL) / 2
-    front_y = -width / 2 + WALL + front_w / 2
-    right_x = length / 2 - WALL - bay_l / 2
-    return right_x, front_y, bay_l, front_w
-
-
-def make_channel_cover():
-    """Крышка канавок с косым ступенчатым краем, как на фото."""
-    cx, cy, bay_l, front_w = _channel_bay()
-    plate = (
-        cq.Workplane("XY")
-        .box(bay_l - 0.6, front_w - 0.6, COVER_T, centered=(True, True, False))
-        .translate((cx, cy, 0))
-    )
-    # Косой срез со ступенями: открывает канавки с одного угла.
-    steps = 6
-    span_x = bay_l - 8.0
-    span_y = front_w - 6.0
-    for i in range(steps):
-        x0 = cx - bay_l / 2 + 2.0 + span_x * i / steps
-        y0 = cy + front_w / 2 - 2.0 - span_y * i / steps
-        cut = (
-            cq.Workplane("XY")
-            .box(span_x / steps + 0.4, front_w, COVER_T + 0.4, centered=(False, False, False))
-            .translate((x0, y0, -0.2))
-        )
-        plate = plate.cut(cut)
-    # Стойка проходит сквозь крышку.
-    hole = (
-        cq.Workplane("XY")
-        .circle(2.6)
-        .extrude(COVER_T + 0.4)
-        .translate((cx - bay_l / 2 + 6.0, cy - front_w / 2 + 6.0, -0.2))
-    )
-    return plate.cut(hole)
-
-
-def make_window_cover():
-    """Крышка с окном 23 мм поперёк, как на эскизе."""
-    cx, cy, bay_l, front_w = _window_bay()
-    plate = (
-        cq.Workplane("XY")
-        .box(bay_l - 0.6, front_w - 0.6, COVER_T, centered=(True, True, False))
-        .translate((cx, cy, 0))
-    )
-    window_w = min(23.0, front_w - 8.0)
-    window_l = min(32.0, bay_l - 10.0)
-    hole = (
-        cq.Workplane("XY")
-        .box(window_l, window_w, COVER_T + 0.4, centered=(True, True, False))
-        .translate((cx, cy, -0.2))
-    )
-    return plate.cut(hole)
-
-
 def covers_in_place():
-    z = _floor() + FLOOR + WALL_H - COVER_T
-    return (
-        make_channel_cover().translate((0, 0, z)),
-        make_window_cover().translate((0, 0, z)),
-    )
+    """Крышек больше нет: лоток открытый."""
+    return ()
 
 
 def export_insert(directory):
     os.makedirs(directory, exist_ok=True)
     insert = make_insert()
-    channel = make_channel_cover()
-    window = make_window_cover()
-    kw = dict(tolerance=0.05, angularTolerance=0.08)
     printed = insert.translate((0, 0, -_floor()))
-    cq.exporters.export(printed, os.path.join(directory, "insert.stl"), **kw)
-    cq.exporters.export(channel, os.path.join(directory, "channel_cover.stl"), **kw)
-    cq.exporters.export(window, os.path.join(directory, "window_cover.stl"), **kw)
-    return insert, channel, window
+    cq.exporters.export(
+        printed,
+        os.path.join(directory, "insert.stl"),
+        tolerance=0.05,
+        angularTolerance=0.08,
+    )
+    return insert
