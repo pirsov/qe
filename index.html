@@ -409,6 +409,17 @@
   #shopRoot { display: flex; flex-direction: column; min-height: 100%; }
   .shophead { padding: 2px 0 10px; border-bottom: 1px solid #2a2e34; }
   .shopkicker { color: var(--muted); font-size: 12px; line-height: 1.35; }
+  .shopmetal { display: grid; gap: 3px; margin-top: 8px; color: var(--muted); font-size: 11px; }
+  .shopmetal select {
+    height: 38px;
+    width: 100%;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 16px;
+    padding: 0 8px;
+  }
   .shoprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
   .shoprow label { color: var(--muted); font-size: 11px; display: grid; gap: 3px; }
   .shoprow select {
@@ -434,6 +445,7 @@
   .shopbox div { background: var(--panel2); border-radius: 8px; padding: 8px 4px; text-align: center; }
   .shopbox span, .shopbox i { display: block; font-style: normal; font-size: 11px; color: var(--muted); line-height: 1.25; }
   .shopbox b { display: block; font-size: 24px; font-weight: 700; line-height: 1.25; font-variant-numeric: tabular-nums; }
+  .shopspeed { margin-top: 8px; color: var(--muted); font-size: 14px; line-height: 1.4; }
   .shopcuts { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 15px; font-variant-numeric: tabular-nums; }
   .shopcuts th { color: var(--muted); font-size: 11px; font-weight: 500; }
   .shopcuts th, .shopcuts td { text-align: right; padding: 5px 4px; border-bottom: 1px solid #2a2e34; }
@@ -7018,7 +7030,7 @@ function modeOf(ctx, d, kind, extra) {
     tMax: ROUGH_T_MAX,
     ...x,
   });
-  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vcAim: m.vcAim, info: m.info, manual: m.manual };
+  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vc: m.vc, vcAim: m.vcAim, info: m.info, manual: m.manual };
 }
 
 function passMin(len, n, s) {
@@ -14572,6 +14584,7 @@ function pickMetal(id) {
       paintGost();
     }
   }
+  if (sheet === 'shop') paintShop();
 }
 
 function renderMetalCardHtml() {
@@ -15144,7 +15157,10 @@ function saveShopRole(id) {
 
 function shopModeHtml(card) {
   const cells = [];
-  if (card.n > 0) cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : '' });
+  if (card.n > 0) {
+    const v = card.vc > 0 ? smartFmt(card.vc) + ' м/мин' : '';
+    cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? (v ? v + ', предел' : 'предел станка') : v });
+  }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
   else if (card.s > 0) {
     cells.push({
@@ -15165,6 +15181,17 @@ function shopModeHtml(card) {
       .join('') +
     '</div>'
   );
+}
+
+function shopSpeedHtml(card) {
+  if (!(card.n > 0) || !(card.vcAim > 0)) return '';
+  const mark = (part.settings && metalById(part.settings.metal)) || null;
+  const name = mark ? mark.mark : '';
+  let line = 'Скорость ' + smartFmt(card.vc) + ' м/мин';
+  if (card.vcAim > card.vc + 1) line += '. По таблице для ' + name + ' нужно ' + smartFmt(card.vcAim) + ' м/мин';
+  else line += '. По таблице для ' + name + ' — ' + smartFmt(card.vcAim) + ' м/мин';
+  if (card.maxed) line += ', 2000 об/мин — предел станка';
+  return '<div class="shopspeed">' + escHtml(line) + '.</div>';
 }
 
 function shopCutsHtml(card) {
@@ -15220,6 +15247,7 @@ function shopCardHtml(card, num, total) {
     '</div>' +
     whyHtml(why.do, 'переход') +
     shopModeHtml(card) +
+    shopSpeedHtml(card) +
     shopCutsHtml(card) +
     whyHtml(why.mode, 'режим') +
     '<dl class="shopdata">' +
@@ -15229,6 +15257,19 @@ function shopCardHtml(card, num, total) {
     (card.role === 'turner' ? row('Время', fmtShopTime(card.min), why.time) : '') +
     '</dl></article>'
   );
+}
+
+function shopMetalOptions(metal) {
+  const cur = (metal && metal.id) || (part.settings && part.settings.metal) || 'st45';
+  const ids = FREQUENT_METALS.slice();
+  if (!ids.includes(cur)) ids.unshift(cur);
+  return ids
+    .map((id) => {
+      const m = metalById(id);
+      if (!m) return '';
+      return '<option value="' + escHtml(id) + '"' + (id === cur ? ' selected' : '') + '>' + escHtml(m.mark + ' · σв ' + m.sigma) + '</option>';
+    })
+    .join('');
 }
 
 function paintShop() {
@@ -15256,6 +15297,9 @@ function paintShop() {
     '<div class="shopkicker">' +
     escHtml(head.join(' · ')) +
     '</div>' +
+    '<label class="shopmetal">Металл <select id="shopMetal">' +
+    shopMetalOptions(job.metal) +
+    '</select></label>' +
     '<div class="shoprow"><label>Профессия <select id="shopRole">' +
     SHOP_ROLES.map((r) => '<option value="' + r.id + '"' + (r.id === shopUi.role ? ' selected' : '') + '>' + escHtml(r.name) + '</option>').join('') +
     '</select></label>' +
@@ -15304,6 +15348,12 @@ function mountShop(parent) {
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
   wrap.addEventListener('change', (e) => {
+    if (e.target.id === 'shopMetal') {
+      haltShopAuto();
+      shopUi.i = 0;
+      pickMetal(e.target.value);
+      return;
+    }
     if (e.target.id !== 'shopRole') return;
     saveShopRole(e.target.value);
     haltShopAuto();

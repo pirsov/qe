@@ -195,7 +195,7 @@ function modeOf(ctx, d, kind, extra) {
     tMax: ROUGH_T_MAX,
     ...x,
   });
-  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vcAim: m.vcAim, info: m.info, manual: m.manual };
+  return { n: m.n, s: m.s, t: m.t, axis: m.axis, pitch: m.pitch, maxed: m.maxed, vc: m.vc, vcAim: m.vcAim, info: m.info, manual: m.manual };
 }
 
 function passMin(len, n, s) {
