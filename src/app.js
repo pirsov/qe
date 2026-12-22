@@ -2132,16 +2132,6 @@ function mountRun(parent) {
     '<div class="dro"><div><span>X, диаметр</span><b id="runX">0,000</b></div><div><span>Z, мм</span><b id="runZ">0,000</b></div></div>' +
     '<div class="runmodes"><div><span>n, об/мин</span><b id="runN">—</b></div><div><span>S, мм/об</span><b id="runS">—</b></div><div><span>t, мм</span><b id="runT">—</b></div></div>' +
     '<p class="runnote" id="runLine"></p>' +
-    '<div class="runbtns">' +
-    '<button type="button" class="go" id="runStart" data-act="runstart">Пуск</button>' +
-    '<button type="button" data-act="runpause">Пауза</button>' +
-    '<button type="button" data-act="runreset">Сброс</button>' +
-    '</div>' +
-    '<div class="shopnav">' +
-    '<button type="button" data-act="runprev">Предыдущий</button>' +
-    '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
-    '<button type="button" data-tab="shop">Переходы</button>' +
-    '</div>' +
     '<ul class="runcheck">' +
     '<li>Выбрать люфт винта подачей в рабочую сторону и поджать каретку.</li>' +
     '<li>Проверить стопорение пиноли задней бабки.</li>' +
@@ -2149,7 +2139,16 @@ function mountRun(parent) {
     '<li>Намотанную стружку снимать крючком при остановленном шпинделе.</li>' +
     '<li>Проверить биение и соосность индикатором ИЧ-10.</li>' +
     '</ul>' +
-    '<p class="runnote">Координаты и контур — имитация по программе. На 1И611П размер ведут по лимбу и карте переходов.</p>';
+    '<p class="runnote">Координаты и контур — имитация по программе. На 1И611П размер ведут по лимбу и карте переходов.</p>' +
+    '<div class="runbtns">' +
+    '<button type="button" class="go" id="runStart" data-act="runstart">Пуск</button>' +
+    '<button type="button" data-act="runreset">Сброс</button>' +
+    '</div>' +
+    '<div class="shopnav">' +
+    '<button type="button" data-act="runprev">Предыдущий</button>' +
+    '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
+    '<button type="button" data-tab="shop">Переходы</button>' +
+    '</div>';
   parent.appendChild(wrap);
   if (!simPlayer) resetSim();
   paintRun();

@@ -69,10 +69,11 @@
   #sketch { width: 100%; height: 100%; display: block; touch-action: manipulation; }
   #stepbar, #fields, #toggles, #extras, #threadNom, #threadPitch {
     display: flex;
-    gap: 6px;
+    gap: 4px;
     overflow-x: auto;
     flex: 0 0 auto;
     padding: 4px 8px 0;
+    -webkit-overflow-scrolling: touch;
   }
   #stepbar::-webkit-scrollbar, #fields::-webkit-scrollbar, #toggles::-webkit-scrollbar, #extras::-webkit-scrollbar,
   #threadNom::-webkit-scrollbar, #threadPitch::-webkit-scrollbar { display: none; }
@@ -122,13 +123,13 @@
   #readS.bad { color: var(--err); }
   .chip, .tog {
     flex: 0 0 auto;
-    height: 32px;
-    padding: 0 10px;
+    height: 30px;
+    padding: 0 7px;
     border-radius: 8px;
     border: 1px solid transparent;
     background: var(--panel2);
     color: var(--txt);
-    font-size: 13px;
+    font-size: 12px;
   }
   .chip.on, .tog.on { background: var(--accent); color: #1a1204; font-weight: 650; }
   .tog.on { background: #1d4e89; color: #fff; }
@@ -163,7 +164,7 @@
   .runmodes div { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
   .runmodes span { display: block; color: var(--muted); font-size: 11px; }
   .runmodes b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .runbtns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+  .runbtns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px; margin: 8px 0 12px; }
   .runbtns button { height: 44px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; }
   .runbtns .go { background: var(--accent); color: #1a1204; }
   .runbtns button:disabled { opacity: 0.4; }
@@ -173,24 +174,26 @@
   .stockcard { background: var(--panel2); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
   .stockcard p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
   #maintabs, #subtabs {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 4px;
-    overflow: visible;
     flex: 0 0 auto;
-    padding: 0 8px 4px;
+    padding: 0 8px 6px;
   }
-  #maintabs::-webkit-scrollbar, #subtabs::-webkit-scrollbar { display: none; }
+  #subtabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #maintabs button, #subtabs button {
-    flex: 0 0 auto;
-    height: 32px;
-    padding: 0 10px;
+    width: 100%;
+    min-width: 0;
+    height: 34px;
+    padding: 0 1px;
     border: none;
     border-radius: 8px;
     background: var(--panel2);
     color: var(--txt);
-    font-size: 13px;
+    font-size: 11px;
+    letter-spacing: -0.01em;
     position: relative;
+    white-space: nowrap;
   }
   #maintabs button.on, #subtabs button.on {
     background: var(--accent);
@@ -284,9 +287,15 @@
     min-height: 160px;
     margin: 4px 0 8px;
   }
-  #runRoot { padding-bottom: 72px; }
-  #runRoot #simBox { height: 180px; min-height: 160px; }
-  #runRoot .shopnav { position: sticky; }
+  #runRoot { padding-bottom: 8px; }
+  #runRoot #simBox { height: 148px; min-height: 132px; }
+  #runRoot .shopnav {
+    position: static;
+    margin: 0;
+    padding: 8px 0 4px;
+  }
+  #sheetHead:not(:has(#sheetAction:not([hidden]))) { display: none; }
+  #sheetHead { justify-content: flex-end; }
   #simView { width: 100%; height: 100%; display: block; }
   #simBar {
     display: flex;
@@ -458,7 +467,7 @@
   #shopRoot { display: flex; flex-direction: column; min-height: 100%; }
   .shophead { padding: 2px 0 10px; border-bottom: 1px solid #2a2e34; }
   .shopkicker { color: var(--muted); font-size: 12px; line-height: 1.35; }
-  .shoprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+  .shoprow { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 10px; margin-top: 8px; }
   .shoprow label { color: var(--muted); font-size: 11px; display: grid; gap: 3px; }
   .shoprow select {
     height: 38px;
@@ -469,8 +478,9 @@
     font-size: 16px;
     padding: 0 8px;
   }
-  .shopclock { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .shopclock b { font-size: 24px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .shopclock { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; justify-content: flex-start; }
+  .shopclock b { font-size: 22px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .shopclock span { max-width: none; }
   .shopclock span { color: var(--muted); font-size: 11px; line-height: 1.35; }
   .shopbudget, .shoproute { color: var(--muted); font-size: 12px; line-height: 1.4; margin-top: 8px; }
   .shopstep { padding: 12px 0 16px; }
@@ -690,7 +700,6 @@
     <div class="hbtns">
       <button type="button" data-act="shot">Камера</button>
       <input id="shot" type="file" accept="image/*" capture="environment" hidden>
-      <button type="button" data-act="gost">Чертёж</button>
       <button type="button" data-act="new">Новая</button>
       <button type="button" data-act="undo">Назад</button>
     </div>
@@ -747,8 +756,8 @@
   </div>
 <div id="sheet" hidden>
   <div id="sheetHead">
-    <button type="button" id="sheetBack">Назад</button>
-    <span id="sheetTitle"></span>
+    <button type="button" id="sheetBack" hidden>Назад</button>
+    <span id="sheetTitle" hidden></span>
     <button type="button" id="sheetAction" hidden>Копировать</button>
   </div>
   <div id="sheetBody"></div>
