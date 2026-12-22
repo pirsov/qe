@@ -184,6 +184,7 @@ function modeOf(ctx, d, kind, extra) {
     kind,
     d,
     group: ctx.metal && ctx.metal.group,
+    mark: ctx.metal && ctx.metal.mark,
     sigma: ctx.cut.sigma,
     noseR: ctx.cut.noseR,
     L: ctx.analysis.geom.L,
@@ -421,18 +422,31 @@ function turnCards(ctx, finish, allow) {
 
     const stock = r2((from - target) / 2);
     // Черновая и предварительные проходы чистовой — по корке или по ранее обточенной поверхности.
-    // Предварительные проходы чистовой операции снимают припуск получисто: подача не выше 0,25.
+    // Предварительные проходы чистовой операции снимают припуск получисто: подача не выше 0,2 мм/об.
     const rm = modeOf(ctx, from, 'rough', {
       stock: finish ? Math.max(0.5, stock - 0.3) : stock,
       skin: !finish && Math.abs(from - ctx.bar.d) < 0.01,
-      sMax: finish ? 0.25 : 0,
+      sMax: finish ? 0.2 : 0,
     });
-    const fm = finish ? modeOf(ctx, target, 'finish', { stock: Math.min(stock, 0.4), grind: toGrind }) : rm;
+    // Обороты чистового перехода — по диаметру до прохода: D в формуле n = 1000·V / (π·D).
+    const fm = finish ? modeOf(ctx, from, 'finish', { stock: Math.min(stock, 0.4), grind: toGrind, dMin: target }) : rm;
     const cuts = shopPassPlan(from, target, rm.t, finish ? Math.min(stock, fm.t || 0.3) : 0);
+    // План проходов округляет глубину. Скорость считают по фактической глубине прохода.
+    let roughMode = rm;
+    let finMode = fm;
+    if (!finish && cuts.length && Math.abs(cuts[0].t - rm.t) > 0.02) {
+      roughMode = modeOf(ctx, from, 'rough', {
+        stock: cuts[0].t,
+        skin: Math.abs(from - ctx.bar.d) < 0.01,
+      });
+    }
+    if (finish && cuts.length && Math.abs(cuts[cuts.length - 1].t - fm.t) > 0.02) {
+      finMode = modeOf(ctx, from, 'finish', { stock: cuts[cuts.length - 1].t, grind: toGrind, dMin: target });
+    }
     cuts.forEach((c, k) => {
       const last = finish && k === cuts.length - 1;
-      c.s = last ? fm.s : rm.s;
-      c.n = last ? fm.n : rm.n;
+      c.s = last ? finMode.s : roughMode.s;
+      c.n = last ? finMode.n : roughMode.n;
     });
     const L = len > 0 ? len : 20;
 
@@ -465,8 +479,8 @@ function turnCards(ctx, finish, allow) {
       if (th && th.d > 0 && th.side !== 'int' && th.family === 'metric' && !tight) {
         note = 'Участок под резьбу ' + threadLabel(th) + ' точить до ' + dia(r2(th.d - 0.1 * th.pitch)) + ': при нарезании профиль поднимается.';
       }
-      const raGot = raByFeed(fm.s, ctx.cut.noseR);
-      if (raGot > 0) note += (note ? ' ' : '') + 'Расчётная шероховатость Ra ' + smartFmt(raGot) + ' при S ' + smartFmt(fm.s) + ' (резец с R' + smartFmt(ctx.cut.noseR || 0.4) + ').';
+      const raGot = raByFeed(finMode.s, ctx.cut.noseR);
+      if (raGot > 0) note += (note ? ' ' : '') + 'Расчётная шероховатость Ra ' + smartFmt(raGot) + ' при S ' + smartFmt(finMode.s) + ' (резец с R' + smartFmt(ctx.cut.noseR || 0.4) + ').';
     }
     const fromShoulder = !atFree;
     addCard(ctx, {
@@ -483,8 +497,8 @@ function turnCards(ctx, finish, allow) {
       note,
       warn,
       stepIndex: i,
-      ...fm,
-      t: cuts.length ? cuts[cuts.length - 1].t : fm.t,
+      ...(finish ? finMode : roughMode),
+      t: cuts.length ? cuts[cuts.length - 1].t : finMode.t,
       cuts,
       passes: cuts.length,
       cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, c.n, c.s) + 0.1, 0),

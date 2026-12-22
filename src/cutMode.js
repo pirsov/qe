@@ -1,9 +1,11 @@
 // Режимы резания для универсального станка Иж 1И611П по литературе токаря.
-// Порядок назначения — по учебникам «Токарное дело»: сначала глубина резания, затем подача,
-// затем скорость по таблицам с поправками, затем обороты по коробке скоростей.
-// Источники: Зайцев Б. Г. и др. «Справочник молодого токаря» (1972), табл. 49, 50, 53–56, 63, 68–70, 72, 78, 98, 145;
-// Бергер И. И. «Токарное дело» (1980), табл. 12; Бруштейн Б. Е., Дементьев В. И. «Токарное дело» (1967);
-// Фещенко В. Н., Махмутов Р. Х. «Токарная обработка» (2005); паспорт станка 1И611П.
+// Порядок назначения: глубина из геометрии, подача по таблице, скорость по формуле
+// V = Cv / (T^m · t^x · S^y) · Kv, обороты n = 1000·V / (π·D).
+// Коэффициенты продольного точения конструкционной стали Т15К6 — справочник технолога
+// (σв 750 МПа, T = 60 мин). Поправки: Кмv = Кr·(750/σв), Кпv, Киv, Кφv.
+// Подачи и режимы прочих операций: Зайцев Б. Г. и др. «Справочник молодого токаря» (1972),
+// табл. 49, 50, 56, 57, 68–70, 72, 78, 98, 145; Бергер И. И. «Токарное дело» (1980);
+// паспорт станка 1И611П.
 // Режимы УП Fanuc считаются отдельно (model.js) и здесь не используются.
 
 import { IZH_N, IZH_SZ, IZH_SX, THREAD_N_MAX } from './izh.js';
@@ -97,7 +99,8 @@ function cutLerp(a, b, k) {
 function tableV(tab, t, s) {
   const ss = tab.s;
   let v;
-  if (s <= ss[0]) v = (i) => tab.rows[i][1][0] * Math.pow(ss[0] / Math.max(s, 0.02), 0.3);
+  // Ниже края таблицы скорость не поднимают: строки справочника на меньшую подачу не рассчитаны.
+  if (s <= ss[0]) v = (i) => tab.rows[i][1][0];
   else if (s >= ss[ss.length - 1]) {
     const last = ss.length - 1;
     v = (i) => tab.rows[i][1][last] * Math.pow(ss[last] / s, 0.35);
@@ -108,7 +111,7 @@ function tableV(tab, t, s) {
     v = (i) => cutLerp(tab.rows[i][1][j], tab.rows[i][1][j + 1], k);
   }
   const rows = tab.rows;
-  if (t <= rows[0][0]) return v(0) * Math.pow(rows[0][0] / Math.max(t, 0.1), 0.15);
+  if (t <= rows[0][0]) return v(0);
   if (t >= rows[rows.length - 1][0]) {
     const last = rows.length - 1;
     return v(last) * Math.pow(rows[last][0] / t, 0.15);
@@ -121,6 +124,25 @@ function tableV(tab, t, s) {
 
 function cutIsSteel(g) {
   return g === 'carbon' || g === 'alloy' || g === 'tool' || g === 'custom' || !g;
+}
+
+// Продольное точение конструкционной стали резцом Т15К6, σв 750 МПа, без охлаждения.
+// Подача задаёт строку: Cv, x, y, m. Стойкость T = 60 мин.
+function steelCoef(s) {
+  if (s <= 0.3) return { Cv: 420, x: 0.15, y: 0.2, m: 0.2 };
+  if (s <= 0.7) return { Cv: 350, x: 0.15, y: 0.35, m: 0.2 };
+  return { Cv: 340, x: 0.15, y: 0.45, m: 0.2 };
+}
+
+function steelFormulaV(t, s) {
+  const c = steelCoef(s);
+  const v = c.Cv / (Math.pow(60, c.m) * Math.pow(Math.max(t, 0.1), c.x) * Math.pow(Math.max(s, 0.02), c.y));
+  return { v, ...c, T: 60 };
+}
+
+// Кr для резца из твёрдого сплава: углеродистая 1,0; хромистая 0,95.
+function steelKr(group) {
+  return group === 'alloy' ? 0.95 : 1;
 }
 
 // Материал резца тот же, что указан в карте: Т15К6 для сталей, ВК8 для остальных.
@@ -150,17 +172,45 @@ export function cutSpeed(o) {
   const corr = [];
   let v;
   let base;
-  if (g === 'carbon' || g === 'alloy') {
+  // Углеродистая и легированная сталь: скорость по формуле, не по одной таблице на все случаи.
+  // Инструментальная и нержавеющая остаются на таблицах: для них другие Cv и Kr.
+  const formulaSteel = o.group === 'carbon' || o.group === 'alloy' || o.group === 'custom' || !o.group;
+  let formula = null;
+  if (formulaSteel) {
+    const f = steelFormulaV(t, s);
+    const kr = steelKr(o.group === 'alloy' ? 'alloy' : 'carbon');
+    const km = kr * Math.pow(750 / sigma, 1);
+    corr.push(['σв ' + Math.round(sigma) + ' МПа', km]);
+    let kv = km;
+    if (o.grade === 'ВК8') {
+      corr.push(['резец ВК8 вместо Т15К6', 0.4]);
+      kv *= 0.4;
+    }
+    if (o.phi >= 85) {
+      corr.push(['φ = 90°', 0.7]);
+      kv *= 0.7;
+    } else if (o.phi && Math.abs(o.phi - 60) < 5) {
+      corr.push(['φ = 60°', 0.9]);
+      kv *= 0.9;
+    }
+    if (o.skin) {
+      corr.push(['корка проката', 0.9]);
+      kv *= 0.9;
+    }
+    v = f.v * kv;
+    formula = { Cv: f.Cv, x: f.x, y: f.y, m: f.m, T: f.T, t, s, kv, v0: f.v };
+    base =
+      'формуле V = Cv / (T^m · t^x · S^y) · Kv: Cv = ' +
+      f.Cv +
+      ', m = 0,2, x = 0,15, y = ' +
+      String(f.y).replace('.', ',') +
+      ', T = 60 мин';
+  } else if (g === 'carbon' || g === 'alloy') {
     v = tableV(finish ? STEEL_FINISH : STEEL_ROUGH, t, s);
     base = (finish ? 'табл. 54' : 'табл. 53') + ' (сталь σв 70–80 кгс/мм², Т15К6, φ = 45°)';
-    if (g === 'alloy') {
-      // Табл. 53 дана и для легированной стали; поправка на σв та же (табл. 55).
-      base = base.replace('сталь', 'углеродистая и легированная сталь');
-    }
     const k = kSigmaSteel(kgf);
     if (Math.abs(k - 1) > 0.01) corr.push(['σв ' + cutFmtK(kgf) + ' кгс/мм²', k]);
     v *= k;
-    // ВК8 на стали — 0,4 от Т15К6 (Косилова, Мещеряков).
     if (o.grade === 'ВК8') {
       corr.push(['резец ВК8 вместо Т15К6', 0.4]);
       v *= 0.4;
@@ -188,15 +238,15 @@ export function cutSpeed(o) {
     base = 'табл. 62 (' + (g === 'al' ? 'алюминий' : 'латунь') + ', быстрорежущий резец), для твёрдого сплава ×2,7';
     corr.push(['резец ВК8 вместо ВК6', 0.83]);
   }
-  if (o.phi >= 85) {
+  if (!formula && o.phi >= 85) {
     const k = g === 'cast' ? 0.79 : g === 'al' || g === 'cu' ? 0.85 : 0.81;
     corr.push(['φ = 90°', k]);
     v *= k;
-  } else if (o.phi && Math.abs(o.phi - 60) < 5) {
+  } else if (!formula && o.phi && Math.abs(o.phi - 60) < 5) {
     corr.push(['φ = 60°', 0.92]);
     v *= 0.92;
   }
-  if (o.skin) {
+  if (!formula && o.skin) {
     const k = g === 'cast' ? 0.8 : 0.85;
     corr.push(['корка проката', k]);
     v *= k;
@@ -211,7 +261,7 @@ export function cutSpeed(o) {
     corr.push(['подрезной резец', 0.8]);
     v *= 0.8;
   }
-  return { v: Math.max(8, v), base, corr };
+  return { v: Math.max(8, v), base, corr, formula };
 }
 
 function cutFmtK(x) {
@@ -425,26 +475,49 @@ export function latheMode(spec) {
       while (t > tFloor + 1e-9 && !stiff(t, s)) t = Math.max(tFloor, cutR1(t - 0.1));
       while (s > sFloor && !stiff(t, s)) s = feedDown(IZH_SZ, s - 1e-6);
     }
-    // Скорость по таблице с поправками, обороты по коробке.
-    const sp = cutSpeed({ group, sigma, grade, t, s, finish, phi, skin: spec.skin && !finish, cool: spec.cool });
-    v = sp.v;
-    info.speed = sp;
-    let p = cutPickN(v, d);
-    // Проверка по мощности и крутящему моменту: снижать обороты, затем подачу.
+    // Скорость по таблице с поправками, обороты из скорости и диаметра. Глубину и подачу после этого
+    // меняют только если не проходит мощность: тогда скорость и обороты считают заново.
     const vc = (n) => (Math.PI * d * n) / 1000;
-    const over = (n, ss) => {
-      const f = cutPower({ group, sigma, t, s: ss, phi }, vc(n));
+    const speedOf = () => {
+      const sp = cutSpeed({ group, sigma, grade, t, s, finish, phi, skin: spec.skin && !finish, cool: spec.cool });
+      let vv = sp.v;
+      // Ориентир для стали 45 твёрдым сплавом: черновая 80–120 м/мин, чистовая 150–250 м/мин.
+      // Формула даёт верхнюю расчётную скорость; назначают её, пока она не выше ориентира.
+      sp.vForm = sp.v;
+      if (spec.mark === '45' && grade === 'Т15К6') {
+        const hi = finish ? 250 : 120;
+        if (vv > hi) {
+          sp.corr = sp.corr.concat([['сталь 45, верх ориентира ' + hi + ' м/мин', hi / vv]]);
+          vv = hi;
+        }
+      }
+      return { sp, v: vv };
+    };
+    let got = speedOf();
+    v = got.v;
+    info.speed = got.sp;
+    let p = cutPickN(v, d);
+    const over = (n, ss, tt) => {
+      const f = cutPower({ group, sigma, t: tt, s: ss, phi }, vc(n));
       return f.kw > powerAt(n) || (f.pz * d) / 20 > torqueAt(n);
     };
-    if (over(p.n, s)) {
-      // На верхних ступенях момент мал (2000 об/мин — 97 кгс·см), поэтому сначала снижают обороты,
-      // сохраняя скорость не ниже 100 м/мин для твёрдого сплава; затем уменьшают глубину и подачу.
+    if (over(p.n, s, t)) {
       info.limit.push('мощность');
       const vFloor = grade === 'Т15К6' || grade === 'ВК8' ? 100 : 25;
-      while (p.n > IZH_N[0] && over(p.n, s) && vc(stepDown(p.n)) >= vFloor) p = { ...p, n: stepDown(p.n) };
       const tFloorP = finish ? 0.2 : 0.8;
-      while (t > tFloorP && over(p.n, s)) t = Math.max(tFloorP, cutR1(t - 0.1));
-      while (s > 0.1 && over(p.n, s)) s = feedDown(IZH_SZ, s - 1e-6);
+      for (let guard = 0; guard < 40 && over(p.n, s, t); guard++) {
+        if (p.n > IZH_N[0] && vc(stepDown(p.n)) >= vFloor && over(p.n, s, t)) {
+          p = { ...p, n: stepDown(p.n) };
+          continue;
+        }
+        if (t > tFloorP) t = Math.max(tFloorP, cutR1(t - 0.1));
+        else if (s > 0.1) s = feedDown(IZH_SZ, s - 1e-6);
+        else break;
+        got = speedOf();
+        v = got.v;
+        info.speed = got.sp;
+        p = cutPickN(v, d);
+      }
       info.pyAllow = py;
     }
     info.power = cutPower({ group, sigma, t, s, phi }, vc(p.n));
@@ -548,11 +621,17 @@ export function latheMode(spec) {
     if (g === 'ti') vt = 10;
     if (g === 'al') vt = 60;
     if (g === 'cu') vt = 40;
+    // Сталь 45: подача сверления 0,1–0,3 мм/об. Быстрорез — ориентир 25–40 м/мин.
+    if (spec.mark === '45' && steel) {
+      st = Math.min(0.3, Math.max(0.1, st));
+      if (vt > 40) vt = 40;
+    }
     s = feedDown(IZH_SZ, st);
     v = vt;
+    t = cutR2(d / 2);
     info.speed = { v, base: 'табл. 78 (сверление быстрорежущим сверлом)', corr: [] };
     const p = cutPickN(v, d);
-    return { ...out, n: p.n, s, t: 0, maxed: p.maxed, vc: cutR1((Math.PI * d * p.n) / 1000), vcAim: Math.round(v), info };
+    return { ...out, n: p.n, s, t, maxed: p.maxed, vc: cutR1((Math.PI * d * p.n) / 1000), vcAim: Math.round(v), info };
   }
   if (kind === 'thread') {
     // Табл. 145: быстрорежущий резец, сталь 45, черновые проходы. Скорость ограничена отводом резца: не выше 200 об/мин.

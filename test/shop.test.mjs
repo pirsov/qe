@@ -174,14 +174,15 @@ test('паспорт Иж 1И611П: обороты и подачи из ряда
 });
 
 test('режимы универсала — по таблицам токаря, а не по формуле УП', () => {
-  // Табл. 53: сталь σв 70–80, t 3, S 0,3 → 198 м/мин при φ 45°. Сталь 45 (60 кгс) — поправка 1,15, φ 90° — 0,81.
+  // Формула: Cv 420, T 60, t 3, S 0,3, σв 600, φ 90°.
   const v = cutSpeed({ group: 'carbon', sigma: 600, grade: 'Т15К6', t: 3, s: 0.3, phi: 90 });
-  assert.ok(Math.abs(v.v - 198 * 1.15 * 0.81) < 1, 'v ' + v.v);
+  const wantV = (420 / (Math.pow(60, 0.2) * Math.pow(3, 0.15) * Math.pow(0.3, 0.2))) * (750 / 600) * 0.7;
+  assert.ok(Math.abs(v.v - wantV) < 0.2, 'v ' + v.v + ' вместо ' + wantV);
   const cards = turner(shaft130());
   const rough = cards.find((c) => c.title === 'Точить Ø13,2 начерно');
   assert.ok(rough.s >= 0.2, 'черновая подача ' + rough.s);
   assert.ok(rough.t >= 0.8, 'черновая глубина ' + rough.t);
-  assert.ok(rough.why.mode.join(' ').includes('табл.'));
+  assert.ok(rough.why.mode.join(' ').includes('формул'));
   const fin = cards.find((c) => c.title === 'Точить Ø10 начисто');
   assert.ok(fin.s >= 0.05 && fin.s <= 0.1, 'чистовая подача ' + fin.s);
   assert.ok(fin.t >= 0.25 && fin.t <= 0.4, 'чистовая глубина ' + fin.t);
@@ -216,6 +217,29 @@ test('смена марки меняет скорость резания, даж
   const roughSt = turner(shaft130()).find((c) => c.phase === 'rough' && c.s > 0);
   assert.ok(roughAl && roughSt);
   assert.ok(roughAl.s !== roughSt.s || roughAl.n !== roughSt.n || roughAl.vcAim !== roughSt.vcAim, 'режим Д16 совпал со сталью 45');
+});
+
+test('сталь 45: глубина из диаметров, скорость в ориентире, обороты из скорости', () => {
+  const cards = turner(shaft130());
+  const rough = cards.find((c) => c.title === 'Точить Ø13,2 начерно');
+  const fin = cards.find((c) => c.title === 'Точить Ø10 начисто');
+  assert.ok(rough && fin);
+  const roughT = (rough.cuts[0].from - rough.cuts[rough.cuts.length - 1].to) / 2;
+  const finT = (fin.cuts[0].from - fin.cuts[fin.cuts.length - 1].to) / 2;
+  assert.ok(Math.abs(roughT - 3.9) < 0.02, 'черновой припуск ' + roughT);
+  assert.ok(Math.abs(finT - 1.6) < 0.02, 'чистовой припуск ' + finT);
+  assert.ok(rough.vcAim >= 80 && rough.vcAim <= 120, 'черновая скорость ' + rough.vcAim);
+  assert.ok(fin.vcAim >= 150 && fin.vcAim <= 250, 'чистовая скорость ' + fin.vcAim);
+  assert.ok(rough.s >= 0.3 && rough.s <= 1, 'черновая подача ' + rough.s);
+  assert.ok(fin.s >= 0.05 && fin.s <= 0.2, 'чистовая подача ' + fin.s);
+  const want = (1000 * rough.vcAim) / (Math.PI * rough.cuts[0].from);
+  assert.ok(rough.n <= want * 1.05 + 1, 'обороты ' + rough.n + ' выше расчётных ' + want);
+  assert.ok(rough.info.speed.vForm > rough.vcAim, 'формула ' + rough.info.speed.vForm);
+  const drill = latheMode({ kind: 'drill', d: 12, group: 'carbon', mark: '45', sigma: 600 });
+  assert.equal(drill.t, 6);
+  assert.ok(drill.s >= 0.1 && drill.s <= 0.3, 'подача сверления ' + drill.s);
+  assert.ok(drill.vcAim >= 25 && drill.vcAim <= 40, 'скорость сверления ' + drill.vcAim);
+  assert.ok(Math.abs(rough.info.speed.formula.t - rough.cuts[0].t) < 0.02, 'глубина формулы ' + rough.info.speed.formula.t);
 });
 
 test('план проходов: равный съём, последний проход чистовой', () => {
