@@ -1,6 +1,6 @@
 // Маршрут изготовления: операции 005, 010, 015… Термичку и прочее вставляют между.
 
-import { smartFmt } from './model.js';
+import { smartFmt, cutCenter } from './model.js';
 import { metalById } from './metals.js';
 import { threadLabel } from './threads.js';
 
@@ -132,7 +132,7 @@ export function partGeom(part) {
     thread: hasThread(part),
     slots: !!(part && part.slots && part.slots.n > 0),
     n: steps.length,
-    center: !!(part && part.settings && part.settings.backCenter),
+    center: cutCenter(part),
   };
 }
 

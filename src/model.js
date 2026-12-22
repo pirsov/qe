@@ -399,6 +399,24 @@ function Icyl(d) {
   return (Math.PI * Math.pow(x, 4)) / 64;
 }
 
+// Задний центр включён настройкой. На валу длиннее 4 диаметров маршрут всё равно поджимает центр:
+// иначе УП считает черновую чистовыми режимами, а переходы требуют центр.
+export function cutCenter(part, spans) {
+  if (part && part.settings && part.settings.backCenter) return true;
+  const list = spans || flexSpans(part);
+  if (!list.length) return false;
+  const L = list.reduce((a, s) => a + s.len, 0);
+  const d = list.reduce((m, s) => (s.d > 0 && (m == null || s.d < m) ? s.d : m), null);
+  return d > 0 && L / d > 4;
+}
+
+// Эскиз, технология и УП смотрят один флаг. На валу длиннее 4 диаметров центр обязателен.
+export function syncBackCenter(part) {
+  if (!part || !part.settings) return false;
+  if (cutCenter(part)) part.settings.backCenter = true;
+  return !!part.settings.backCenter;
+}
+
 function flexSpans(part) {
   const steps = (part && part.steps) || [];
   const n = steps.length;
@@ -593,7 +611,7 @@ export function workFlex(part, probe, opt) {
   if (!(L > 8)) {
     return { ok: false, level: 'none', derated: false, kinds: [], notes: '', cut: base, table: base, mm: 0 };
   }
-  const center = !!st.backCenter;
+  const center = cutCenter(part, spans);
   let cut = { ...base };
   let rep = flexReport(spans, center, metal, sigma, cut);
   if (!freeze) {
@@ -662,6 +680,11 @@ export function resolveCut(part) {
   if (auto) {
     const flexed = workFlex(part, opt);
     const nums = { ...flexed.cut };
+    // Сталь 45, черновая твёрдым сплавом: глубина 1,5 мм, если с задним центром отгиб остаётся в допуске.
+    if (metal && metal.mark === '45' && flexed.center && nums.doc < 1.5) {
+      const trial = workFlex(part, { ...nums, doc: 1.5 }, { freeze: true });
+      if (trial.forceScale >= 0.97 && trial.bend <= 0.05) nums.doc = 1.5;
+    }
     if (nums.feedFinish > feedForRa(0.8, nose)) nums.feedFinish = feedForRa(0.8, nose);
     const ra = raUmFromFeed(nums.feedFinish, nose);
     return {
@@ -1351,7 +1374,7 @@ export function solve(part) {
   const dMin = steps.reduce((m, s) => (s.d != null && (m == null || s.d < m) ? s.d : m), null);
   const L = solved.overall ? solved.overall.len : null;
   solved.ld = L && dMin ? L / dMin : null;
-  const back = !!(part.settings && part.settings.backCenter);
+  const back = cutCenter(part);
   if (back) {
     issues.push({
       level: 'info',

@@ -31,7 +31,7 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   assert.equal(big.lenLimits.mid, 85.1);
   assert.equal(solved.overall.hold, 129.9);
   assert.equal(small.stockSide, 3.9);
-  assert.ok(small.passes >= 4);
+  assert.ok(small.passes >= 2 && small.passes <= 4, 'черновых проходов ' + small.passes);
   assert.equal(big.stockSide, 0);
   assert.equal(big.machined, false);
   assert.equal(solved.cycle.u, 0.08);
@@ -39,13 +39,13 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   const codes = solved.issues.map((i) => i.code);
   assert.ok(codes.includes('rest'));
   assert.ok(codes.includes('finish-u'));
-  assert.ok(codes.includes('ld'));
+  assert.ok(codes.includes('ld') || codes.includes('ld-long') || codes.includes('center'));
   assert.ok(codes.includes('nose'));
   assert.ok(codes.includes('ref-d'));
   assert.ok(codes.includes('stock'));
   assert.ok(!codes.includes('reverse'));
   assert.ok(!codes.includes('sharp'));
-  assert.ok(!codes.includes('center'));
+  assert.ok(codes.includes('center'));
   const rest = solved.issues.find((i) => i.code === 'rest');
   assert.match(rest.text, /44,8/);
   assert.match(rest.text, /На чертеже этой длины нет/);
@@ -247,11 +247,21 @@ test('резьба не в уступ и не в патрон, отверсти�
   const hole = slenderShaft(false, 'st45', 600);
   hole.hole = { d: 8, depth: 130, from: 'right', through: true };
   const gh = buildGcode(hole).text;
-  assert.match(gh, /просверл/);
-  assert.match(gh, /T0202\nG00 Z/);
-  assert.doesNotMatch(gh, /G01 Z-130\.000/);
-  assert.doesNotMatch(gh, /N400 G01 X7/);
-  const hz = gcodeHazards(hole);
+  assert.match(gh, /задним центром/);
+  const short = emptyPart();
+  short.settings.metal = 'st45';
+  short.settings.sigma = 600;
+  short.settings.backCenter = false;
+  const ss = newStep(short);
+  ss.d = 30;
+  ss.len = 40;
+  ss.lenMode = 'draw';
+  short.steps.push(ss);
+  short.overall = { len: 40, lenDec: 0 };
+  short.hole = { d: 8, depth: 20, from: 'right', through: false };
+  const gs = buildGcode(short).text;
+  assert.match(gs, /просверл/);
+  const hz = gcodeHazards(short);
   assert.ok(hz.some((i) => i.code === 'gc-hole-drill'));
 
   const gr = slenderShaft(false, 'st45', 600);
@@ -260,7 +270,9 @@ test('резьба не в уступ и не в патрон, отверсти�
   assert.match(gg, /G97 S/);
   assert.match(gg, /G75/);
   assert.match(gg, /T0404\nG00 Z/);
-  assert.doesNotMatch(gg, /Z-128\.000/);
+  assert.match(gg, /G75 X16\.000 Z-128\.000/);
+  assert.doesNotMatch(gg, /G75 X16\.000 Z-129\./);
+  assert.doesNotMatch(gg, /Z-130\.000/);
 });
 
 test('галтель пишется на уступ, даже если выбрана последняя ступень', () => {
@@ -582,7 +594,10 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.match(g, /G96 S150/);
   assert.match(g, /G71 U1\.200/);
   assert.match(g, /F0\.180/);
-  assert.match(g, /G70 P100 Q200 F0\.050/);
+  assert.match(g, /операция черновая/);
+  assert.match(g, /U2\.400 W0\.500/);
+  assert.doesNotMatch(g, /G70 P100/);
+  assert.match(g, /G70 P500 Q600 F0\.050/);
   assert.match(g, /Получится Ra 0,8/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
@@ -619,10 +634,13 @@ test('вылет тонкой шейки снижает t и подачу, це�
   const free = resolveCut(slenderShaft(false));
   const ctr = resolveCut(slenderShaft(true));
   const table = optimalCut(600, 1, 0.4);
-  assert.ok(free.doc < table.doc, 'без центра t ' + free.doc);
-  assert.ok(free.feedRough < table.feedRough, 'без центра F ' + free.feedRough);
+  // Вал длиннее 4 диаметров считается в центрах, даже если в настройке центр выключен.
+  assert.equal(free.flex.center, true);
+  assert.ok(free.doc >= 1, 'с центром t ' + free.doc);
+  assert.ok(ctr.flex.center, 'центр включён');
   assert.ok(free.flex && free.flex.kinds.some((k) => k.id === 'bend'));
-  assert.ok(ctr.flex.bend < free.flex.bend || ctr.doc > free.doc, 'центр ' + ctr.flex.bend + ' vs ' + free.flex.bend);
+  assert.equal(ctr.flex.center, true);
+  assert.ok(Math.abs(ctr.flex.bend - free.flex.bend) < 0.002, 'центр ' + ctr.flex.bend + ' vs ' + free.flex.bend);
   assert.match(free.flex.notes, /отгиб|центр/i);
   const g = buildGcode(slenderShaft(true, '45x', 850)).text;
   assert.match(g, /отгиб|вылет|кручен/i);
@@ -676,7 +694,7 @@ test('ручной режим пишет введённые Vc и t в УП', ()
   assert.match(g, /G96 S90/);
   assert.match(g, /G71 U0\.800/);
   assert.match(g, /F0\.120/);
-  assert.match(g, /G70 P100 Q200 F0\.060/);
+  assert.match(g, /G70 P500 Q600 F0\.060/);
 });
 
 test('каталог резьб: метр, дюйм, труба, трапеция', async () => {

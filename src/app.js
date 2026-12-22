@@ -23,6 +23,8 @@ import {
   raShort,
   putFillet,
   filletShoulderIndex,
+  cutCenter,
+  syncBackCenter,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -113,6 +115,7 @@ function loadPart() {
     if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
     if (!p.drawing) p.drawing = { name: 'Вал', code: '', format: 'A4' };
     else p.drawing = Object.assign({ name: 'Вал', code: '', format: 'A4' }, p.drawing);
+    syncBackCenter(p);
     return p;
   } catch (e) {
     return emptyPart();
@@ -1000,7 +1003,7 @@ function renderChrome(solved) {
       extra('thfam', fam.name, !!(th && th.family === fam.id), { family: fam.id });
     }
     extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('center', 'задний центр', cutCenter(part));
   } else {
     if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
       extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
@@ -1010,7 +1013,7 @@ function renderChrome(solved) {
       extra('hole', 'отверстие', !!part.hole);
     }
     extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('center', 'задний центр', cutCenter(part));
   }
   fillThreadPicker();
 
@@ -1023,6 +1026,7 @@ function renderChrome(solved) {
 }
 
 function render() {
+  syncBackCenter(part);
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
@@ -1624,6 +1628,10 @@ function onAct(act, btn) {
   }
   if (act === 'center') {
     remember('tap');
+    if (cutCenter(part) && part.settings.backCenter) {
+      render();
+      return;
+    }
     part.settings.backCenter = !part.settings.backCenter;
     render();
     return;
@@ -2469,11 +2477,11 @@ function shopModeHtml(card) {
     cells.push({
       k: 't, мм',
       v: smartFmt(allow),
-      sub: turn ? '(D − d) / 2' : card.kind === 'drill' ? 'D / 2' : 'на сторону',
+      sub: turn ? '(D − d) / 2' : card.kind === 'drill' ? 'D / 2' : card.kind === 'face' || card.kind === 'length' ? 'по оси' : 'на сторону',
     });
   }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
-  else if (card.s > 0) {
+  else if (card.s > 0 && card.kind !== 'center') {
     cells.push({
       k: 'S, мм/об',
       v: smartFmt(card.s),
@@ -2513,7 +2521,12 @@ function shopSpeedHtml(card) {
   }
   line += 'На станке ' + smartFmt(card.vc) + ' м/мин. Назначено V ' + smartFmt(card.vcAim) + ' м/мин для ' + name;
   if (card.maxed) line += '. 2000 об/мин — предел станка, выше скорость не получить';
-  if (card.s > 0 && card.n > 0) line += '. Минутная подача ' + smartFmt(Math.round(card.s * card.n)) + ' мм/мин';
+  if (card.maxed && card.cuts && card.cuts.length) {
+    const dEnd = card.cuts[card.cuts.length - 1].to;
+    const vEnd = Math.round((Math.PI * dEnd * card.n) / 1000);
+    if (dEnd > 0 && Math.abs(vEnd - card.vc) > 1) line += '. На Ø' + smartFmt(dEnd) + ' скорость ' + smartFmt(vEnd) + ' м/мин';
+  }
+  if (card.kind !== 'center' && card.s > 0 && card.n > 0) line += '. Минутная подача ' + smartFmt(Math.round(card.s * card.n)) + ' мм/мин';
   return '<div class="shopspeed">' + escHtml(line) + '.</div>';
 }
 
@@ -2939,7 +2952,8 @@ function showSheet() {
         const p = parseEntry(input.value);
         if (p.ok && p.n > 0) {
           part.settings[key] = p.n;
-          if (asManual) part.settings.cutMode = 'manual';
+          if (asManual && p.n < 0.8) part.settings.cutMode = 'auto';
+          else if (asManual) part.settings.cutMode = 'manual';
           last = solve(part);
           fillNotes();
           renderChrome(last);

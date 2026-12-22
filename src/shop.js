@@ -117,13 +117,15 @@ function needLunet(ctx, allow) {
   return shaftRatio(ctx, allow) >= 12;
 }
 
-export function shopPassPlan(fromD, toD, t, last) {
+export function shopPassPlan(fromD, toD, t, last, maxT) {
   const cuts = [];
   if (!(fromD > 0) || !(toD > 0) || fromD <= toD + 0.02 || !(t > 0)) return cuts;
   const run = (a, b) => {
     const total = (a - b) / 2;
     if (total <= 0.005) return;
-    const n = Math.max(1, Math.ceil(total / t - 0.02));
+    let n = Math.max(1, Math.ceil(total / t - 0.02));
+    // Черновая: не дробить проход мельче 1,5 мм, если меньшее число проходов укладывается в 2,5 мм.
+    if (maxT > t && n > 1 && total / n < 1.5 - 0.02 && total / (n - 1) <= maxT + 0.02) n -= 1;
     const step = Math.max(0.05, Math.ceil((total / n) * 20 - 1e-6) / 20);
     let d = r2(a);
     while (d > b + 0.005) {
@@ -233,9 +235,10 @@ function centerCard(ctx, second) {
 
 function mountFirst(ctx) {
   const { bar, metal } = ctx;
-  const three = r2(3 * bar.d);
-  const deep = bar.len >= three + 20;
-  const grip = deep ? three : r2(2 * bar.d);
+  // Первый установ: только торец и центр. Зажима 30–40 мм достаточно, глубокий зажим здесь не нужен.
+  const gripWant = Math.min(40, Math.max(30, r2(1.5 * bar.d)));
+  const grip = bar.len > gripWant + 15 ? gripWant : r2(Math.max(15, Math.min(gripWant, bar.len * 0.4)));
+  const deep = false;
   const big = dia(Math.max(...ctx.steps.map((s) => s.d || 0)));
   addCard(ctx, {
     kind: 'clamp',
@@ -245,9 +248,7 @@ function mountFirst(ctx) {
     line:
       'Закрепить пруток в трёхкулачковом самоцентрирующем патроне на длине ' +
       smartFmt(grip) +
-      ' мм (' +
-      (deep ? '3' : '2') +
-      ' диаметра).' +
+      ' мм.' +
       (bar.len > grip ? ' Вылет ' + smartFmt(r2(bar.len - grip)) + ' мм.' : ''),
     tool: 'патрон трёхкулачковый, ключ',
     check: 'радиальное биение у торца не более 0,5 мм, индикатор ИЧ-10',
@@ -255,20 +256,44 @@ function mountFirst(ctx) {
     x: { grip, deep },
     aux: 1,
   });
-  const fm = modeOf(ctx, bar.d, 'face', { stock: bar.faceT });
+  const faceFinish = bar.faceT > 0.5 ? 0.3 : bar.faceT;
+  const faceRough = r2(bar.faceT - faceFinish);
+  if (faceRough > 0.05) {
+    const rm = modeOf(ctx, bar.d, 'face', { stock: faceRough });
+    addCard(ctx, {
+      kind: 'face',
+      phase: 'center',
+      title: 'Подрезать торец начерно',
+      size: dia(bar.d),
+      line:
+        'Подрезать торец начерно, снять ' +
+        smartFmt(faceRough) +
+        ' мм по оси, оставить ' +
+        smartFmt(faceFinish) +
+        ' мм. Корка прутка.',
+      tool: 'резец подрезной отогнутый, ' + toolGrade(metal),
+      check: 'торец ровный, корка снята',
+      ...rm,
+      t: faceRough,
+      passes: 1,
+      cutMin: passMin(bar.d / 2 + 2, rm.n, rm.s),
+      aux: 0.25,
+    });
+  }
+  const fm = modeOf(ctx, bar.d, 'face', { stock: faceFinish });
   addCard(ctx, {
     kind: 'face',
     phase: 'center',
-    title: 'Подрезать торец',
+    title: faceRough > 0.05 ? 'Подрезать торец начисто' : 'Подрезать торец',
     size: dia(bar.d),
     line:
       'Подрезать торец начисто, снять ' +
-      smartFmt(bar.faceT) +
-      ' мм. Торец — база для всех линейных размеров.',
+      smartFmt(faceFinish) +
+      ' мм по оси. Торец — база для всех линейных размеров.',
     tool: 'резец подрезной отогнутый, ' + toolGrade(metal),
     check: 'торец без следов отрезки и бобышки в центре',
     ...fm,
-    t: bar.faceT,
+    t: faceFinish,
     passes: 1,
     cutMin: passMin(bar.d / 2 + 2, fm.n, fm.s),
     aux: 0.25,
@@ -312,8 +337,13 @@ function mountFirst(ctx) {
       big +
       '.',
     tool: 'центр вращающийся, задняя бабка',
-    check: 'центр без осевого зазора, биение не более 0,1 мм',
-    note: 'Без поджима центром не точить: длина зажима мала, возможен вырыв заготовки из патрона.',
+    check: 'поджим центра без осевого натяга, биение не более 0,03 мм',
+    note:
+      'Без поджима центром не точить: длина зажима мала, возможен вырыв заготовки из патрона. Технологический припуск ' +
+      smartFmt(bar.stub) +
+      ' мм снимают после переустановки: торец подрезают в размер ' +
+      smartFmt(bar.partL) +
+      ' мм. На свободном торце после отвода центра остаётся след центрового отверстия: подрезку этого торца и фаску выполнять после снятия центра.',
     warn:
       bar.stub < STUB_MIN
         ? 'Технологический припуск ' + smartFmt(bar.stub) + ' мм недостаточен для зажима, нужно не менее ' + STUB_MIN + ' мм.'
@@ -430,7 +460,7 @@ function turnCards(ctx, finish, allow) {
     });
     // Обороты чистового перехода — по диаметру до прохода: D в формуле n = 1000·V / (π·D).
     const fm = finish ? modeOf(ctx, from, 'finish', { stock: Math.min(stock, 0.4), grind: toGrind, dMin: target }) : rm;
-    const cuts = shopPassPlan(from, target, rm.t, finish ? Math.min(stock, fm.t || 0.3) : 0);
+    let cuts = shopPassPlan(from, target, rm.t, finish ? Math.min(stock, fm.t || 0.3) : 0, finish ? 0 : 2.5);
     // План проходов округляет глубину. Скорость считают по фактической глубине прохода.
     let roughMode = rm;
     let finMode = fm;
@@ -439,6 +469,14 @@ function turnCards(ctx, finish, allow) {
         stock: cuts[0].t,
         skin: Math.abs(from - ctx.bar.d) < 0.01,
       });
+      // Если станок не держит укрупнённый проход, вернуть дробление по фактической глубине.
+      if (cuts[0].t > roughMode.t + 0.08) {
+        cuts = shopPassPlan(from, target, roughMode.t, 0);
+        roughMode = modeOf(ctx, from, 'rough', {
+          stock: cuts[0].t,
+          skin: Math.abs(from - ctx.bar.d) < 0.01,
+        });
+      }
     }
     if (finish && cuts.length && Math.abs(cuts[cuts.length - 1].t - fm.t) > 0.02) {
       finMode = modeOf(ctx, from, 'finish', { stock: cuts[cuts.length - 1].t, grind: toGrind, dMin: target });
@@ -579,7 +617,8 @@ function extraCards(ctx) {
   }
   const c = ctx.free ? part.chamferRight : part.chamferLeft;
   const i = ctx.free ? steps.length - 1 : 0;
-  if (c && c.c > 0) chamferCard(ctx, c, i, 'на торце у задней бабки, ' + dia(steps[i].d));
+  // Пока стоит задний центр, торец у задней бабки до оси не подрезать: останется след центра.
+  if (c && c.c > 0 && !(ctx.cut.flex && ctx.cut.flex.center)) chamferCard(ctx, c, i, 'на торце у задней бабки, ' + dia(steps[i].d));
 }
 
 function threadCards(ctx) {
@@ -642,6 +681,22 @@ function secondEnd(ctx) {
   const { bar, steps, part } = ctx;
   const i = ctx.free ? 0 : steps.length - 1;
   const c = ctx.free ? part.chamferLeft : part.chamferRight;
+  const freeI = ctx.free ? steps.length - 1 : 0;
+  const freeCh = ctx.free ? part.chamferRight : part.chamferLeft;
+  const freeAfterCenter = !!(ctx.cut.flex && ctx.cut.flex.center && freeCh && freeCh.c > 0);
+  if (!(bar.stub > 0.05) && !(c && c.c > 0) && !needSecondCenter(ctx) && !freeAfterCenter) return;
+  if (freeAfterCenter) {
+    addCard(ctx, {
+      kind: 'pull',
+      phase: 'setup',
+      title: 'Отвести задний центр',
+      line: 'Отвести пиноль и снять центр. На свободном торце остаётся след центрового отверстия.',
+      tool: 'центр вращающийся, задняя бабка',
+      check: 'центр отведён, торец свободен',
+      aux: 0.3,
+    });
+    chamferCard(ctx, freeCh, freeI, 'на свободном торце, ' + dia(steps[freeI].d));
+  }
   if (!(bar.stub > 0.05) && !(c && c.c > 0) && !needSecondCenter(ctx)) return;
   let base = 0;
   steps.forEach((s, k) => {
@@ -830,7 +885,7 @@ export function shopTurnPlan(part) {
   const bar = shopBar(part, analysis);
   let ops = ensureTech(part).ops || [];
   if (!ops.some((o) => o.kind === 'turn')) ops = [...ops.filter((o) => o.kind === 'stock'), { kind: 'turn', title: 'Токарная' }, ...ops.filter((o) => o.kind !== 'stock')];
-  const cut = resolveCut({ ...part, settings: { ...(part.settings || {}), backCenter: true } });
+  const cut = resolveCut(part);
   const free = freeEndIsRight(part);
   const len = (i) => (solved.steps[i] && solved.steps[i].len > 0 ? solved.steps[i].len : 0);
   // Расстояние от свободного торца до ближней (far = false) или дальней границы ступени.
