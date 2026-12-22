@@ -74,8 +74,10 @@ export function izhPickS(sWant, axis, cap) {
   return { s, want: sWant };
 }
 
-export function izhModeText(cut, d, kind) {
-  if (!cut || !(d > 0)) return { mode: '', hint: '' };
+export function izhPickMode(cut, d, kind) {
+  if (!cut || !(d > 0)) {
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+  }
   const rough = kind === 'rough';
   const face = kind === 'face';
   const thread = kind === 'thread';
@@ -88,7 +90,9 @@ export function izhModeText(cut, d, kind) {
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
   const nPick = izhPickN(vcAim, d);
-  if (!nPick) return { mode: '', hint: '' };
+  if (!nPick) {
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+  }
   let t = cut.doc || 1;
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
@@ -116,18 +120,23 @@ export function izhModeText(cut, d, kind) {
   } else if (rough) {
     sWant = cut.feedRough || 0.16;
   }
+  let s = 0;
+  const pitch = cut.pitch > 0 ? cut.pitch : 0;
+  if (thread) {
+    s = 0;
+  } else if (sWant > 0) {
+    const sPick = izhPickS(sWant, axis, cap);
+    if (sPick) s = sPick.s;
+  }
+  if (thread || drill || center) t = 0;
   const bits = [];
   bits.push('скорость ' + izhFmt(nPick.n) + (nPick.maxed ? ' макс' : ''));
   if (thread) {
-    const p = cut.pitch > 0 ? cut.pitch : 0;
-    if (p > 0) bits.push('шаг ' + izhFmt(p) + ' с винта');
-  } else if (sWant > 0) {
-    const sPick = izhPickS(sWant, axis, cap);
-    if (sPick) {
-      bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(sPick.s));
-    }
+    if (pitch > 0) bits.push('шаг ' + izhFmt(pitch) + ' с винта');
+  } else if (s > 0) {
+    bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
   }
-  if (t > 0 && !thread && !drill && !center) bits.push('глубина ' + izhFmt(t));
+  if (t > 0) bits.push('глубина ' + izhFmt(t));
   const hintBits = [IZH_NAME];
   if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
   if (finish && cut.ra > 0 && sWant > 0) {
@@ -144,5 +153,21 @@ export function izhModeText(cut, d, kind) {
   if (thread) hintBits.push('шаг с ходового винта, коробку подач не трогай');
   if (center) hintBits.push('центровочное, СОЖ');
   if (drill) hintBits.push('сверло, СОЖ');
-  return { mode: bits.join('\n'), hint: hintBits.join(' · ') };
+  return {
+    n: nPick.n,
+    s,
+    t,
+    axis,
+    pitch,
+    maxed: !!nPick.maxed,
+    vc: nPick.vc,
+    mode: bits.join('\n'),
+    hint: hintBits.join(' · '),
+    kind: kind || '',
+  };
+}
+
+export function izhModeText(cut, d, kind) {
+  const m = izhPickMode(cut, d, kind);
+  return { mode: m.mode, hint: m.hint };
 }

@@ -69,7 +69,7 @@ import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
-import { shopTurnPlan, shopPhaseName } from './shop.js';
+import { shopJob, shopPhaseName, fmtShopTime } from './shop.js';
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
@@ -2248,7 +2248,7 @@ function mountTech(parent) {
   wrap.id = 'techRoot';
   wrap.innerHTML =
     '<div class="techbar">' +
-    '<button type="button" class="go" data-tech="shop">Навигатор</button>' +
+    '<button type="button" class="go" data-tech="shop">Точить</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
     '<button type="button" data-tech="example">Пример вала</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
@@ -2365,91 +2365,158 @@ function mountTech(parent) {
   paintTech();
 }
 
+function shopHintHtml(card) {
+  let h = card.hint || '';
+  h = h.replace(/Иж 1И611П( · )?/g, '');
+  h = h.replace(/коробка до 2000, больше нет( · )?/g, '');
+  h = h.replace(/^( · )+|( · )+$/g, '').trim();
+  if (!h) return '';
+  return '<div class="shophint">' + escHtml(h) + '</div>';
+}
+
+function shopModeHtml(card) {
+  const cells = [];
+  if (card.n > 0) {
+    cells.push({ k: card.maxed ? 'скорость макс' : 'скорость', v: smartFmt(card.n) });
+  }
+  if (card.kind === 'thread' && card.pitch > 0) {
+    cells.push({ k: 'шаг с винта', v: smartFmt(card.pitch) });
+  } else if (card.s > 0) {
+    cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
+  }
+  if (card.t > 0) cells.push({ k: 'глубина', v: smartFmt(card.t) });
+  if (
+    card.passes > 1 &&
+    (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
+  ) {
+    cells.push({ k: 'проходы', v: String(card.passes) });
+  }
+  if (!cells.length) return '';
+  return (
+    '<div class="shopbox">' +
+    cells
+      .map((c) => '<div><b>' + escHtml(c.v) + '</b><span>' + escHtml(c.k) + '</span></div>')
+      .join('') +
+    '</div>'
+  );
+}
+
 function paintShop() {
   const root = document.getElementById('shopRoot');
   if (!root) return;
-  const cards = shopTurnPlan(part);
-  if (shopUi.i < 0) shopUi.i = 0;
-  if (shopUi.i >= cards.length) shopUi.i = Math.max(0, cards.length - 1);
-  const card = cards[shopUi.i];
-  const n = cards.length;
-  const i = shopUi.i;
-  if (!card) {
-    root.innerHTML = '<div class="shopempty">Нет что точить.</div>';
+  const job = shopJob(part);
+  const cards = job.cards || [];
+  if (!cards.length) {
+    root.innerHTML = '<div class="shopempty">Нет что точить. Набери диаметры или сними чертёж.</div>';
     return;
   }
+  const draw = job.drawing || {};
+  const name = draw.code || draw.name || 'Вал';
+  const metal = job.metal && job.metal.name ? job.metal.name : 'сталь';
+  const bar = job.bar || {};
+  const barTxt =
+    bar.d > 0
+      ? 'пруток Ø' + smartFmt(bar.d) + (bar.len > 0 ? '×' + smartFmt(bar.len) : '')
+      : '';
+  const t = job.time || { lathe: 0, cut: 0, aux: 0, off: false };
+  const offBits = [];
+  if (cards.some((c) => c.kind === 'stop')) offBits.push('термо');
+  if (cards.some((c) => c.kind === 'wait')) offBits.push('правка');
+  if (cards.some((c) => c.kind === 'grind')) offBits.push('шлиф');
+  if (cards.some((c) => c.kind === 'send' && /сверл/i.test(c.title || ''))) offBits.push('сверлилка');
+  if (cards.some((c) => c.kind === 'send' && /фрез/i.test(c.title || ''))) offBits.push('фреза');
   const phases = [];
   for (const c of cards) {
     if (c.phase && phases.indexOf(c.phase) < 0) phases.push(c.phase);
   }
   const strip = phases
-    .map((p) => {
-      const on = p === card.phase ? ' class="on"' : '';
-      return '<span' + on + '>' + escHtml(shopPhaseName(p) || p) + '</span>';
-    })
+    .map(
+      (p) =>
+        '<button type="button" data-shop-jump="' +
+        p +
+        '">' +
+        escHtml(shopPhaseName(p) || p) +
+        '</button>'
+    )
     .join('');
-  const phaseLab = shopPhaseName(card.phase) || '';
+  let body = '';
+  let phase = '';
+  let num = 0;
+  for (const card of cards) {
+    if (card.phase && card.phase !== phase) {
+      if (phase) body += '</section>';
+      phase = card.phase;
+      body +=
+        '<section class="shopsec"><h3 id="shop-ph-' +
+        phase +
+        '">' +
+        escHtml(shopPhaseName(phase) || phase) +
+        '</h3>';
+    }
+    num += 1;
+    body +=
+      '<article class="shopstep' +
+      (card.off ? ' off' : '') +
+      '" id="' +
+      card.id +
+      '">' +
+      '<div class="shopidx">' +
+      num +
+      '</div><div>' +
+      '<div class="shoptop"><div class="shoptitle">' +
+      escHtml(card.title) +
+      '</div>' +
+      (card.min > 0.2 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
+      '</div>' +
+      (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+      (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+      shopModeHtml(card) +
+      shopHintHtml(card) +
+      '</div></article>';
+  }
+  if (phase) body += '</section>';
   root.innerHTML =
-    '<div class="shopprog">' +
-    (phaseLab ? escHtml(phaseLab) + ' · шаг ' : 'шаг ') +
-    (i + 1) +
-    ' из ' +
-    n +
+    '<div class="shopstick">' +
+    '<div class="shopkicker">' +
+    escHtml(job.machine || 'Иж') +
+    ' · ' +
+    escHtml(name) +
+    ' · ' +
+    escHtml(metal) +
+    (barTxt ? ' · ' + escHtml(barTxt) : '') +
+    '</div>' +
+    '<div class="shopclock"><b>' +
+    escHtml(fmtShopTime(t.lathe)) +
+    '</b><span>у станка, с нуля. Коробку не считай — уже выставлено.</span></div>' +
+    '<div class="shopclocksub">резание ' +
+    escHtml(fmtShopTime(t.cut)) +
+    ' · вспомогательные ' +
+    escHtml(fmtShopTime(t.aux)) +
     '</div>' +
     (strip ? '<div class="shopstrip">' + strip + '</div>' : '') +
-    '<div class="shopcard shop-' +
-    card.kind +
-    '">' +
-    '<div class="shoptitle">' +
-    escHtml(card.title) +
     '</div>' +
-    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
-    (card.mode
-      ? '<div class="shopmode">' +
-        card.mode
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => '<div>' + escHtml(line) + '</div>')
-          .join('') +
-        '</div>'
+    (offBits.length
+      ? '<div class="shopclockoff">' +
+        escHtml(offBits.join(', ')) +
+        ' — сдай, в норму токаря не входит.</div>'
       : '') +
-    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
-    (card.why ? '<div class="shopwhy">' + escHtml(card.why) + '</div>' : '') +
-    (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
-    '</div>' +
-    (card.next && i < n - 1 ? '<div class="shopnext">Потом: ' + escHtml(card.next) + '</div>' : '') +
-    '<div class="shopnav">' +
-    '<button type="button" data-shop="prev"' +
-    (i <= 0 ? ' disabled' : '') +
-    '>Назад</button>' +
-    '<button type="button" class="go" data-shop="next">' +
-    (i >= n - 1 ? 'Готово' : 'Сделано') +
-    '</button>' +
-    '</div>';
+    body +
+    '<button type="button" class="shopdone" data-shop="done">Готово</button>';
 }
 
 function mountShop(parent) {
-  shopUi.i = 0;
   const wrap = document.createElement('div');
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
   wrap.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-shop]');
-    if (!b) return;
-    const cards = shopTurnPlan(part);
-    if (b.dataset.shop === 'prev') {
-      shopUi.i = Math.max(0, shopUi.i - 1);
-      paintShop();
+    const jump = e.target.closest('[data-shop-jump]');
+    if (jump) {
+      const el = wrap.querySelector('#shop-ph-' + jump.dataset.shopJump);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
-    if (b.dataset.shop === 'next') {
-      if (shopUi.i >= cards.length - 1) {
-        closeSheet();
-        return;
-      }
-      shopUi.i += 1;
-      paintShop();
-    }
+    const b = e.target.closest('button[data-shop]');
+    if (b && b.dataset.shop === 'done') closeSheet();
   });
   paintShop();
 }
@@ -2626,7 +2693,7 @@ function showSheet() {
         : sheet === 'gost'
           ? 'Чертёж ГОСТ'
           : sheet === 'shop'
-            ? 'Навигатор'
+            ? 'Точить'
             : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';

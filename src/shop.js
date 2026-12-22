@@ -4,7 +4,7 @@
 import { solve, smartFmt, resolveCut, raWill } from './model.js';
 import { ensureTech, analyzeTech, resolveBar } from './route.js';
 import { threadLabel } from './threads.js';
-import { izhModeText, IZH_NAME } from './izh.js';
+import { izhPickMode, IZH_NAME } from './izh.js';
 
 const CHUCK_STUB = 5;
 
@@ -135,17 +135,40 @@ function pushCard(cards, row) {
     why: row.why || '',
     next: '',
     stepIndex: row.stepIndex == null ? -1 : row.stepIndex,
+    n: row.n || 0,
+    s: row.s || 0,
+    t: row.t || 0,
+    axis: row.axis || '',
+    pitch: row.pitch || 0,
+    maxed: !!row.maxed,
+    cutLen: row.cutLen || 0,
+    fromD: row.fromD || 0,
+    toD: row.toD || 0,
+    passes: row.passes || 0,
+    min: row.min || 0,
+    aux: row.aux || 0,
+    cutMin: row.cutMin || 0,
+    off: !!row.off,
   });
 }
 
 function withMode(row, cut, d, kind, extraHint) {
-  const m = izhModeText(cut, d, kind);
   const pitch = extraHint && extraHint.pitch;
-  const mm = pitch ? izhModeText({ ...cut, pitch }, d, kind) : m;
+  const mm = izhPickMode(pitch ? { ...cut, pitch } : cut, d, kind);
   let h = mm.hint || '';
   if (/центр/i.test(row.hint || '')) h = h.replace(/ · поставь задний центр/g, '');
   const bits = [row.hint, h].filter(Boolean);
-  return { ...row, mode: mm.mode, hint: bits.join(' · ') };
+  return {
+    ...row,
+    mode: mm.mode,
+    hint: bits.join(' · '),
+    n: mm.n,
+    s: mm.s,
+    t: mm.t,
+    axis: mm.axis,
+    pitch: mm.pitch || pitch || 0,
+    maxed: mm.maxed,
+  };
 }
 
 function linkShop(cards) {
@@ -196,6 +219,9 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
     const useCut = rough ? capRough(cut, bar && bar.d, shown) : cut;
     const large = isLargeStep(s, dMax);
     if (!large) emitLunet(cards, analysis, phase, nom);
+    const barD = bar && bar.d > 0 ? bar.d : shown;
+    const fromD = rough ? barD : shown + 2 * ((analysis.allow && analysis.allow.finish) || 0.4);
+    const cutLen = (len > 0 ? len : 20) + 3;
     let line = '';
     if (rough && allow > 0) {
       line =
@@ -228,6 +254,9 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
             : 'Тонкий снимай от бабки. За шейку не зажимай — погнёт, биение не выберешь.',
           hint: '',
           stepIndex: i,
+          cutLen,
+          fromD,
+          toD: shown,
         },
         useCut,
         shown,
@@ -260,6 +289,9 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Канавку на готовом цилиндре. Если раньше — диаметр уйдёт, резьбу сорвёт.',
           hint: '',
           stepIndex: i,
+          cutLen: s.groove.width > 0 ? s.groove.width + 4 : 8,
+          fromD: nom || s.d,
+          toD: s.groove.d,
         },
         cut,
         nom || s.groove.d,
@@ -283,6 +315,8 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Фаска после диаметра, перед резьбой. Так всегда на валу.',
           hint: '',
           stepIndex: i,
+          cutLen: 10,
+          toD: nom,
         },
         cut,
         nom,
@@ -303,6 +337,8 @@ function emitExtras(cards, part, solved, cut) {
           line: 'Левый торец. Цилиндры уже в размер.',
           why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
+          cutLen: 10,
+          toD: d,
         },
         cut,
         d,
@@ -324,6 +360,8 @@ function emitExtras(cards, part, solved, cut) {
           line: 'Правый торец. Цилиндры уже в размер.',
           why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
+          cutLen: 10,
+          toD: d,
         },
         cut,
         d,
@@ -350,6 +388,8 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Резьба последняя. Сначала диаметр, канавка, фаска — потом витки.',
           hint: 'плашка или резец',
           stepIndex: i,
+          cutLen: (s.thread.len > 0 ? s.thread.len : nom > 0 ? 12 : 20) + 2,
+          toD: s.thread.d || nom,
         },
         cut,
         s.thread.d || nom,
@@ -461,6 +501,8 @@ export function shopTurnPlan(part) {
         line: 'Свободный конец. Пруток ещё сидит глубоко в кулачках — сейчас самое время.',
         why: 'Пока зажим полный, торец не бьёт. Потом вытянешь — уже поздно ловить плоскость.',
         hint: '',
+        cutLen: barD / 2 + 3,
+        fromD: barD,
       },
       cut,
       barD,
@@ -478,6 +520,7 @@ export function shopTurnPlan(part) {
         line: 'Лунка Ø3,15. В неё потом сядет задний центр бабки.',
         why: 'Без лунки бабку не поставишь. Центр сверлишь, пока пруток ещё полный.',
         hint: '',
+        cutLen: 8,
       },
       cut,
       3.15,
@@ -530,6 +573,12 @@ export function shopTurnPlan(part) {
               : 'Сверли с бабки, пока снаружи ещё толстый.',
           why: 'Отверстие после лунки, до тонкой обточки. Иначе сверло уведёт по тонкому.',
           hint: '',
+          cutLen: part.hole.through
+            ? (analysis.geom && analysis.geom.L) || 40
+            : part.hole.depth > 0
+              ? part.hole.depth
+              : 20,
+          toD: part.hole.d,
         },
         cut,
         part.hole.d,
@@ -627,5 +676,104 @@ export function shopTurnPlan(part) {
     const line = raWill(resolveCut(part));
     if (line && last.line && last.line.indexOf('Ra') < 0) last.line += ' ' + line + '.';
   }
+  fillShopTime(cards);
   return linkShop(cards);
+}
+
+const SHOP_AUX = {
+  clamp: 2,
+  face: 0.8,
+  drill: 1.2,
+  pull: 2.5,
+  hold: 0.8,
+  lunet: 3,
+  turn: 0.8,
+  groove: 1,
+  chamfer: 0.6,
+  thread: 2.5,
+  stop: 0,
+  wait: 0,
+  grind: 0,
+  send: 0,
+  check: 3,
+};
+
+function shopMachineMin(n, s, len, passes) {
+  if (!(n > 0) || !(s > 0) || !(len > 0)) return 0;
+  const p = Math.max(1, passes || 1);
+  return (len * p) / (n * s) + 0.12 * (p - 1);
+}
+
+function fillShopTime(cards) {
+  for (const c of cards) {
+    c.off = c.kind === 'stop' || c.kind === 'wait' || c.kind === 'grind' || c.kind === 'send';
+    let passes = 1;
+    let len = c.cutLen || 0;
+    let feed = c.s;
+    if (c.kind === 'turn' || c.kind === 'groove') {
+      const t = c.t > 0 ? c.t : 0.3;
+      if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
+        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
+      }
+    } else if (c.kind === 'face') {
+      passes = 2;
+      if (!(len > 0)) len = (c.fromD || 20) / 2 + 3;
+    } else if (c.kind === 'thread') {
+      const d = c.toD || 10;
+      passes = Math.max(6, Math.min(14, Math.round(d * 0.7)));
+      feed = c.pitch > 0 ? c.pitch : 1;
+      if (!(len > 0)) len = 16;
+    } else if (c.kind === 'chamfer') {
+      if (!(len > 0)) len = 8;
+    } else if (c.kind === 'drill' && /центр/i.test(c.title || '')) {
+      if (!(len > 0)) len = 8;
+    }
+    c.passes = passes;
+    const machine = c.off ? 0 : shopMachineMin(c.n, feed, len, passes);
+    const aux = c.off ? 0 : SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    c.aux = aux;
+    c.cutMin = machine;
+    c.min = machine + aux;
+  }
+}
+
+export function fmtShopTime(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  if (m < 1) return 'меньше минуты';
+  if (m < 60) return m + ' мин';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? h + ' ч ' + r + ' мин' : h + ' ч';
+}
+
+export function shopTimeOf(cards) {
+  let cut = 0;
+  let aux = 0;
+  let off = false;
+  for (const c of cards || []) {
+    if (c.off) {
+      off = true;
+      continue;
+    }
+    cut += c.cutMin || 0;
+    aux += c.aux || 0;
+  }
+  const lathe = cut + aux;
+  return { cut, aux, lathe, off };
+}
+
+export function shopJob(part) {
+  const cards = shopTurnPlan(part);
+  const analysis = analyzeTech(part);
+  const bar = shopBar(part, analysis);
+  const time = shopTimeOf(cards);
+  return {
+    cards,
+    time,
+    metal: analysis.metal,
+    bar,
+    drawing: (part && part.drawing) || {},
+    machine: IZH_NAME,
+    heat: analysis.heat,
+  };
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
-import { shopTurnPlan } from '../src/shop.js';
+import { shopTurnPlan, shopJob, fmtShopTime } from '../src/shop.js';
 import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
 
 test('универсал на стали 45: начерно, стой термо, чистовая', () => {
@@ -295,4 +295,44 @@ test('вал 130: поперечные отверстия не с бабки, ф
   assert.ok(sendI > lastTurn);
   assert.ok(sendI > thI);
   assert.equal(cards[cards.length - 1].kind, 'check');
+});
+
+test('точить: на карточке уже стоят скорость и подача Иж, есть норма времени', () => {
+  const p = exampleShaft130();
+  p.settings.barD = 21;
+  p.settings.barL = 135;
+  const job = shopJob(p);
+  assert.ok(job.time.lathe >= 12);
+  assert.ok(job.time.lathe <= 180);
+  assert.ok(job.time.cut > 0);
+  assert.ok(job.time.aux > 0);
+  assert.match(fmtShopTime(job.time.lathe), /мин|ч/);
+  const turn = job.cards.find((c) => c.kind === 'turn' && c.n > 0);
+  assert.ok(turn);
+  assert.ok(turn.n >= 20 && turn.n <= 2000);
+  assert.ok(turn.s > 0);
+  assert.ok(turn.t > 0);
+  assert.ok(turn.passes >= 1);
+  const face = job.cards.find((c) => c.kind === 'face');
+  assert.ok(face.n > 0 && face.s > 0);
+  assert.ok(job.cards.some((c) => c.kind === 'thread' && c.pitch > 0 && c.n > 0));
+});
+
+test('длиннее вал — больше машинного времени', () => {
+  function shaft(len) {
+    const p = emptyPart();
+    p.settings.cutMode = 'auto';
+    p.settings.metal = 'st45';
+    p.settings.backCenter = true;
+    const s = newStep(p);
+    s.d = 40;
+    s.len = len;
+    s.lenMode = 'draw';
+    p.steps.push(s);
+    p.overall = { len, lenDec: 0 };
+    return p;
+  }
+  const short = shopJob(shaft(25));
+  const long = shopJob(shaft(200));
+  assert.ok(long.time.cut > short.time.cut);
 });

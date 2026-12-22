@@ -406,77 +406,159 @@
   }
   .stockhint { color: var(--muted); font-size: 12px; margin: 8px 0 0; line-height: 1.4; }
   .stockhint.bad { color: var(--err); }
-  #shopRoot { padding: 4px 0 16px; }
-  .shopprog { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  #shopRoot { padding: 0 0 24px; }
+  .shophero { padding: 2px 0 8px; margin: 0 0 4px; }
+  .shopstick {
+    position: sticky;
+    top: -4px;
+    z-index: 4;
+    background: var(--bg);
+    padding: 4px 0 10px;
+    margin: 0 0 8px;
+    box-shadow: 0 14px 18px 10px var(--bg);
+  }
+  .shopkicker {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    margin: 0 0 6px;
+  }
+  .shopclock {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .shopclock b {
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  .shopclock span {
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .shopclocksub { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .shopclockoff { color: var(--warn); font-size: 13px; margin: 4px 0 8px; line-height: 1.35; }
   .shopstrip {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 0 0 10px;
+    padding: 4px 0 2px;
   }
-  .shopstrip span {
+  .shopstrip button {
     flex: 0 0 auto;
-    padding: 4px 9px;
+    padding: 5px 9px;
     border-radius: 999px;
+    border: none;
     background: var(--panel2);
     color: var(--muted);
     font-size: 12px;
   }
-  .shopstrip span.on {
+  .shopsec { margin: 14px 0 4px; }
+  .shopsec h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    scroll-margin-top: 148px;
+  }
+  .shopstep {
+    background: var(--panel2);
+    border-radius: 14px;
+    padding: 12px 12px 12px 12px;
+    margin: 0 0 8px;
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+  .shopstep.off { box-shadow: inset 3px 0 0 var(--warn); }
+  .shopidx {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
     background: var(--accent);
     color: #1a1204;
-    font-weight: 750;
+    font-weight: 800;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
   }
-  .shopcard {
-    background: var(--panel2);
-    border-radius: 16px;
-    padding: 18px 14px 16px;
-    min-height: 180px;
+  .shopstep.off .shopidx { background: var(--panel); color: var(--muted); }
+  .shoptop {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
   }
-  .shopcard.shop-stop { box-shadow: inset 4px 0 0 var(--err); }
-  .shopcard.shop-wait { box-shadow: inset 4px 0 0 var(--warn); }
-  .shopcard.shop-clamp { box-shadow: inset 4px 0 0 var(--accent); }
-  .shopcard.shop-pull { box-shadow: inset 4px 0 0 var(--warn); }
-  .shopcard.shop-hold { box-shadow: inset 4px 0 0 var(--accent); }
-  .shopcard.shop-lunet { box-shadow: inset 4px 0 0 var(--warn); }
-  .shoptitle { font-size: 18px; font-weight: 700; }
+  .shoptitle { font-size: 17px; font-weight: 750; line-height: 1.25; }
   .shopsize {
-    font-size: 48px;
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--txt);
+    margin: 2px 0 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .shopmin {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .shopline { font-size: 15px; line-height: 1.4; margin-top: 6px; }
+  .shopbox {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+    gap: 6px;
+    margin: 10px 0 2px;
+  }
+  .shopbox div {
+    background: var(--panel);
+    border-radius: 12px;
+    padding: 9px 6px 8px;
+    text-align: center;
+  }
+  .shopbox b {
+    display: block;
+    font-size: 26px;
     font-weight: 800;
     letter-spacing: -0.03em;
-    margin: 10px 0 8px;
     font-variant-numeric: tabular-nums;
-    line-height: 1.05;
-  }
-  .shopmode {
-    font-size: 22px;
-    font-weight: 750;
     color: var(--warn);
-    margin: 0 0 10px;
-    line-height: 1.35;
-    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
   }
-  .shopmode div { margin: 0 0 2px; }
-  .shopline { font-size: 17px; line-height: 1.4; }
-  .shopwhy { color: var(--muted); font-size: 15px; line-height: 1.4; margin-top: 12px; }
-  .shophint { color: var(--muted); font-size: 13px; margin-top: 8px; }
-  .shopnext { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
-  .shopnav {
-    display: grid;
-    grid-template-columns: 1fr 1.4fr;
-    gap: 8px;
-    margin-top: 16px;
+  .shopbox span {
+    display: block;
+    margin-top: 4px;
+    font-size: 10px;
+    color: var(--muted);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
-  .shopnav button {
-    height: 52px;
+  .shophint { color: var(--muted); font-size: 12px; margin-top: 8px; line-height: 1.35; }
+  .shopdone {
+    width: 100%;
+    height: 48px;
+    margin: 16px 0 8px;
     border: none;
     border-radius: 12px;
-    background: var(--panel2);
-    color: var(--txt);
-    font-size: 17px;
+    background: var(--accent);
+    color: #1a1204;
+    font-size: 16px;
+    font-weight: 750;
   }
-  .shopnav button.go { background: var(--accent); color: #1a1204; font-weight: 750; }
-  .shopnav button:disabled { opacity: 0.35; }
   .shopempty { color: var(--muted); padding: 20px 8px; }
   .opgap {
     display: flex;
@@ -5502,8 +5584,10 @@ function izhPickS(sWant, axis, cap) {
   return { s, want: sWant };
 }
 
-function izhModeText(cut, d, kind) {
-  if (!cut || !(d > 0)) return { mode: '', hint: '' };
+function izhPickMode(cut, d, kind) {
+  if (!cut || !(d > 0)) {
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+  }
   const rough = kind === 'rough';
   const face = kind === 'face';
   const thread = kind === 'thread';
@@ -5516,7 +5600,9 @@ function izhModeText(cut, d, kind) {
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
   const nPick = izhPickN(vcAim, d);
-  if (!nPick) return { mode: '', hint: '' };
+  if (!nPick) {
+    return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
+  }
   let t = cut.doc || 1;
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
@@ -5544,18 +5630,23 @@ function izhModeText(cut, d, kind) {
   } else if (rough) {
     sWant = cut.feedRough || 0.16;
   }
+  let s = 0;
+  const pitch = cut.pitch > 0 ? cut.pitch : 0;
+  if (thread) {
+    s = 0;
+  } else if (sWant > 0) {
+    const sPick = izhPickS(sWant, axis, cap);
+    if (sPick) s = sPick.s;
+  }
+  if (thread || drill || center) t = 0;
   const bits = [];
   bits.push('скорость ' + izhFmt(nPick.n) + (nPick.maxed ? ' макс' : ''));
   if (thread) {
-    const p = cut.pitch > 0 ? cut.pitch : 0;
-    if (p > 0) bits.push('шаг ' + izhFmt(p) + ' с винта');
-  } else if (sWant > 0) {
-    const sPick = izhPickS(sWant, axis, cap);
-    if (sPick) {
-      bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(sPick.s));
-    }
+    if (pitch > 0) bits.push('шаг ' + izhFmt(pitch) + ' с винта');
+  } else if (s > 0) {
+    bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
   }
-  if (t > 0 && !thread && !drill && !center) bits.push('глубина ' + izhFmt(t));
+  if (t > 0) bits.push('глубина ' + izhFmt(t));
   const hintBits = [IZH_NAME];
   if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
   if (finish && cut.ra > 0 && sWant > 0) {
@@ -5572,7 +5663,23 @@ function izhModeText(cut, d, kind) {
   if (thread) hintBits.push('шаг с ходового винта, коробку подач не трогай');
   if (center) hintBits.push('центровочное, СОЖ');
   if (drill) hintBits.push('сверло, СОЖ');
-  return { mode: bits.join('\n'), hint: hintBits.join(' · ') };
+  return {
+    n: nPick.n,
+    s,
+    t,
+    axis,
+    pitch,
+    maxed: !!nPick.maxed,
+    vc: nPick.vc,
+    mode: bits.join('\n'),
+    hint: hintBits.join(' · '),
+    kind: kind || '',
+  };
+}
+
+function izhModeText(cut, d, kind) {
+  const m = izhPickMode(cut, d, kind);
+  return { mode: m.mode, hint: m.hint };
 }
 
 // Навигатор: как точить вал на Иж, по цеховому порядку
@@ -5712,17 +5819,40 @@ function pushCard(cards, row) {
     why: row.why || '',
     next: '',
     stepIndex: row.stepIndex == null ? -1 : row.stepIndex,
+    n: row.n || 0,
+    s: row.s || 0,
+    t: row.t || 0,
+    axis: row.axis || '',
+    pitch: row.pitch || 0,
+    maxed: !!row.maxed,
+    cutLen: row.cutLen || 0,
+    fromD: row.fromD || 0,
+    toD: row.toD || 0,
+    passes: row.passes || 0,
+    min: row.min || 0,
+    aux: row.aux || 0,
+    cutMin: row.cutMin || 0,
+    off: !!row.off,
   });
 }
 
 function withMode(row, cut, d, kind, extraHint) {
-  const m = izhModeText(cut, d, kind);
   const pitch = extraHint && extraHint.pitch;
-  const mm = pitch ? izhModeText({ ...cut, pitch }, d, kind) : m;
+  const mm = izhPickMode(pitch ? { ...cut, pitch } : cut, d, kind);
   let h = mm.hint || '';
   if (/центр/i.test(row.hint || '')) h = h.replace(/ · поставь задний центр/g, '');
   const bits = [row.hint, h].filter(Boolean);
-  return { ...row, mode: mm.mode, hint: bits.join(' · ') };
+  return {
+    ...row,
+    mode: mm.mode,
+    hint: bits.join(' · '),
+    n: mm.n,
+    s: mm.s,
+    t: mm.t,
+    axis: mm.axis,
+    pitch: mm.pitch || pitch || 0,
+    maxed: mm.maxed,
+  };
 }
 
 function linkShop(cards) {
@@ -5773,6 +5903,9 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
     const useCut = rough ? capRough(cut, bar && bar.d, shown) : cut;
     const large = isLargeStep(s, dMax);
     if (!large) emitLunet(cards, analysis, phase, nom);
+    const barD = bar && bar.d > 0 ? bar.d : shown;
+    const fromD = rough ? barD : shown + 2 * ((analysis.allow && analysis.allow.finish) || 0.4);
+    const cutLen = (len > 0 ? len : 20) + 3;
     let line = '';
     if (rough && allow > 0) {
       line =
@@ -5805,6 +5938,9 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
             : 'Тонкий снимай от бабки. За шейку не зажимай — погнёт, биение не выберешь.',
           hint: '',
           stepIndex: i,
+          cutLen,
+          fromD,
+          toD: shown,
         },
         useCut,
         shown,
@@ -5837,6 +5973,9 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Канавку на готовом цилиндре. Если раньше — диаметр уйдёт, резьбу сорвёт.',
           hint: '',
           stepIndex: i,
+          cutLen: s.groove.width > 0 ? s.groove.width + 4 : 8,
+          fromD: nom || s.d,
+          toD: s.groove.d,
         },
         cut,
         nom || s.groove.d,
@@ -5860,6 +5999,8 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Фаска после диаметра, перед резьбой. Так всегда на валу.',
           hint: '',
           stepIndex: i,
+          cutLen: 10,
+          toD: nom,
         },
         cut,
         nom,
@@ -5880,6 +6021,8 @@ function emitExtras(cards, part, solved, cut) {
           line: 'Левый торец. Цилиндры уже в размер.',
           why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
+          cutLen: 10,
+          toD: d,
         },
         cut,
         d,
@@ -5901,6 +6044,8 @@ function emitExtras(cards, part, solved, cut) {
           line: 'Правый торец. Цилиндры уже в размер.',
           why: 'Торцевые фаски после проходов, до резьбы.',
           hint: '',
+          cutLen: 10,
+          toD: d,
         },
         cut,
         d,
@@ -5927,6 +6072,8 @@ function emitExtras(cards, part, solved, cut) {
           why: 'Резьба последняя. Сначала диаметр, канавка, фаска — потом витки.',
           hint: 'плашка или резец',
           stepIndex: i,
+          cutLen: (s.thread.len > 0 ? s.thread.len : nom > 0 ? 12 : 20) + 2,
+          toD: s.thread.d || nom,
         },
         cut,
         s.thread.d || nom,
@@ -6038,6 +6185,8 @@ function shopTurnPlan(part) {
         line: 'Свободный конец. Пруток ещё сидит глубоко в кулачках — сейчас самое время.',
         why: 'Пока зажим полный, торец не бьёт. Потом вытянешь — уже поздно ловить плоскость.',
         hint: '',
+        cutLen: barD / 2 + 3,
+        fromD: barD,
       },
       cut,
       barD,
@@ -6055,6 +6204,7 @@ function shopTurnPlan(part) {
         line: 'Лунка Ø3,15. В неё потом сядет задний центр бабки.',
         why: 'Без лунки бабку не поставишь. Центр сверлишь, пока пруток ещё полный.',
         hint: '',
+        cutLen: 8,
       },
       cut,
       3.15,
@@ -6107,6 +6257,12 @@ function shopTurnPlan(part) {
               : 'Сверли с бабки, пока снаружи ещё толстый.',
           why: 'Отверстие после лунки, до тонкой обточки. Иначе сверло уведёт по тонкому.',
           hint: '',
+          cutLen: part.hole.through
+            ? (analysis.geom && analysis.geom.L) || 40
+            : part.hole.depth > 0
+              ? part.hole.depth
+              : 20,
+          toD: part.hole.d,
         },
         cut,
         part.hole.d,
@@ -6204,7 +6360,106 @@ function shopTurnPlan(part) {
     const line = raWill(resolveCut(part));
     if (line && last.line && last.line.indexOf('Ra') < 0) last.line += ' ' + line + '.';
   }
+  fillShopTime(cards);
   return linkShop(cards);
+}
+
+const SHOP_AUX = {
+  clamp: 2,
+  face: 0.8,
+  drill: 1.2,
+  pull: 2.5,
+  hold: 0.8,
+  lunet: 3,
+  turn: 0.8,
+  groove: 1,
+  chamfer: 0.6,
+  thread: 2.5,
+  stop: 0,
+  wait: 0,
+  grind: 0,
+  send: 0,
+  check: 3,
+};
+
+function shopMachineMin(n, s, len, passes) {
+  if (!(n > 0) || !(s > 0) || !(len > 0)) return 0;
+  const p = Math.max(1, passes || 1);
+  return (len * p) / (n * s) + 0.12 * (p - 1);
+}
+
+function fillShopTime(cards) {
+  for (const c of cards) {
+    c.off = c.kind === 'stop' || c.kind === 'wait' || c.kind === 'grind' || c.kind === 'send';
+    let passes = 1;
+    let len = c.cutLen || 0;
+    let feed = c.s;
+    if (c.kind === 'turn' || c.kind === 'groove') {
+      const t = c.t > 0 ? c.t : 0.3;
+      if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
+        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
+      }
+    } else if (c.kind === 'face') {
+      passes = 2;
+      if (!(len > 0)) len = (c.fromD || 20) / 2 + 3;
+    } else if (c.kind === 'thread') {
+      const d = c.toD || 10;
+      passes = Math.max(6, Math.min(14, Math.round(d * 0.7)));
+      feed = c.pitch > 0 ? c.pitch : 1;
+      if (!(len > 0)) len = 16;
+    } else if (c.kind === 'chamfer') {
+      if (!(len > 0)) len = 8;
+    } else if (c.kind === 'drill' && /центр/i.test(c.title || '')) {
+      if (!(len > 0)) len = 8;
+    }
+    c.passes = passes;
+    const machine = c.off ? 0 : shopMachineMin(c.n, feed, len, passes);
+    const aux = c.off ? 0 : SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    c.aux = aux;
+    c.cutMin = machine;
+    c.min = machine + aux;
+  }
+}
+
+function fmtShopTime(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  if (m < 1) return 'меньше минуты';
+  if (m < 60) return m + ' мин';
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? h + ' ч ' + r + ' мин' : h + ' ч';
+}
+
+function shopTimeOf(cards) {
+  let cut = 0;
+  let aux = 0;
+  let off = false;
+  for (const c of cards || []) {
+    if (c.off) {
+      off = true;
+      continue;
+    }
+    cut += c.cutMin || 0;
+    aux += c.aux || 0;
+  }
+  const lathe = cut + aux;
+  return { cut, aux, lathe, off };
+}
+
+function shopJob(part) {
+  const cards = shopTurnPlan(part);
+  const analysis = analyzeTech(part);
+  const bar = shopBar(part, analysis);
+  const time = shopTimeOf(cards);
+  return {
+    cards,
+    time,
+    metal: analysis.metal,
+    bar,
+    drawing: (part && part.drawing) || {},
+    machine: IZH_NAME,
+    heat: analysis.heat,
+  };
 }
 
 // Чертёж ГОСТ 2.109 / 2.307: виды, размеры, надпись, эскизы операций.
@@ -13389,7 +13644,7 @@ function mountTech(parent) {
   wrap.id = 'techRoot';
   wrap.innerHTML =
     '<div class="techbar">' +
-    '<button type="button" class="go" data-tech="shop">Навигатор</button>' +
+    '<button type="button" class="go" data-tech="shop">Точить</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
     '<button type="button" data-tech="example">Пример вала</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
@@ -13506,91 +13761,158 @@ function mountTech(parent) {
   paintTech();
 }
 
+function shopHintHtml(card) {
+  let h = card.hint || '';
+  h = h.replace(/Иж 1И611П( · )?/g, '');
+  h = h.replace(/коробка до 2000, больше нет( · )?/g, '');
+  h = h.replace(/^( · )+|( · )+$/g, '').trim();
+  if (!h) return '';
+  return '<div class="shophint">' + escHtml(h) + '</div>';
+}
+
+function shopModeHtml(card) {
+  const cells = [];
+  if (card.n > 0) {
+    cells.push({ k: card.maxed ? 'скорость макс' : 'скорость', v: smartFmt(card.n) });
+  }
+  if (card.kind === 'thread' && card.pitch > 0) {
+    cells.push({ k: 'шаг с винта', v: smartFmt(card.pitch) });
+  } else if (card.s > 0) {
+    cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
+  }
+  if (card.t > 0) cells.push({ k: 'глубина', v: smartFmt(card.t) });
+  if (
+    card.passes > 1 &&
+    (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
+  ) {
+    cells.push({ k: 'проходы', v: String(card.passes) });
+  }
+  if (!cells.length) return '';
+  return (
+    '<div class="shopbox">' +
+    cells
+      .map((c) => '<div><b>' + escHtml(c.v) + '</b><span>' + escHtml(c.k) + '</span></div>')
+      .join('') +
+    '</div>'
+  );
+}
+
 function paintShop() {
   const root = document.getElementById('shopRoot');
   if (!root) return;
-  const cards = shopTurnPlan(part);
-  if (shopUi.i < 0) shopUi.i = 0;
-  if (shopUi.i >= cards.length) shopUi.i = Math.max(0, cards.length - 1);
-  const card = cards[shopUi.i];
-  const n = cards.length;
-  const i = shopUi.i;
-  if (!card) {
-    root.innerHTML = '<div class="shopempty">Нет что точить.</div>';
+  const job = shopJob(part);
+  const cards = job.cards || [];
+  if (!cards.length) {
+    root.innerHTML = '<div class="shopempty">Нет что точить. Набери диаметры или сними чертёж.</div>';
     return;
   }
+  const draw = job.drawing || {};
+  const name = draw.code || draw.name || 'Вал';
+  const metal = job.metal && job.metal.name ? job.metal.name : 'сталь';
+  const bar = job.bar || {};
+  const barTxt =
+    bar.d > 0
+      ? 'пруток Ø' + smartFmt(bar.d) + (bar.len > 0 ? '×' + smartFmt(bar.len) : '')
+      : '';
+  const t = job.time || { lathe: 0, cut: 0, aux: 0, off: false };
+  const offBits = [];
+  if (cards.some((c) => c.kind === 'stop')) offBits.push('термо');
+  if (cards.some((c) => c.kind === 'wait')) offBits.push('правка');
+  if (cards.some((c) => c.kind === 'grind')) offBits.push('шлиф');
+  if (cards.some((c) => c.kind === 'send' && /сверл/i.test(c.title || ''))) offBits.push('сверлилка');
+  if (cards.some((c) => c.kind === 'send' && /фрез/i.test(c.title || ''))) offBits.push('фреза');
   const phases = [];
   for (const c of cards) {
     if (c.phase && phases.indexOf(c.phase) < 0) phases.push(c.phase);
   }
   const strip = phases
-    .map((p) => {
-      const on = p === card.phase ? ' class="on"' : '';
-      return '<span' + on + '>' + escHtml(shopPhaseName(p) || p) + '</span>';
-    })
+    .map(
+      (p) =>
+        '<button type="button" data-shop-jump="' +
+        p +
+        '">' +
+        escHtml(shopPhaseName(p) || p) +
+        '</button>'
+    )
     .join('');
-  const phaseLab = shopPhaseName(card.phase) || '';
+  let body = '';
+  let phase = '';
+  let num = 0;
+  for (const card of cards) {
+    if (card.phase && card.phase !== phase) {
+      if (phase) body += '</section>';
+      phase = card.phase;
+      body +=
+        '<section class="shopsec"><h3 id="shop-ph-' +
+        phase +
+        '">' +
+        escHtml(shopPhaseName(phase) || phase) +
+        '</h3>';
+    }
+    num += 1;
+    body +=
+      '<article class="shopstep' +
+      (card.off ? ' off' : '') +
+      '" id="' +
+      card.id +
+      '">' +
+      '<div class="shopidx">' +
+      num +
+      '</div><div>' +
+      '<div class="shoptop"><div class="shoptitle">' +
+      escHtml(card.title) +
+      '</div>' +
+      (card.min > 0.2 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
+      '</div>' +
+      (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+      (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+      shopModeHtml(card) +
+      shopHintHtml(card) +
+      '</div></article>';
+  }
+  if (phase) body += '</section>';
   root.innerHTML =
-    '<div class="shopprog">' +
-    (phaseLab ? escHtml(phaseLab) + ' · шаг ' : 'шаг ') +
-    (i + 1) +
-    ' из ' +
-    n +
+    '<div class="shopstick">' +
+    '<div class="shopkicker">' +
+    escHtml(job.machine || 'Иж') +
+    ' · ' +
+    escHtml(name) +
+    ' · ' +
+    escHtml(metal) +
+    (barTxt ? ' · ' + escHtml(barTxt) : '') +
+    '</div>' +
+    '<div class="shopclock"><b>' +
+    escHtml(fmtShopTime(t.lathe)) +
+    '</b><span>у станка, с нуля. Коробку не считай — уже выставлено.</span></div>' +
+    '<div class="shopclocksub">резание ' +
+    escHtml(fmtShopTime(t.cut)) +
+    ' · вспомогательные ' +
+    escHtml(fmtShopTime(t.aux)) +
     '</div>' +
     (strip ? '<div class="shopstrip">' + strip + '</div>' : '') +
-    '<div class="shopcard shop-' +
-    card.kind +
-    '">' +
-    '<div class="shoptitle">' +
-    escHtml(card.title) +
     '</div>' +
-    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
-    (card.mode
-      ? '<div class="shopmode">' +
-        card.mode
-          .split('\n')
-          .filter(Boolean)
-          .map((line) => '<div>' + escHtml(line) + '</div>')
-          .join('') +
-        '</div>'
+    (offBits.length
+      ? '<div class="shopclockoff">' +
+        escHtml(offBits.join(', ')) +
+        ' — сдай, в норму токаря не входит.</div>'
       : '') +
-    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
-    (card.why ? '<div class="shopwhy">' + escHtml(card.why) + '</div>' : '') +
-    (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
-    '</div>' +
-    (card.next && i < n - 1 ? '<div class="shopnext">Потом: ' + escHtml(card.next) + '</div>' : '') +
-    '<div class="shopnav">' +
-    '<button type="button" data-shop="prev"' +
-    (i <= 0 ? ' disabled' : '') +
-    '>Назад</button>' +
-    '<button type="button" class="go" data-shop="next">' +
-    (i >= n - 1 ? 'Готово' : 'Сделано') +
-    '</button>' +
-    '</div>';
+    body +
+    '<button type="button" class="shopdone" data-shop="done">Готово</button>';
 }
 
 function mountShop(parent) {
-  shopUi.i = 0;
   const wrap = document.createElement('div');
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
   wrap.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-shop]');
-    if (!b) return;
-    const cards = shopTurnPlan(part);
-    if (b.dataset.shop === 'prev') {
-      shopUi.i = Math.max(0, shopUi.i - 1);
-      paintShop();
+    const jump = e.target.closest('[data-shop-jump]');
+    if (jump) {
+      const el = wrap.querySelector('#shop-ph-' + jump.dataset.shopJump);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
-    if (b.dataset.shop === 'next') {
-      if (shopUi.i >= cards.length - 1) {
-        closeSheet();
-        return;
-      }
-      shopUi.i += 1;
-      paintShop();
-    }
+    const b = e.target.closest('button[data-shop]');
+    if (b && b.dataset.shop === 'done') closeSheet();
   });
   paintShop();
 }
@@ -13767,7 +14089,7 @@ function showSheet() {
         : sheet === 'gost'
           ? 'Чертёж ГОСТ'
           : sheet === 'shop'
-            ? 'Навигатор'
+            ? 'Точить'
             : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';
