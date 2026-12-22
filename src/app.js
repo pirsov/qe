@@ -2462,20 +2462,34 @@ function saveShopRole(id) {
 
 function shopModeHtml(card) {
   const cells = [];
-  if (card.n > 0) {
-    const v = card.vc > 0 ? smartFmt(card.vc) + ' м/мин' : '';
-    cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? (v ? v + ', предел' : 'предел станка') : v });
+  const turn = card.cuts && card.cuts.length > 0;
+  const allow = turn ? Math.round(((card.cuts[0].from - card.cuts[card.cuts.length - 1].to) / 2) * 100) / 100 : card.t;
+  // Порядок назначения: глубина из геометрии, подача, скорость, обороты.
+  if (allow > 0) {
+    cells.push({
+      k: 't, мм',
+      v: smartFmt(allow),
+      sub: turn ? '(D − d) / 2' : card.kind === 'drill' ? 'D / 2' : 'на сторону',
+    });
   }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
   else if (card.s > 0) {
     cells.push({
       k: 'S, мм/об',
       v: smartFmt(card.s),
-      sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'продольная',
+      sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : card.phase === 'finish' && card.cuts.length > 1 ? 'чистовой проход' : 'продольная',
     });
   }
-  if (card.t > 0) cells.push({ k: 't, мм', v: smartFmt(card.phase === 'rough' ? card.cuts[0].t : card.t), sub: card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'на сторону' });
-  if (card.passes > 0 && card.t + card.pitch > 0) cells.push({ k: 'i', v: String(card.passes), sub: 'проходов' });
+  if (card.vcAim > 0) {
+    cells.push({
+      k: 'V, м/мин',
+      v: smartFmt(card.vcAim),
+      sub: card.vc > 0 && Math.abs(card.vc - card.vcAim) > 1 ? 'на станке ' + smartFmt(card.vc) : 'расчётная',
+    });
+  }
+  if (card.n > 0) {
+    cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : 'из V и D' });
+  }
   if (!cells.length) return '';
   return (
     '<div class="shopbox" style="grid-template-columns:repeat(' +
@@ -2492,10 +2506,14 @@ function shopSpeedHtml(card) {
   if (!(card.n > 0) || !(card.vcAim > 0)) return '';
   const mark = (part.settings && metalById(part.settings.metal)) || null;
   const name = mark ? mark.mark : '';
-  let line = 'Скорость ' + smartFmt(card.vc) + ' м/мин';
-  if (card.vcAim > card.vc + 1) line += '. По таблице для ' + name + ' нужно ' + smartFmt(card.vcAim) + ' м/мин';
-  else line += '. По таблице для ' + name + ' — ' + smartFmt(card.vcAim) + ' м/мин';
-  if (card.maxed) line += ', 2000 об/мин — предел станка';
+  const sp = card.info && card.info.speed;
+  let line = '';
+  if (sp && sp.vForm > 0 && Math.abs(sp.vForm - card.vcAim) > 1) {
+    line = 'По формуле V ' + smartFmt(Math.round(sp.vForm)) + ' м/мин. ';
+  }
+  line += 'На станке ' + smartFmt(card.vc) + ' м/мин. Назначено V ' + smartFmt(card.vcAim) + ' м/мин для ' + name;
+  if (card.maxed) line += '. 2000 об/мин — предел станка, выше скорость не получить';
+  if (card.s > 0 && card.n > 0) line += '. Минутная подача ' + smartFmt(Math.round(card.s * card.n)) + ' мм/мин';
   return '<div class="shopspeed">' + escHtml(line) + '.</div>';
 }
 
