@@ -177,6 +177,64 @@ test('Ø18,3 с полем 0,14 всё равно крупный первым, �
   assert.ok(turns.length >= 2);
 });
 
+test('навигатор: учебный порядок вала, почему и дальше', () => {
+  const cards = shopTurnPlan(exampleFromPhoto());
+  const kinds = cards.map((c) => c.kind);
+  const iClamp = kinds.indexOf('clamp');
+  const iFace = kinds.indexOf('face');
+  const iA3 = cards.findIndex((c) => /Центровочное А3/.test(c.title));
+  const iPull = kinds.indexOf('pull');
+  const iHold = kinds.indexOf('hold');
+  const iRough = cards.findIndex((c) => c.kind === 'turn' && /начерно/.test(c.title));
+  const iHeat = kinds.indexOf('stop');
+  const iFin = cards.findIndex((c) => c.kind === 'turn' && /держи/.test(c.line));
+  const iCheck = kinds.lastIndexOf('check');
+  assert.ok(iClamp < iFace && iFace < iA3 && iA3 < iPull && iPull < iHold);
+  assert.ok(iHold < iRough && iRough < iHeat && iHeat < iFin && iFin < iCheck);
+  assert.ok(cards.every((c) => c.phase && c.why));
+  assert.ok(cards.slice(0, -1).every((c) => c.next));
+  assert.equal(cards[0].phase, 'setup');
+  assert.equal(cards[iA3].phase, 'center');
+  assert.equal(cards[iRough].phase, 'rough');
+  assert.equal(cards[iHeat].phase, 'heat');
+  assert.equal(cards[iFin].phase, 'finish');
+  assert.equal(cards[iCheck].phase, 'check');
+  const lunet = cards.find((c) => c.kind === 'lunet');
+  assert.ok(lunet);
+  assert.ok(kinds.indexOf('lunet') < iRough || kinds.indexOf('lunet') < iFin);
+});
+
+test('навигатор: канавка и фаска после цилиндров, резьба в конце', () => {
+  const p = emptyPart();
+  p.settings.backCenter = true;
+  p.settings.metal = 'st3';
+  p.tech = { auto: false, ops: [{ id: 't1', kind: 'turn', title: 'Токарная чистовая' }] };
+  const a = newStep(p);
+  a.d = 19;
+  a.lenMode = 'rest';
+  a.chamfer = { c: 1, cDec: 0, ang: 45, angDec: 0 };
+  const b = newStep(p);
+  b.d = 10;
+  b.len = 40;
+  b.lenMode = 'draw';
+  b.thread = { family: 'M', d: 10, pitch: 1.5, side: 'ext', hand: 'rh' };
+  b.groove = { d: 8, width: 3, offset: 2, from: 'right' };
+  p.steps.push(a, b);
+  p.overall = { len: 80, lenDec: 0 };
+  const cards = shopTurnPlan(p);
+  const turns = cards.filter((c) => c.kind === 'turn');
+  const lastCyl = Math.max(...cards.map((c, i) => (c.kind === 'turn' ? i : -1)));
+  const grooveI = cards.findIndex((c) => c.kind === 'groove');
+  const chamI = cards.findIndex((c) => c.kind === 'chamfer');
+  const thI = cards.findIndex((c) => c.kind === 'thread');
+  assert.ok(turns.length >= 2);
+  assert.ok(grooveI > lastCyl);
+  assert.ok(chamI > lastCyl);
+  assert.ok(thI > chamI && thI > grooveI);
+  assert.equal(cards[grooveI].phase, 'extra');
+  assert.equal(cards[thI].phase, 'extra');
+});
+
 test('нержавейка без термо — точить в размер, без стой', () => {
   const p = exampleFromPhoto();
   p.settings.metal = '12x18';

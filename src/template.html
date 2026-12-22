@@ -363,7 +363,26 @@
     height: 44px;
   }
   #shopRoot { padding: 4px 0 16px; }
-  .shopprog { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .shopprog { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .shopstrip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 0 10px;
+  }
+  .shopstrip span {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--panel2);
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .shopstrip span.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 750;
+  }
   .shopcard {
     background: var(--panel2);
     border-radius: 16px;
@@ -375,6 +394,7 @@
   .shopcard.shop-clamp { box-shadow: inset 4px 0 0 var(--accent); }
   .shopcard.shop-pull { box-shadow: inset 4px 0 0 var(--warn); }
   .shopcard.shop-hold { box-shadow: inset 4px 0 0 var(--accent); }
+  .shopcard.shop-lunet { box-shadow: inset 4px 0 0 var(--warn); }
   .shoptitle { font-size: 18px; font-weight: 700; }
   .shopsize {
     font-size: 48px;
@@ -394,7 +414,9 @@
   }
   .shopmode div { margin: 0 0 2px; }
   .shopline { font-size: 17px; line-height: 1.35; }
-  .shophint { color: var(--muted); font-size: 14px; margin-top: 10px; }
+  .shopwhy { font-size: 15px; line-height: 1.4; margin-top: 12px; }
+  .shophint { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .shopnext { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
   .shopnav {
     display: grid;
     grid-template-columns: 1fr 1.4fr;

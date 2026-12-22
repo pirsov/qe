@@ -67,7 +67,7 @@ import { buildCutPlan, createPlayer, playerTick, drawSim } from './sim.js';
 import { drawPart } from './draw.js';
 import { labelsToPart } from './readDrawing.js';
 import { readPhoto } from './ocr.js';
-import { shopTurnPlan } from './shop.js';
+import { shopTurnPlan, shopPhaseName } from './shop.js';
 
 const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
@@ -2175,7 +2175,7 @@ function mountTech(parent) {
   wrap.id = 'techRoot';
   wrap.innerHTML =
     '<div class="techbar">' +
-    '<button type="button" class="go" data-tech="shop">Начать точить</button>' +
+    '<button type="button" class="go" data-tech="shop">Навигатор</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
     '</div>' +
@@ -2278,12 +2278,25 @@ function paintShop() {
     root.innerHTML = '<div class="shopempty">Нет что точить.</div>';
     return;
   }
+  const phases = [];
+  for (const c of cards) {
+    if (c.phase && phases.indexOf(c.phase) < 0) phases.push(c.phase);
+  }
+  const strip = phases
+    .map((p) => {
+      const on = p === card.phase ? ' class="on"' : '';
+      return '<span' + on + '>' + escHtml(shopPhaseName(p) || p) + '</span>';
+    })
+    .join('');
+  const phaseLab = shopPhaseName(card.phase) || '';
   root.innerHTML =
     '<div class="shopprog">' +
+    (phaseLab ? escHtml(phaseLab) + ' · ' : '') +
     (i + 1) +
     ' / ' +
     n +
     '</div>' +
+    (strip ? '<div class="shopstrip">' + strip + '</div>' : '') +
     '<div class="shopcard shop-' +
     card.kind +
     '">' +
@@ -2301,8 +2314,10 @@ function paintShop() {
         '</div>'
       : '') +
     (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+    (card.why ? '<div class="shopwhy">' + escHtml(card.why) + '</div>' : '') +
     (card.hint ? '<div class="shophint">' + escHtml(card.hint) + '</div>' : '') +
     '</div>' +
+    (card.next && i < n - 1 ? '<div class="shopnext">Дальше: ' + escHtml(card.next) + '</div>' : '') +
     '<div class="shopnav">' +
     '<button type="button" data-shop="prev"' +
     (i <= 0 ? ' disabled' : '') +
@@ -2511,7 +2526,7 @@ function showSheet() {
         : sheet === 'gost'
           ? 'Чертёж ГОСТ'
           : sheet === 'shop'
-            ? 'Точить'
+            ? 'Навигатор'
             : 'УП';
   const action = document.getElementById('sheetAction');
   const canCopy = sheet === 'gcode' || sheet === 'route';
