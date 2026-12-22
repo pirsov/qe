@@ -2,7 +2,8 @@
 """Вкладыш микрометра.
 
 Лоток без средней перегородки. Ребрение высотой 5 мм, остальной лоток 1,5 мм.
-Слева внизу, за ребрением, уголок 45° держит скобу. Справа внизу куб держит рукоять.
+Слева внизу, за ребрением, уголок 45° доходит до верха основания и держит скобу.
+Справа внизу куб с ложем держит рукоять.
 Вкладыш отступает от стенки на 2,4 мм, чтобы сесть внутрь скругления дна.
 """
 
@@ -22,9 +23,8 @@ HOLD_H = 8.0
 RIB_COUNT = 7
 RIB_T = 1.6
 CORNER_LEG = 42.0
-CUBE = 16.0
-HANDLE_R = 3.4
-SADDLE_DEPTH = 1.6
+CUBE = 12.0
+HANDLE_R = 4.2
 
 
 def insert_size():
@@ -82,22 +82,23 @@ def make_insert():
         )
         body = body.union(rib)
 
-    # Угол 45° слева внизу, за ребрением: держит скобу микрометра.
+    # Угол 45° слева внизу, за ребрением. Верх на уровне верха основания.
     leg = min(CORNER_LEG, width - 10.0, length * 0.32)
     x0 = -length / 2 + 2.0
     y0 = -width / 2 + 2.0
+    corner_h = case.BASE_H - _floor()
     corner = (
         cq.Workplane("XY")
         .moveTo(x0, y0)
         .lineTo(x0 + leg, y0)
         .lineTo(x0, y0 + leg)
         .close()
-        .extrude(HOLD_H - TRAY_H)
+        .extrude(corner_h - TRAY_H)
         .translate((0, 0, TRAY_H))
     )
     body = body.union(corner)
 
-    # Куб справа внизу. Сверху неглубокое ложе под рукоять, грани куба остаются.
+    # Куб справа внизу, как в первой версии: 12 мм, высота 8 мм, ложе под рукоять.
     cube_x = length / 2 - 3.0 - CUBE / 2
     cube_y = -width / 2 + 3.0 + CUBE / 2
     cube = (
@@ -108,7 +109,7 @@ def make_insert():
     saddle = (
         cq.Workplane("YZ")
         .workplane(offset=cube_x - CUBE / 2 - 0.2)
-        .center(cube_y, HOLD_H - SADDLE_DEPTH + HANDLE_R)
+        .center(cube_y, TRAY_H + (HOLD_H - TRAY_H))
         .circle(HANDLE_R)
         .extrude(CUBE + 0.4)
     )
