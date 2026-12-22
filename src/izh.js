@@ -37,8 +37,6 @@ function izhNearest(list, x) {
   return best;
 }
 
-export const IZH_ICE = 0.15;
-
 export function izhPickN(vc, d, how) {
   if (!(d > 0) || !(vc > 0)) return null;
   const want = (1000 * vc) / (Math.PI * d);
@@ -107,7 +105,7 @@ export function izhPickMode(cut, d, kind) {
   else if (center) vcAim = Math.max(16, Math.min(28, 22));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
-  const nPick = izhPickN(vcAim, d, 'up');
+  const nPick = izhPickN(vcAim, d);
   if (!nPick) {
     return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
   }
@@ -115,20 +113,13 @@ export function izhPickMode(cut, d, kind) {
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
   let cap = false;
-  let sHow = rough ? 'up' : '';
-  const ice = kind === 'finish';
   if (face) {
     t = Math.max(0.3, Math.min(1, t));
     sWant = Math.max(0.08, Math.min(0.15, (cut.feedFinish || 0.05) * 1.6));
     axis = 'x';
     cap = true;
-  } else if (ice) {
-    t = IZH_ICE;
-    if (cut.doc > 0 && cut.doc < IZH_ICE) t = Math.max(0.1, cut.doc);
-    sWant = cut.feedFinish || 0.05;
-    cap = true;
-  } else if (kind === 'chamfer') {
-    t = Math.max(0.2, Math.min(0.3, cut.doc || 0.3));
+  } else if (finish) {
+    t = cut.doc >= 0.45 ? 0.3 : Math.max(0.2, cut.doc);
     sWant = cut.feedFinish || 0.05;
     cap = true;
   } else if (thread) {
@@ -150,7 +141,7 @@ export function izhPickMode(cut, d, kind) {
   if (thread) {
     s = 0;
   } else if (sWant > 0) {
-    const sPick = izhPickS(sWant, axis, cap, sHow);
+    const sPick = izhPickS(sWant, axis, cap);
     if (sPick) s = sPick.s;
   }
   if (thread || drill || center) t = 0;
@@ -161,11 +152,9 @@ export function izhPickMode(cut, d, kind) {
   } else if (s > 0) {
     bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
   }
-  if (t > 0) bits.push((ice ? 'льдинка ' : 'глубина ') + izhFmt(t));
+  if (t > 0) bits.push('съём ' + izhFmt(t));
   const hintBits = [IZH_NAME];
   if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
-  if (ice) hintBits.push('последний проход льдинкой, в середину поля');
-  else if (rough) hintBits.push('чтобы шла льдинка');
   if (finish && cut.ra > 0 && sWant > 0) {
     hintBits.push(
       'чистота Ra ' + izhFmt(cut.ra) + ' — подачу больше ' + izhFmt(sWant) + ' не ставь'
@@ -191,7 +180,6 @@ export function izhPickMode(cut, d, kind) {
     mode: bits.join('\n'),
     hint: hintBits.join(' · '),
     kind: kind || '',
-    ice: !!ice,
   };
 }
 

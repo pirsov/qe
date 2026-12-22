@@ -445,13 +445,13 @@
   }
   .shopclocksub { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   .shopclockoff { color: var(--warn); font-size: 13px; margin: 4px 0 8px; line-height: 1.35; }
-  .shopstrip {
+  .shoproles, .shopstrip {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 4px 0 2px;
+    padding: 8px 0 2px;
   }
-  .shopstrip button {
+  .shoproles button, .shopstrip button {
     flex: 0 0 auto;
     padding: 5px 9px;
     border-radius: 999px;
@@ -459,6 +459,51 @@
     background: var(--panel2);
     color: var(--muted);
     font-size: 12px;
+  }
+  .shoproles button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 750;
+  }
+  .shopprog {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 650;
+  }
+  .shopnav {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 8px;
+    padding: 10px 0 12px;
+    margin-top: 12px;
+    background: var(--bg);
+    box-shadow: 0 -16px 18px 8px var(--bg);
+  }
+  .shopnav button {
+    height: 48px;
+    border: none;
+    border-radius: 12px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 15px;
+    font-weight: 750;
+  }
+  .shopnav button:disabled { opacity: 0.35; }
+  .shopnav .shopgo {
+    background: var(--accent);
+    color: #1a1204;
+  }
+  .shopnav button.on {
+    background: var(--warn);
+    color: #1a1204;
+  }
+  .shopstep.shopnow {
+    padding: 16px 14px;
+    margin: 0;
   }
   .shopsec { margin: 14px 0 4px; }
   .shopsec h3 {
@@ -509,14 +554,6 @@
     color: var(--txt);
     margin: 2px 0 0;
     font-variant-numeric: tabular-nums;
-  }
-  .shopice {
-    margin-top: 4px;
-    font-size: 11px;
-    font-weight: 750;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #8ecbff;
   }
   .shopmin {
     color: var(--muted);
@@ -5556,8 +5593,6 @@ function izhNearest(list, x) {
   return best;
 }
 
-const IZH_ICE = 0.15;
-
 function izhPickN(vc, d, how) {
   if (!(d > 0) || !(vc > 0)) return null;
   const want = (1000 * vc) / (Math.PI * d);
@@ -5626,7 +5661,7 @@ function izhPickMode(cut, d, kind) {
   else if (center) vcAim = Math.max(16, Math.min(28, 22));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
   else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
-  const nPick = izhPickN(vcAim, d, 'up');
+  const nPick = izhPickN(vcAim, d);
   if (!nPick) {
     return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, mode: '', hint: '', kind: kind || '' };
   }
@@ -5634,20 +5669,13 @@ function izhPickMode(cut, d, kind) {
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
   let cap = false;
-  let sHow = rough ? 'up' : '';
-  const ice = kind === 'finish';
   if (face) {
     t = Math.max(0.3, Math.min(1, t));
     sWant = Math.max(0.08, Math.min(0.15, (cut.feedFinish || 0.05) * 1.6));
     axis = 'x';
     cap = true;
-  } else if (ice) {
-    t = IZH_ICE;
-    if (cut.doc > 0 && cut.doc < IZH_ICE) t = Math.max(0.1, cut.doc);
-    sWant = cut.feedFinish || 0.05;
-    cap = true;
-  } else if (kind === 'chamfer') {
-    t = Math.max(0.2, Math.min(0.3, cut.doc || 0.3));
+  } else if (finish) {
+    t = cut.doc >= 0.45 ? 0.3 : Math.max(0.2, cut.doc);
     sWant = cut.feedFinish || 0.05;
     cap = true;
   } else if (thread) {
@@ -5669,7 +5697,7 @@ function izhPickMode(cut, d, kind) {
   if (thread) {
     s = 0;
   } else if (sWant > 0) {
-    const sPick = izhPickS(sWant, axis, cap, sHow);
+    const sPick = izhPickS(sWant, axis, cap);
     if (sPick) s = sPick.s;
   }
   if (thread || drill || center) t = 0;
@@ -5680,11 +5708,9 @@ function izhPickMode(cut, d, kind) {
   } else if (s > 0) {
     bits.push((face ? 'подача Иж поперёк ' : 'подача Иж ') + izhFmt(s));
   }
-  if (t > 0) bits.push((ice ? 'льдинка ' : 'глубина ') + izhFmt(t));
+  if (t > 0) bits.push('съём ' + izhFmt(t));
   const hintBits = [IZH_NAME];
   if (nPick.maxed) hintBits.push('коробка до 2000, больше нет');
-  if (ice) hintBits.push('последний проход льдинкой, в середину поля');
-  else if (rough) hintBits.push('чтобы шла льдинка');
   if (finish && cut.ra > 0 && sWant > 0) {
     hintBits.push(
       'чистота Ra ' + izhFmt(cut.ra) + ' — подачу больше ' + izhFmt(sWant) + ' не ставь'
@@ -5710,7 +5736,6 @@ function izhPickMode(cut, d, kind) {
     mode: bits.join('\n'),
     hint: hintBits.join(' · '),
     kind: kind || '',
-    ice: !!ice,
   };
 }
 
@@ -5870,7 +5895,8 @@ function pushCard(cards, row) {
     aux: row.aux || 0,
     cutMin: row.cutMin || 0,
     off: !!row.off,
-    ice: !!row.ice,
+    role: row.role || '',
+    cuts: row.cuts || [],
   });
 }
 
@@ -5890,7 +5916,6 @@ function withMode(row, cut, d, kind, extraHint) {
     axis: mm.axis,
     pitch: mm.pitch || pitch || 0,
     maxed: mm.maxed,
-    ice: !!mm.ice,
   };
 }
 
@@ -5955,7 +5980,7 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
         smartFmt(allow) +
         ' на сторону — чистовую после' +
         (analysis.heat ? ' термо' : '') +
-        '. Стружка пусть идёт льдинкой — скорость и подача уже с коробки.';
+        '.';
     } else {
       const b = st.dLimits;
       const lenTxt = len > 0 ? ', длина ' + smartFmt(len) : '';
@@ -5966,7 +5991,7 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
           line += ' Номинал ' + smartFmt(b.nom) + ' на краю — туда не садись.';
         }
       }
-      line += ' Последний проход — льдинка. Идеал — середина поля.';
+      line += ' Идеал — середина поля.';
     }
     pushCard(
       cards,
@@ -6408,48 +6433,163 @@ function shopTurnPlan(part) {
   return linkShop(cards);
 }
 
+const SHOP_ROLES = [
+  { id: 'turner', name: 'Токарь' },
+  { id: 'heat', name: 'Термист' },
+  { id: 'bench', name: 'Слесарь' },
+  { id: 'grind', name: 'Шлифовщик' },
+  { id: 'drill', name: 'Сверловщик' },
+  { id: 'mill', name: 'Фрезеровщик' },
+  { id: 'inspect', name: 'Контролёр' },
+];
+
+function shopRoleName(id) {
+  const r = SHOP_ROLES.find((x) => x.id === id);
+  return r ? r.name : 'Токарь';
+}
+
+function shopCardView(card, role) {
+  const c = { ...(card || {}), off: false };
+  if (role === 'heat' && c.kind === 'stop') {
+    c.title = 'Улучшение';
+    c.size = '';
+    c.line =
+      'Прими после черновой. Дальше токарю не отдавай — после печи размер уйдёт, сначала правка.';
+  } else if (role === 'bench' && c.kind === 'wait') {
+    c.title = 'Прави вал';
+    c.line = 'После печи поведёт. Прави по центрам. Сам кувалдой на коленке не бей. Потом чистовая токарю.';
+  } else if (role === 'grind' && c.kind === 'grind') {
+    c.title = 'Шлифуй шейки';
+    c.line = 'После правки, до резьбы. Токарная чистовая биение не вывела.';
+  } else if (role === 'drill' && c.kind === 'send') {
+    c.title = 'Сверли';
+    c.line = (c.line || '').replace(/^Не на Иж\.\s*/i, 'После чистовой токарки. ');
+  } else if (role === 'mill' && c.kind === 'send') {
+    c.title = 'Фрезеруй пазы';
+    c.line = (c.line || '').replace(/^Не на Иж\.\s*/i, 'После токарки, база — чистовой цилиндр. ');
+  }
+  return c;
+}
+
+function shopRoleGenitive(id) {
+  const map = {
+    turner: 'токаря',
+    heat: 'термиста',
+    bench: 'слесаря',
+    grind: 'шлифовщика',
+    drill: 'сверловщика',
+    mill: 'фрезеровщика',
+    inspect: 'контролёра',
+  };
+  return map[id] || 'токаря';
+}
+
+function shopRoleOf(card) {
+  const k = card && card.kind;
+  if (k === 'stop') return 'heat';
+  if (k === 'wait') return 'bench';
+  if (k === 'grind') return 'grind';
+  if (k === 'send') {
+    if (/фрез/i.test((card && card.title) || '')) return 'mill';
+    return 'drill';
+  }
+  if (k === 'check') return 'inspect';
+  return 'turner';
+}
+
+function shopCardsFor(cards, role) {
+  const id = role || 'turner';
+  if (id === 'turner') {
+    return (cards || []).filter((c) => shopRoleOf(c) === 'turner' || c.kind === 'check');
+  }
+  return (cards || []).filter((c) => shopRoleOf(c) === id);
+}
+
+function shopPassPlan(fromD, toD, t) {
+  const cuts = [];
+  if (!(fromD > 0) || !(toD > 0) || fromD <= toD + 0.02 || !(t > 0)) return cuts;
+  let d = Math.round(fromD * 100) / 100;
+  const end = Math.round(toD * 100) / 100;
+  let guard = 0;
+  while (d > end + 0.02 && guard++ < 60) {
+    const next = Math.round(Math.max(end, d - 2 * t) * 100) / 100;
+    const took = Math.round(((d - next) / 2) * 100) / 100;
+    if (!(took > 0) || next >= d) break;
+    cuts.push({ from: d, to: next, t: took });
+    d = next;
+  }
+  return cuts;
+}
+
+function szomWord(n) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m100 >= 11 && m100 <= 14) return n + ' съёмов';
+  if (m10 === 1) return n + ' съём';
+  if (m10 >= 2 && m10 <= 4) return n + ' съёма';
+  return n + ' съёмов';
+}
+
+function shopPassText(cuts) {
+  if (!cuts || !cuts.length) return '';
+  const t0 = cuts[0].t;
+  const chain = [cuts[0].from]
+    .concat(cuts.map((c) => c.to))
+    .map((d) => 'Ø' + smartFmt(d))
+    .join(' → ');
+  const same = cuts.every((c) => Math.abs(c.t - t0) < 0.015);
+  if (same) {
+    return 'Каждый съём ' + smartFmt(t0) + ' на сторону, ' + szomWord(cuts.length) + '. ' + chain + '.';
+  }
+  return (
+    'Съёмы ' +
+    cuts.map((c) => smartFmt(c.t)).join(', ') +
+    ' на сторону. ' +
+    chain +
+    '.'
+  );
+}
+
 const SHOP_AUX = {
-  clamp: 2,
-  face: 0.8,
-  drill: 1.2,
-  pull: 2.5,
-  hold: 0.8,
-  lunet: 3,
-  turn: 0.8,
-  groove: 1,
-  chamfer: 0.6,
-  thread: 2.5,
-  stop: 0,
-  wait: 0,
-  grind: 0,
-  send: 0,
-  check: 3,
+  clamp: 1,
+  face: 0.25,
+  drill: 0.5,
+  pull: 1,
+  hold: 0.3,
+  lunet: 1.2,
+  turn: 0.3,
+  groove: 0.4,
+  chamfer: 0.25,
+  thread: 1,
+  stop: 20,
+  wait: 5,
+  grind: 10,
+  send: 6,
+  check: 1.2,
 };
 
 function shopMachineMin(n, s, len, passes) {
   if (!(n > 0) || !(s > 0) || !(len > 0)) return 0;
   const p = Math.max(1, passes || 1);
-  return (len * p) / (n * s) + 0.12 * (p - 1);
+  return (len * p) / (n * s) + 0.1 * (p - 1);
 }
 
 function fillShopTime(cards) {
   for (const c of cards) {
-    c.off = c.kind === 'stop' || c.kind === 'wait' || c.kind === 'grind' || c.kind === 'send';
+    c.role = shopRoleOf(c);
+    c.off = c.role !== 'turner' && c.kind !== 'check';
     let passes = 1;
     let len = c.cutLen || 0;
     let feed = c.s;
+    const t = c.t > 0 ? c.t : 0.3;
     if (c.kind === 'turn' || c.kind === 'groove') {
-      const t = c.t > 0 ? c.t : 0.3;
-      if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
-        const stock = (c.fromD - c.toD) / 2;
-        if (c.ice || c.phase === 'finish') {
-          const ice = t > 0 ? t : IZH_ICE;
-          const work = Math.max(ice, 0.3);
-          if (stock <= ice + 0.02) passes = 1;
-          else passes = Math.max(1, Math.ceil((stock - ice) / work - 1e-6)) + 1;
-        } else {
-          passes = Math.max(1, Math.ceil(stock / t - 1e-6));
-        }
+      c.cuts = shopPassPlan(c.fromD, c.toD, t);
+      if (c.cuts.length) {
+        passes = c.cuts.length;
+        const extra = shopPassText(c.cuts);
+        if (extra && c.line && c.line.indexOf('съём') < 0) c.line += ' ' + extra;
+      } else if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
+        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
       }
     } else if (c.kind === 'face') {
       passes = 2;
@@ -6465,8 +6605,15 @@ function fillShopTime(cards) {
       if (!(len > 0)) len = 8;
     }
     c.passes = passes;
-    const machine = c.off ? 0 : shopMachineMin(c.n, feed, len, passes);
-    const aux = c.off ? 0 : SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    let machine = 0;
+    let aux = SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    if (c.kind === 'send' && /фрез/i.test(c.title || '')) aux = 10;
+    if (c.kind === 'send' && /сверл/i.test(c.title || '')) aux = 5;
+    if (c.role === 'turner' || c.kind === 'check') {
+      machine = shopMachineMin(c.n, feed, len, passes);
+    } else {
+      machine = 0;
+    }
     c.aux = aux;
     c.cutMin = machine;
     c.min = machine + aux;
@@ -6482,35 +6629,33 @@ function fmtShopTime(min) {
   return r ? h + ' ч ' + r + ' мин' : h + ' ч';
 }
 
-function shopTimeOf(cards) {
+function shopTimeOf(cards, role) {
+  const mine = shopCardsFor(cards, role || 'turner');
   let cut = 0;
   let aux = 0;
-  let off = false;
-  for (const c of cards || []) {
-    if (c.off) {
-      off = true;
-      continue;
-    }
+  for (const c of mine) {
     cut += c.cutMin || 0;
     aux += c.aux || 0;
   }
-  const lathe = cut + aux;
-  return { cut, aux, lathe, off };
+  return { cut, aux, lathe: cut + aux, off: false, role: role || 'turner' };
 }
 
-function shopJob(part) {
+function shopJob(part, role) {
   const cards = shopTurnPlan(part);
   const analysis = analyzeTech(part);
   const bar = shopBar(part, analysis);
-  const time = shopTimeOf(cards);
+  const who = role || 'turner';
+  const mine = shopCardsFor(cards, who);
   return {
     cards,
-    time,
+    mine,
+    time: shopTimeOf(cards, who),
     metal: analysis.metal,
     bar,
     drawing: (part && part.drawing) || {},
     machine: IZH_NAME,
     heat: analysis.heat,
+    role: who,
   };
 }
 
@@ -11523,7 +11668,9 @@ const STORAGE = 'tokar.part.v1';
 const metalUi = { group: 'hot', q: '' };
 const techUi = { insertAt: null, openId: null };
 const gostUi = { page: 0, format: 'A4' };
-const shopUi = { i: 0 };
+const SHOP_ROLE_KEY = 'tokar.shop.role';
+const shopUi = { i: 0, role: 'turner', auto: false };
+let shopAutoTid = 0;
 const spanUi = { on: false, i0: null, i1: null, second: false, face: null };
 
 let part = loadPart();
@@ -13155,7 +13302,31 @@ function toggleSim() {
   simRaf = requestAnimationFrame(loopSim);
 }
 
+function stopShopAuto() {
+  if (shopAutoTid) clearTimeout(shopAutoTid);
+  shopAutoTid = 0;
+}
+
+function armShopAuto() {
+  stopShopAuto();
+  if (!shopUi.auto) return;
+  shopAutoTid = setTimeout(() => {
+    shopAutoTid = 0;
+    const job = shopJob(part, shopUi.role);
+    const mine = job.mine || [];
+    if (shopUi.i < mine.length - 1) {
+      shopUi.i += 1;
+      paintShop();
+    } else {
+      shopUi.auto = false;
+      paintShop();
+    }
+  }, 7000);
+}
+
 function closeSheet() {
+  stopShopAuto();
+  shopUi.auto = false;
   stopSim();
   simPlayer = null;
   sheet = null;
@@ -13813,6 +13984,25 @@ function mountTech(parent) {
   paintTech();
 }
 
+function loadShopRole() {
+  try {
+    const r = localStorage.getItem(SHOP_ROLE_KEY);
+    if (r && SHOP_ROLES.some((x) => x.id === r)) return r;
+  } catch (e) {
+    /* ignore */
+  }
+  return 'turner';
+}
+
+function saveShopRole(id) {
+  shopUi.role = id;
+  try {
+    localStorage.setItem(SHOP_ROLE_KEY, id);
+  } catch (e) {
+    /* ignore */
+  }
+}
+
 function shopHintHtml(card) {
   let h = card.hint || '';
   h = h.replace(/Иж 1И611П( · )?/g, '');
@@ -13832,12 +14022,15 @@ function shopModeHtml(card) {
   } else if (card.s > 0) {
     cells.push({ k: card.axis === 'x' ? 'подача поперёк' : 'подача', v: smartFmt(card.s) });
   }
-  if (card.t > 0) cells.push({ k: card.ice ? 'льдинка' : 'глубина', v: smartFmt(card.t) });
+  if (card.t > 0) {
+    const turnish = card.kind === 'turn' || card.kind === 'groove' || card.kind === 'face';
+    cells.push({ k: turnish ? 'съём' : 'глубина', v: smartFmt(card.t) });
+  }
   if (
     card.passes > 1 &&
     (card.kind === 'turn' || card.kind === 'thread' || card.kind === 'face' || card.kind === 'groove')
   ) {
-    cells.push({ k: 'проходы', v: String(card.passes) });
+    cells.push({ k: 'съёмов', v: String(card.passes) });
   }
   if (!cells.length) return '';
   return (
@@ -13849,15 +14042,47 @@ function shopModeHtml(card) {
   );
 }
 
+function shopCardHtml(card, num, total) {
+  return (
+    '<article class="shopstep shopnow' +
+    (card.off ? ' off' : '') +
+    '" id="' +
+    card.id +
+    '">' +
+    '<div class="shopidx">' +
+    num +
+    '</div><div>' +
+    '<div class="shoptop"><div class="shoptitle">' +
+    escHtml(card.title) +
+    '</div>' +
+    (card.min > 0.15 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
+    '</div>' +
+    (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
+    '<div class="shopprog">' +
+    num +
+    ' из ' +
+    total +
+    (shopPhaseName(card.phase) ? ' · ' + escHtml(shopPhaseName(card.phase)) : '') +
+    '</div>' +
+    (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
+    shopModeHtml(card) +
+    shopHintHtml(card) +
+    '</div></article>'
+  );
+}
+
 function paintShop() {
   const root = document.getElementById('shopRoot');
   if (!root) return;
-  const job = shopJob(part);
-  const cards = job.cards || [];
-  if (!cards.length) {
+  if (!shopUi.role) shopUi.role = loadShopRole();
+  const job = shopJob(part, shopUi.role);
+  const mine = job.mine || shopCardsFor(job.cards, shopUi.role);
+  if (!job.cards.length) {
     root.innerHTML = '<div class="shopempty">Нет что точить. Набери диаметры или сними чертёж.</div>';
     return;
   }
+  if (shopUi.i < 0) shopUi.i = 0;
+  if (mine.length && shopUi.i >= mine.length) shopUi.i = mine.length - 1;
   const draw = job.drawing || {};
   const name = draw.code || draw.name || 'Вал';
   const metal = job.metal && job.metal.name ? job.metal.name : 'сталь';
@@ -13866,64 +14091,26 @@ function paintShop() {
     bar.d > 0
       ? 'пруток Ø' + smartFmt(bar.d) + (bar.len > 0 ? '×' + smartFmt(bar.len) : '')
       : '';
-  const t = job.time || { lathe: 0, cut: 0, aux: 0, off: false };
-  const offBits = [];
-  if (cards.some((c) => c.kind === 'stop')) offBits.push('термо');
-  if (cards.some((c) => c.kind === 'wait')) offBits.push('правка');
-  if (cards.some((c) => c.kind === 'grind')) offBits.push('шлиф');
-  if (cards.some((c) => c.kind === 'send' && /сверл/i.test(c.title || ''))) offBits.push('сверлилка');
-  if (cards.some((c) => c.kind === 'send' && /фрез/i.test(c.title || ''))) offBits.push('фреза');
-  const phases = [];
-  for (const c of cards) {
-    if (c.phase && phases.indexOf(c.phase) < 0) phases.push(c.phase);
-  }
-  const strip = phases
-    .map(
-      (p) =>
-        '<button type="button" data-shop-jump="' +
-        p +
-        '">' +
-        escHtml(shopPhaseName(p) || p) +
-        '</button>'
-    )
-    .join('');
-  let body = '';
-  let phase = '';
-  let num = 0;
-  for (const card of cards) {
-    if (card.phase && card.phase !== phase) {
-      if (phase) body += '</section>';
-      phase = card.phase;
-      body +=
-        '<section class="shopsec"><h3 id="shop-ph-' +
-        phase +
-        '">' +
-        escHtml(shopPhaseName(phase) || phase) +
-        '</h3>';
-    }
-    num += 1;
-    body +=
-      '<article class="shopstep' +
-      (card.off ? ' off' : '') +
-      '" id="' +
-      card.id +
-      '">' +
-      '<div class="shopidx">' +
-      num +
-      '</div><div>' +
-      '<div class="shoptop"><div class="shoptitle">' +
-      escHtml(card.title) +
-      '</div>' +
-      (card.min > 0.2 ? '<div class="shopmin">' + escHtml(fmtShopTime(card.min)) + '</div>' : '') +
-      '</div>' +
-      (card.size ? '<div class="shopsize">' + escHtml(card.size) + '</div>' : '') +
-      (card.ice ? '<div class="shopice">льдинка · середина поля</div>' : '') +
-      (card.line ? '<div class="shopline">' + escHtml(card.line) + '</div>' : '') +
-      shopModeHtml(card) +
-      shopHintHtml(card) +
-      '</div></article>';
-  }
-  if (phase) body += '</section>';
+  const t = job.time || { lathe: 0, cut: 0, aux: 0 };
+  const who = shopRoleGenitive(shopUi.role);
+  const roles = SHOP_ROLES.map(
+    (r) =>
+      '<button type="button" data-shop-role="' +
+      r.id +
+      '"' +
+      (r.id === shopUi.role ? ' class="on"' : '') +
+      '>' +
+      escHtml(r.name) +
+      '</button>'
+  ).join('');
+  const card = mine[shopUi.i] ? shopCardView(mine[shopUi.i], shopUi.role) : null;
+  const body = card
+    ? shopCardHtml(card, shopUi.i + 1, mine.length)
+    : '<div class="shopempty">Это не твои операции. Сдай ' +
+      (shopUi.role === 'turner' ? 'на термо или фрезу' : 'токарю') +
+      '.</div>';
+  const last = !card || shopUi.i >= mine.length - 1;
+  const nextLabel = last ? 'Готово' : 'Далее';
   root.innerHTML =
     '<div class="shopstick">' +
     '<div class="shopkicker">' +
@@ -13936,38 +14123,83 @@ function paintShop() {
     '</div>' +
     '<div class="shopclock"><b>' +
     escHtml(fmtShopTime(t.lathe)) +
-    '</b><span>у станка, с нуля. Коробка под льдинку. В размер — середина поля.</span></div>' +
+    '</b><span>норма ' +
+    escHtml(who.toLowerCase()) +
+    '. Скорость и подача уже с коробки. В размер — середина поля.</span></div>' +
     '<div class="shopclocksub">резание ' +
     escHtml(fmtShopTime(t.cut)) +
     ' · вспомогательные ' +
     escHtml(fmtShopTime(t.aux)) +
     '</div>' +
-    (strip ? '<div class="shopstrip">' + strip + '</div>' : '') +
+    '<div class="shoproles">' +
+    roles +
     '</div>' +
-    (offBits.length
-      ? '<div class="shopclockoff">' +
-        escHtml(offBits.join(', ')) +
-        ' — сдай, в норму токаря не входит.</div>'
-      : '') +
+    '</div>' +
     body +
-    '<button type="button" class="shopdone" data-shop="done">Готово</button>';
+    '<div class="shopnav">' +
+    '<button type="button" data-shop="back"' +
+    (shopUi.i <= 0 ? ' disabled' : '') +
+    '>Назад</button>' +
+    '<button type="button" class="shopgo" data-shop="next">' +
+    nextLabel +
+    '</button>' +
+    '<button type="button" data-shop="auto"' +
+    (shopUi.auto ? ' class="on"' : '') +
+    '>' +
+    (shopUi.auto ? 'Авто · идёт' : 'Авто') +
+    '</button>' +
+    '</div>';
+  if (shopUi.auto) armShopAuto();
 }
 
 function mountShop(parent) {
+  shopUi.role = loadShopRole();
+  shopUi.i = 0;
+  shopUi.auto = false;
+  stopShopAuto();
   const wrap = document.createElement('div');
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
   wrap.addEventListener('click', (e) => {
-    const jump = e.target.closest('[data-shop-jump]');
-    if (jump) {
-      const el = wrap.querySelector('#shop-ph-' + jump.dataset.shopJump);
-      const art = el && el.parentElement && el.parentElement.querySelector('.shopstep');
-      if (art) art.scrollIntoView({ block: 'start' });
-      else if (el) el.scrollIntoView({ block: 'start' });
+    const roleBtn = e.target.closest('[data-shop-role]');
+    if (roleBtn) {
+      saveShopRole(roleBtn.dataset.shopRole);
+      shopUi.i = 0;
+      shopUi.auto = false;
+      stopShopAuto();
+      paintShop();
       return;
     }
     const b = e.target.closest('button[data-shop]');
-    if (b && b.dataset.shop === 'done') closeSheet();
+    if (!b) return;
+    const act = b.dataset.shop;
+    if (act === 'back') {
+      shopUi.auto = false;
+      stopShopAuto();
+      if (shopUi.i > 0) shopUi.i -= 1;
+      paintShop();
+      return;
+    }
+    if (act === 'next') {
+      const job = shopJob(part, shopUi.role);
+      const mine = job.mine || [];
+      if (shopUi.i >= mine.length - 1 || !mine.length) {
+        shopUi.auto = false;
+        stopShopAuto();
+        closeSheet();
+        return;
+      }
+      shopUi.i += 1;
+      paintShop();
+      return;
+    }
+    if (act === 'auto') {
+      shopUi.auto = !shopUi.auto;
+      if (!shopUi.auto) stopShopAuto();
+      paintShop();
+      return;
+    }
+    if (act === 'done') closeSheet();
   });
   paintShop();
 }

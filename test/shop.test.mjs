@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
-import { shopTurnPlan, shopJob, fmtShopTime } from '../src/shop.js';
+import {
+  shopTurnPlan,
+  shopJob,
+  fmtShopTime,
+  shopPassPlan,
+  shopPassText,
+  shopCardsFor,
+  shopTimeOf,
+} from '../src/shop.js';
 import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
 
 test('универсал на стали 45: начерно, стой термо, чистовая', () => {
@@ -19,7 +27,7 @@ test('универсал на стали 45: начерно, стой термо
   assert.equal(cards[cards.length - 1].kind, 'check');
   assert.ok(
     !cards.some((c) =>
-      /G71|G96|L\/D|учебник|ГОСТ 14034|Установ|м\/мин/.test(
+      /G71|G96|L\/D|учебник|ГОСТ 14034|Установ|м\/мин|льдинк/.test(
         (c.line || '') + (c.hint || '') + (c.title || '') + (c.why || '') + (c.mode || '')
       )
     )
@@ -51,11 +59,11 @@ test('Иж 1И611П: обороты из коробки, подача из та�
   const fin = cards.find((c) => c.kind === 'turn' && /10,5/.test(c.size) && /держи/i.test(c.line));
   assert.ok(fin);
   assert.match(fin.mode, /скорость 2000/);
-  assert.match(fin.mode, /льдинка 0,15/);
+  assert.match(fin.mode, /съём 0,3/);
   assert.match(fin.mode, /подача Иж /);
-  assert.equal(fin.ice, true);
   assert.match(fin.line, /середина поля/);
   assert.match(fin.hint, /коробка до 2000|Иж/);
+  assert.ok(fin.cuts && fin.cuts.length >= 1);
 });
 
 test('на Ø40 Иж ставит 1250, не 2000', () => {
@@ -183,10 +191,8 @@ test('Ø18,3 с полем 0,14 всё равно крупный первым, �
   assert.ok(neck);
   assert.match(fat.size, /18,23/);
   assert.match(fat.line, /18,16|18,3/);
-  assert.match(fat.line, /льдинка/);
   assert.match(fat.line, /середина поля/);
-  assert.equal(fat.ice, true);
-  assert.equal(fat.t, 0.15);
+  assert.match(fat.line, /съём/);
   assert.match(fat.why, /толстый/i);
   assert.doesNotMatch(fat.why, /с хвоста, от бабки/);
   assert.match(neck.why, /не зажимай/);
@@ -327,17 +333,34 @@ test('точить: на карточке уже стоят скорость и 
   const face = job.cards.find((c) => c.kind === 'face');
   assert.ok(face.n > 0 && face.s > 0);
   assert.ok(job.cards.some((c) => c.kind === 'thread' && c.pitch > 0 && c.n > 0));
-  const ice = job.cards.find((c) => c.ice && c.kind === 'turn');
-  assert.ok(ice);
-  assert.equal(ice.t, 0.15);
-  assert.match(ice.line, /льдинка/);
-  assert.match(ice.line, /середина поля/);
+  const fin = job.cards.find((c) => c.kind === 'turn' && c.phase === 'finish' && c.cuts && c.cuts.length);
+  assert.ok(fin);
+  assert.match(fin.line, /съём/i);
+  assert.match(fin.line, /середина поля/);
   const check = job.cards[job.cards.length - 1];
   assert.match(check.line, /идеал/);
   const rough = job.cards.find((c) => c.kind === 'turn' && c.phase === 'rough');
   assert.ok(rough);
   assert.ok(rough.s > 0 && rough.n > 0);
-  assert.match(rough.hint, /льдинк/);
+  const turner = shopCardsFor(job.cards, 'turner');
+  assert.ok(turner.every((c) => c.kind !== 'stop' && c.kind !== 'grind' && c.kind !== 'send'));
+  assert.ok(turner.some((c) => c.kind === 'turn'));
+  const heat = shopCardsFor(job.cards, 'heat');
+  assert.ok(heat.length >= 1 && heat.every((c) => c.kind === 'stop'));
+  const tTurner = shopTimeOf(job.cards, 'turner');
+  const tHeat = shopTimeOf(job.cards, 'heat');
+  assert.ok(tTurner.lathe >= 8 && tTurner.lathe <= 90);
+  assert.ok(tHeat.lathe >= 15);
+});
+
+test('каждый съём расписан по диаметру', () => {
+  const cuts = shopPassPlan(21, 18.6, 0.6);
+  assert.equal(cuts.length, 2);
+  assert.equal(cuts[0].from, 21);
+  assert.equal(cuts[0].to, 19.8);
+  assert.equal(cuts[1].to, 18.6);
+  assert.match(shopPassText(cuts), /Каждый съём 0,6/);
+  assert.match(shopPassText(cuts), /Ø21 → Ø19,8 → Ø18,6/);
 });
 
 test('длиннее вал — больше машинного времени', () => {

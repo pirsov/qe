@@ -445,13 +445,13 @@
   }
   .shopclocksub { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
   .shopclockoff { color: var(--warn); font-size: 13px; margin: 4px 0 8px; line-height: 1.35; }
-  .shopstrip {
+  .shoproles, .shopstrip {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-    padding: 4px 0 2px;
+    padding: 8px 0 2px;
   }
-  .shopstrip button {
+  .shoproles button, .shopstrip button {
     flex: 0 0 auto;
     padding: 5px 9px;
     border-radius: 999px;
@@ -459,6 +459,51 @@
     background: var(--panel2);
     color: var(--muted);
     font-size: 12px;
+  }
+  .shoproles button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 750;
+  }
+  .shopprog {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 650;
+  }
+  .shopnav {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: grid;
+    grid-template-columns: 1fr 2fr 1fr;
+    gap: 8px;
+    padding: 10px 0 12px;
+    margin-top: 12px;
+    background: var(--bg);
+    box-shadow: 0 -16px 18px 8px var(--bg);
+  }
+  .shopnav button {
+    height: 48px;
+    border: none;
+    border-radius: 12px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 15px;
+    font-weight: 750;
+  }
+  .shopnav button:disabled { opacity: 0.35; }
+  .shopnav .shopgo {
+    background: var(--accent);
+    color: #1a1204;
+  }
+  .shopnav button.on {
+    background: var(--warn);
+    color: #1a1204;
+  }
+  .shopstep.shopnow {
+    padding: 16px 14px;
+    margin: 0;
   }
   .shopsec { margin: 14px 0 4px; }
   .shopsec h3 {
@@ -509,14 +554,6 @@
     color: var(--txt);
     margin: 2px 0 0;
     font-variant-numeric: tabular-nums;
-  }
-  .shopice {
-    margin-top: 4px;
-    font-size: 11px;
-    font-weight: 750;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: #8ecbff;
   }
   .shopmin {
     color: var(--muted);

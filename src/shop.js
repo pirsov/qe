@@ -4,7 +4,7 @@
 import { solve, smartFmt, resolveCut, raWill } from './model.js';
 import { ensureTech, analyzeTech, resolveBar } from './route.js';
 import { threadLabel } from './threads.js';
-import { izhPickMode, IZH_NAME, IZH_ICE } from './izh.js';
+import { izhPickMode, IZH_NAME } from './izh.js';
 
 const CHUCK_STUB = 5;
 
@@ -149,7 +149,8 @@ function pushCard(cards, row) {
     aux: row.aux || 0,
     cutMin: row.cutMin || 0,
     off: !!row.off,
-    ice: !!row.ice,
+    role: row.role || '',
+    cuts: row.cuts || [],
   });
 }
 
@@ -169,7 +170,6 @@ function withMode(row, cut, d, kind, extraHint) {
     axis: mm.axis,
     pitch: mm.pitch || pitch || 0,
     maxed: mm.maxed,
-    ice: !!mm.ice,
   };
 }
 
@@ -234,7 +234,7 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
         smartFmt(allow) +
         ' на сторону — чистовую после' +
         (analysis.heat ? ' термо' : '') +
-        '. Стружка пусть идёт льдинкой — скорость и подача уже с коробки.';
+        '.';
     } else {
       const b = st.dLimits;
       const lenTxt = len > 0 ? ', длина ' + smartFmt(len) : '';
@@ -245,7 +245,7 @@ function emitCylinders(cards, part, solved, analysis, rough, cut, bar) {
           line += ' Номинал ' + smartFmt(b.nom) + ' на краю — туда не садись.';
         }
       }
-      line += ' Последний проход — льдинка. Идеал — середина поля.';
+      line += ' Идеал — середина поля.';
     }
     pushCard(
       cards,
@@ -687,48 +687,163 @@ export function shopTurnPlan(part) {
   return linkShop(cards);
 }
 
+export const SHOP_ROLES = [
+  { id: 'turner', name: 'Токарь' },
+  { id: 'heat', name: 'Термист' },
+  { id: 'bench', name: 'Слесарь' },
+  { id: 'grind', name: 'Шлифовщик' },
+  { id: 'drill', name: 'Сверловщик' },
+  { id: 'mill', name: 'Фрезеровщик' },
+  { id: 'inspect', name: 'Контролёр' },
+];
+
+export function shopRoleName(id) {
+  const r = SHOP_ROLES.find((x) => x.id === id);
+  return r ? r.name : 'Токарь';
+}
+
+export function shopCardView(card, role) {
+  const c = { ...(card || {}), off: false };
+  if (role === 'heat' && c.kind === 'stop') {
+    c.title = 'Улучшение';
+    c.size = '';
+    c.line =
+      'Прими после черновой. Дальше токарю не отдавай — после печи размер уйдёт, сначала правка.';
+  } else if (role === 'bench' && c.kind === 'wait') {
+    c.title = 'Прави вал';
+    c.line = 'После печи поведёт. Прави по центрам. Сам кувалдой на коленке не бей. Потом чистовая токарю.';
+  } else if (role === 'grind' && c.kind === 'grind') {
+    c.title = 'Шлифуй шейки';
+    c.line = 'После правки, до резьбы. Токарная чистовая биение не вывела.';
+  } else if (role === 'drill' && c.kind === 'send') {
+    c.title = 'Сверли';
+    c.line = (c.line || '').replace(/^Не на Иж\.\s*/i, 'После чистовой токарки. ');
+  } else if (role === 'mill' && c.kind === 'send') {
+    c.title = 'Фрезеруй пазы';
+    c.line = (c.line || '').replace(/^Не на Иж\.\s*/i, 'После токарки, база — чистовой цилиндр. ');
+  }
+  return c;
+}
+
+export function shopRoleGenitive(id) {
+  const map = {
+    turner: 'токаря',
+    heat: 'термиста',
+    bench: 'слесаря',
+    grind: 'шлифовщика',
+    drill: 'сверловщика',
+    mill: 'фрезеровщика',
+    inspect: 'контролёра',
+  };
+  return map[id] || 'токаря';
+}
+
+export function shopRoleOf(card) {
+  const k = card && card.kind;
+  if (k === 'stop') return 'heat';
+  if (k === 'wait') return 'bench';
+  if (k === 'grind') return 'grind';
+  if (k === 'send') {
+    if (/фрез/i.test((card && card.title) || '')) return 'mill';
+    return 'drill';
+  }
+  if (k === 'check') return 'inspect';
+  return 'turner';
+}
+
+export function shopCardsFor(cards, role) {
+  const id = role || 'turner';
+  if (id === 'turner') {
+    return (cards || []).filter((c) => shopRoleOf(c) === 'turner' || c.kind === 'check');
+  }
+  return (cards || []).filter((c) => shopRoleOf(c) === id);
+}
+
+export function shopPassPlan(fromD, toD, t) {
+  const cuts = [];
+  if (!(fromD > 0) || !(toD > 0) || fromD <= toD + 0.02 || !(t > 0)) return cuts;
+  let d = Math.round(fromD * 100) / 100;
+  const end = Math.round(toD * 100) / 100;
+  let guard = 0;
+  while (d > end + 0.02 && guard++ < 60) {
+    const next = Math.round(Math.max(end, d - 2 * t) * 100) / 100;
+    const took = Math.round(((d - next) / 2) * 100) / 100;
+    if (!(took > 0) || next >= d) break;
+    cuts.push({ from: d, to: next, t: took });
+    d = next;
+  }
+  return cuts;
+}
+
+function szomWord(n) {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m100 >= 11 && m100 <= 14) return n + ' съёмов';
+  if (m10 === 1) return n + ' съём';
+  if (m10 >= 2 && m10 <= 4) return n + ' съёма';
+  return n + ' съёмов';
+}
+
+export function shopPassText(cuts) {
+  if (!cuts || !cuts.length) return '';
+  const t0 = cuts[0].t;
+  const chain = [cuts[0].from]
+    .concat(cuts.map((c) => c.to))
+    .map((d) => 'Ø' + smartFmt(d))
+    .join(' → ');
+  const same = cuts.every((c) => Math.abs(c.t - t0) < 0.015);
+  if (same) {
+    return 'Каждый съём ' + smartFmt(t0) + ' на сторону, ' + szomWord(cuts.length) + '. ' + chain + '.';
+  }
+  return (
+    'Съёмы ' +
+    cuts.map((c) => smartFmt(c.t)).join(', ') +
+    ' на сторону. ' +
+    chain +
+    '.'
+  );
+}
+
 const SHOP_AUX = {
-  clamp: 2,
-  face: 0.8,
-  drill: 1.2,
-  pull: 2.5,
-  hold: 0.8,
-  lunet: 3,
-  turn: 0.8,
-  groove: 1,
-  chamfer: 0.6,
-  thread: 2.5,
-  stop: 0,
-  wait: 0,
-  grind: 0,
-  send: 0,
-  check: 3,
+  clamp: 1,
+  face: 0.25,
+  drill: 0.5,
+  pull: 1,
+  hold: 0.3,
+  lunet: 1.2,
+  turn: 0.3,
+  groove: 0.4,
+  chamfer: 0.25,
+  thread: 1,
+  stop: 20,
+  wait: 5,
+  grind: 10,
+  send: 6,
+  check: 1.2,
 };
 
 function shopMachineMin(n, s, len, passes) {
   if (!(n > 0) || !(s > 0) || !(len > 0)) return 0;
   const p = Math.max(1, passes || 1);
-  return (len * p) / (n * s) + 0.12 * (p - 1);
+  return (len * p) / (n * s) + 0.1 * (p - 1);
 }
 
 function fillShopTime(cards) {
   for (const c of cards) {
-    c.off = c.kind === 'stop' || c.kind === 'wait' || c.kind === 'grind' || c.kind === 'send';
+    c.role = shopRoleOf(c);
+    c.off = c.role !== 'turner' && c.kind !== 'check';
     let passes = 1;
     let len = c.cutLen || 0;
     let feed = c.s;
+    const t = c.t > 0 ? c.t : 0.3;
     if (c.kind === 'turn' || c.kind === 'groove') {
-      const t = c.t > 0 ? c.t : 0.3;
-      if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
-        const stock = (c.fromD - c.toD) / 2;
-        if (c.ice || c.phase === 'finish') {
-          const ice = t > 0 ? t : IZH_ICE;
-          const work = Math.max(ice, 0.3);
-          if (stock <= ice + 0.02) passes = 1;
-          else passes = Math.max(1, Math.ceil((stock - ice) / work - 1e-6)) + 1;
-        } else {
-          passes = Math.max(1, Math.ceil(stock / t - 1e-6));
-        }
+      c.cuts = shopPassPlan(c.fromD, c.toD, t);
+      if (c.cuts.length) {
+        passes = c.cuts.length;
+        const extra = shopPassText(c.cuts);
+        if (extra && c.line && c.line.indexOf('съём') < 0) c.line += ' ' + extra;
+      } else if (c.fromD > 0 && c.toD > 0 && c.fromD > c.toD + 0.05) {
+        passes = Math.max(1, Math.ceil((c.fromD - c.toD) / (2 * t) - 1e-6));
       }
     } else if (c.kind === 'face') {
       passes = 2;
@@ -744,8 +859,15 @@ function fillShopTime(cards) {
       if (!(len > 0)) len = 8;
     }
     c.passes = passes;
-    const machine = c.off ? 0 : shopMachineMin(c.n, feed, len, passes);
-    const aux = c.off ? 0 : SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    let machine = 0;
+    let aux = SHOP_AUX[c.kind] != null ? SHOP_AUX[c.kind] : 0.4;
+    if (c.kind === 'send' && /фрез/i.test(c.title || '')) aux = 10;
+    if (c.kind === 'send' && /сверл/i.test(c.title || '')) aux = 5;
+    if (c.role === 'turner' || c.kind === 'check') {
+      machine = shopMachineMin(c.n, feed, len, passes);
+    } else {
+      machine = 0;
+    }
     c.aux = aux;
     c.cutMin = machine;
     c.min = machine + aux;
@@ -761,34 +883,32 @@ export function fmtShopTime(min) {
   return r ? h + ' ч ' + r + ' мин' : h + ' ч';
 }
 
-export function shopTimeOf(cards) {
+export function shopTimeOf(cards, role) {
+  const mine = shopCardsFor(cards, role || 'turner');
   let cut = 0;
   let aux = 0;
-  let off = false;
-  for (const c of cards || []) {
-    if (c.off) {
-      off = true;
-      continue;
-    }
+  for (const c of mine) {
     cut += c.cutMin || 0;
     aux += c.aux || 0;
   }
-  const lathe = cut + aux;
-  return { cut, aux, lathe, off };
+  return { cut, aux, lathe: cut + aux, off: false, role: role || 'turner' };
 }
 
-export function shopJob(part) {
+export function shopJob(part, role) {
   const cards = shopTurnPlan(part);
   const analysis = analyzeTech(part);
   const bar = shopBar(part, analysis);
-  const time = shopTimeOf(cards);
+  const who = role || 'turner';
+  const mine = shopCardsFor(cards, who);
   return {
     cards,
-    time,
+    mine,
+    time: shopTimeOf(cards, who),
     metal: analysis.metal,
     bar,
     drawing: (part && part.drawing) || {},
     machine: IZH_NAME,
     heat: analysis.heat,
+    role: who,
   };
 }
