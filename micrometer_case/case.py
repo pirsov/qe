@@ -21,6 +21,8 @@
   • base.stl — дном на стол
   • lid.stl  — уже перевёрнута, крышкой на стол
   • pins.stl — шляпками на стол, три штуки
+  • insert.stl — вкладыш дном на стол
+  • channel_cover.stl и window_cover.stl — крышки отсеков плашмя
   • Поддержки не нужны. Заполнение 20–30 %, периметров 5.
   • Штифт не клеить: до щелчка буртика.
 """
@@ -546,6 +548,9 @@ def export_all(directory):
     cq.exporters.export(base_for_print(base), os.path.join(directory, "base.stl"), **kw)
     cq.exporters.export(lid_for_print(lid), os.path.join(directory, "lid.stl"), **kw)
     cq.exporters.export(make_pins_for_print(pin), os.path.join(directory, "pins.stl"), **kw)
+    from micrometer_case import insert as insert_mod
+    insert_mod.use_case_size(INNER_L, INNER_W, FLOOR)
+    insert_mod.export_insert(directory)
 
     assy = cq.Assembly(name=LABEL.replace(" ", "-").lower() + "-case")
     assy.add(base, name="base", color=cq.Color(0.55, 0.56, 0.50, 1))
