@@ -90,6 +90,7 @@ export function izhPickMode(cut, d, kind) {
   }
   const rough = kind === 'rough';
   const face = kind === 'face';
+  const faceRough = kind === 'faceRough';
   const thread = kind === 'thread';
   const drill = kind === 'drill';
   const center = kind === 'center';
@@ -97,13 +98,18 @@ export function izhPickMode(cut, d, kind) {
   const finish = kind === 'finish' || kind === 'chamfer';
   let vcAim = cut.vc || 120;
   if (thread) vcAim = Math.max(12, Math.min(25, Math.round(vcAim * 0.18)));
-  else if (center) vcAim = Math.max(16, Math.min(28, 22));
+  else if (center) vcAim = Math.max(12, Math.min(18, 16));
   else if (drill) vcAim = Math.max(16, Math.min(35, Math.round(vcAim * 0.22)));
-  else if (face) vcAim = Math.max(40, Math.round(vcAim * 0.85));
+  else if (faceRough) vcAim = Math.max(40, Math.min(90, Math.round(vcAim * 0.55)));
+  else if (face) vcAim = Math.max(40, Math.min(100, Math.round(vcAim * 0.7)));
   else if (groove) vcAim = Math.max(20, Math.round(vcAim * 0.5));
   let nPick = izhPickN(vcAim, d);
   // Резьбу на универсале режут с реверсом: выше 200 об/мин резец у уступа не отвести.
   if (thread && nPick && nPick.n > THREAD_N_MAX) nPick = { ...nPick, n: THREAD_N_MAX, maxed: false };
+  // Центровка: тонкое сверло, 800–1000 об/мин.
+  if (center && nPick && nPick.n > 1000) nPick = { ...nPick, n: 1000, maxed: nPick.want > 1000 };
+  // Подрезка Ø20+ по корке: 2000 об/мин для Т15К6 много, держать 1250.
+  if ((face || faceRough) && nPick && d >= 18 && nPick.n > 1250) nPick = { ...nPick, n: 1250, maxed: true };
   if (!nPick) {
     return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, kind: kind || '' };
   }
@@ -111,9 +117,14 @@ export function izhPickMode(cut, d, kind) {
   let sWant = cut.feedRough || 0.16;
   let axis = 'z';
   let cap = false;
-  if (face) {
-    t = Math.max(0.3, Math.min(1, t));
-    sWant = Math.max(0.08, Math.min(0.15, (cut.feedFinish || 0.05) * 1.6));
+  if (faceRough) {
+    t = 2;
+    sWant = 0.2;
+    axis = 'x';
+    cap = true;
+  } else if (face) {
+    t = 0.3;
+    sWant = 0.08;
     axis = 'x';
     cap = true;
   } else if (finish) {

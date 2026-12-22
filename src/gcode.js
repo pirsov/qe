@@ -4,7 +4,7 @@
 
 import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut, raWill } from './model.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
-import { ensureTech, turningOpNos } from './route.js';
+import { ensureTech, turningOpNos, analyzeTech } from './route.js';
 
 function g(n) {
   if (!Number.isFinite(Number(n))) return '0.000';
@@ -16,8 +16,8 @@ function rpm(vc, d) {
   return Math.round((1000 * vc) / (Math.PI * d));
 }
 
-const CHUCK_GAP = 3;
-const CENTER_GAP = 2;
+const CHUCK_GAP = 0.5;
+const CENTER_GAP = 0.8;
 
 function gcNote(s) {
   return String(s || '')
@@ -68,7 +68,7 @@ function gcChangeTool(lines, sx, tcode, zSafe) {
 }
 
 function gcSpinS(cut, vcUse, d) {
-  const smax = (cut && cut.smax) || 3500;
+  const smax = (cut && cut.smax) || 2000;
   const n = rpm(vcUse, d);
   if (!n) return Math.min(smax, 400);
   return Math.min(smax, n);
@@ -114,8 +114,11 @@ function g71Monotonic(moves) {
 }
 
 function gcClampCut(cut) {
-  const doc = Math.min(4, Math.max(0.2, Number(cut.doc) || 1));
-  const feedRough = Math.min(0.4, Math.max(0.05, Number(cut.feedRough) || 0.18));
+  const flexHigh = !!(cut && cut.flex && cut.flex.level === 'high');
+  const docMin = flexHigh ? 0.3 : 0.8;
+  const feedMin = flexHigh ? 0.05 : 0.12;
+  const doc = Math.min(4, Math.max(docMin, Number(cut.doc) || 1));
+  const feedRough = Math.min(0.4, Math.max(feedMin, Number(cut.feedRough) || 0.18));
   const feedFinish = Math.min(0.2, Math.max(0.03, Number(cut.feedFinish) || 0.05));
   const vc = Math.min(450, Math.max(25, Number(cut.vc) || 120));
   return {
@@ -598,16 +601,34 @@ export function gcodeHazards(part) {
 }
 
 export function buildGcode(part) {
+  const ops = ensureTech(part).ops || [];
+  const turnIdx = ops.map((o, i) => (o.kind === 'turn' ? i : -1)).filter((i) => i >= 0);
+  if (turnIdx.length >= 2) {
+    const rough = emitGcode(part, { phase: 'rough', opNo: turningOpNos(ops)[0] || '010' });
+    const finish = emitGcode(part, { phase: 'finish', opNo: turningOpNos(ops)[1] || '025' });
+    return {
+      text: rough.text.replace(/\nM30\n%$/, '') + '\n\n' + finish.text.replace(/^%\n/, ''),
+      note: rough.note || finish.note || '',
+      solved: rough.solved,
+    };
+  }
+  return emitGcode(part, { phase: 'full' });
+}
+
+function emitGcode(part, opt) {
+  const phase = (opt && opt.phase) || 'full';
   const solved = solve(part);
   const prof = finishMoves(part, solved, { cycle: true });
   const lines = [];
   lines.push('%');
-  lines.push('O0001');
+  lines.push(phase === 'finish' ? 'O0002' : 'O0001');
   const nm = part.drawing && part.drawing.name ? part.drawing.name : 'вал';
   lines.push('(' + gcNote(nm) + ')');
   lines.push('(X — диаметр. Fanuc: G70 чистовой цикл, не дюймы. G90 абсолют. G99 мм/об.)');
   const turnNos = turningOpNos(ensureTech(part).ops);
-  if (turnNos.length) lines.push('(опер. ' + turnNos.join(' / ') + ' токарная)');
+  if (phase === 'rough') lines.push('(опер. ' + ((opt && opt.opNo) || '010') + ' токарная черновая, без G70)');
+  else if (phase === 'finish') lines.push('(опер. ' + ((opt && opt.opNo) || '025') + ' токарная чистовая)');
+  else if (turnNos.length) lines.push('(опер. ' + turnNos.join(' / ') + ' токарная)');
 
   if (solved.overall && solved.overall.hold != null) {
     lines.push('(держать общую длину ' + g(solved.overall.hold) + ' — торец от базы у патрона)');
@@ -646,6 +667,8 @@ export function buildGcode(part) {
         ')'
     );
   }
+  const dMinHint = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
+  const vcFact = dMinHint > 0 && cut.smax ? (Math.PI * dMinHint * cut.smax) / 1000 : cut.vc;
   lines.push(
     '(Vc ' +
       cut.vc +
@@ -655,6 +678,9 @@ export function buildGcode(part) {
       g(cut.feedRough) +
       ', Fчист ' +
       g(cut.feedFinish) +
+      (vcFact + 8 < cut.vc
+        ? '; на Ø' + smartFmt(dMinHint) + ' при G50 S' + cut.smax + ' фактически ~' + Math.round(vcFact) + ' м/мин'
+        : '') +
       ')'
   );
   if (cut.ra > 0) {
@@ -679,7 +705,16 @@ export function buildGcode(part) {
   const sx = gcSafeX(stockD, part);
   const cz = gcClearZ(part);
   const doc = cut.doc;
-  const u = (solved.cycle && solved.cycle.u) || 0.25;
+  const plan = analyzeTech(part);
+  const heatAfter = (ensureTech(part).ops || []).some((o, i, arr) => o.kind === 'heat' && arr.slice(i + 1).some((x) => x.kind === 'turn'));
+  const leave = heatAfter ? plan.allow.rough : plan.allow.finish;
+  const u =
+    phase === 'rough'
+      ? Math.round(2 * leave * 1000) / 1000
+      : phase === 'finish'
+        ? 0.5
+        : (solved.cycle && solved.cycle.u) || 0.25;
+  const wLeave = phase === 'rough' ? 0.5 : 0.05;
   const uSide = u / 2;
   const dMin = Math.min(...part.steps.filter((s) => s.d != null && !s.ref).map((s) => s.d));
   const vc = cut.vc;
@@ -745,7 +780,7 @@ export function buildGcode(part) {
   lines.push(
     '(если стойка берёт чистовой U на радиус, поставьте U' + g(uSide) + ' вместо U' + g(u) + ')'
   );
-  lines.push('G71 P100 Q200 U' + g(u) + ' W0.050 F' + g(cut.feedRough));
+  lines.push('G71 P100 Q200 U' + g(u) + ' W' + g(wLeave) + ' F' + g(cut.feedRough));
 
   const m0 = prof.moves[0];
   lines.push('N100 G00 X' + g(m0.x));
@@ -762,12 +797,17 @@ export function buildGcode(part) {
   }
   if (prof.moves.length === 1) lines.push('N200 G01 X' + g(m0.x) + ' Z' + g(m0.z));
 
-  lines.push('G70 P100 Q200 F' + g(cut.feedFinish));
+  if (phase !== 'rough') {
+    lines.push('G70 P100 Q200 F' + g(cut.feedFinish));
+  } else {
+    lines.push('(черновая: G70 не ставить, припуск U' + g(u) + ' на диаметр и W' + g(wLeave) + ' оставить)');
+  }
   lines.push('G00 X' + g(sx));
 
-  emitGrooves(lines, part, solved, cut, approach);
+  if (phase !== 'rough') emitGrooves(lines, part, solved, cut, approach);
 
   const holeOk =
+    phase !== 'rough' &&
     part.hole &&
     part.hole.d != null &&
     Number.isFinite(Number(part.hole.d)) &&
@@ -817,7 +857,7 @@ export function buildGcode(part) {
     lines.push('(расточку с задним центром не пишу — столкновение)');
   }
 
-  emitThreads(lines, part, solved, cut, approach);
+  if (phase !== 'rough') emitThreads(lines, part, solved, cut, approach);
 
   const last = lines[lines.length - 1] || '';
   if (!/^G00 X/.test(last)) lines.push('G00 X' + g(sx));

@@ -32,7 +32,8 @@ test('для стали 45 термичка стоит между черново
   const plan = analyzeTech(p);
   assert.equal(plan.heat, 'improve');
   assert.ok(plan.warp.level === 'mid' || plan.warp.level === 'high', plan.warp);
-  assert.ok(plan.allow.rough >= 1.2);
+  assert.ok(plan.allow.rough >= 0.5 && plan.allow.rough <= 0.8);
+  assert.ok(plan.allow.finish < plan.allow.rough);
   assert.equal(plan.needStraight, true);
   const ops = suggestRoute(p);
   const kinds = ops.map((o) => o.kind);
@@ -85,7 +86,8 @@ test('УП ссылается на токарные операции маршр�
   assert.ok(nos.includes('010'));
   assert.ok(nos.length >= 2);
   const g = buildGcode(p).text;
-  assert.match(g, /опер\. 010 \/ \d{3} токарная/);
+  assert.match(g, /опер\. 010 токарная черновая/);
+  assert.match(g, /опер\. 025 токарная чистовая/);
 });
 
 test('длинный тонкий вал 45 ведёт сильнее короткого', () => {

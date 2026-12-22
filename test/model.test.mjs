@@ -39,13 +39,13 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   const codes = solved.issues.map((i) => i.code);
   assert.ok(codes.includes('rest'));
   assert.ok(codes.includes('finish-u'));
-  assert.ok(codes.includes('ld'));
+  assert.ok(codes.includes('ld-long'));
   assert.ok(codes.includes('nose'));
   assert.ok(codes.includes('ref-d'));
   assert.ok(codes.includes('stock'));
   assert.ok(!codes.includes('reverse'));
   assert.ok(!codes.includes('sharp'));
-  assert.ok(!codes.includes('center'));
+  assert.ok(codes.includes('center'));
   const rest = solved.issues.find((i) => i.code === 'rest');
   assert.match(rest.text, /44,8/);
   assert.match(rest.text, /На чертеже этой длины нет/);
@@ -124,7 +124,10 @@ test('контур точит Ø10,5, галтель и выход на спра
   assert.match(gcode, /G70/);
   assert.match(gcode, /G96/);
   assert.match(gcode, /G02 X11\.100 Z-44\.800 R0\.300/);
-  assert.match(gcode, /U0\.080/);
+  assert.match(gcode, /U1\.200/);
+  assert.match(gcode, /U0\.500/);
+  assert.match(gcode, /без G70/);
+  assert.match(gcode, /фактически ~66/);
   assert.doesNotMatch(gcode, /Z-129\.900/);
   assert.match(gcode, /129\.900/);
 });
@@ -260,7 +263,8 @@ test('резьба не в уступ и не в патрон, отверсти�
   assert.match(gg, /G97 S/);
   assert.match(gg, /G75/);
   assert.match(gg, /T0404\nG00 Z/);
-  assert.doesNotMatch(gg, /Z-128\.000/);
+  assert.doesNotMatch(gg, /Z-130\.000/);
+  assert.match(gg, /кулач/);
 });
 
 test('галтель пишется на уступ, даже если выбрана последняя ступень', () => {

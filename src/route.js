@@ -273,16 +273,17 @@ export function techAllows(warp, metal, heat) {
   let rough = 0.8;
   let finish = 0.4;
   let grind = 0;
+  // После черновой оставляют запас на коробление и чистовой проход, не черновой припуск.
   if (w === 'mid') {
-    rough = 1.2;
-    finish = 0.6;
+    rough = 0.6;
+    finish = 0.3;
   } else if (w === 'high') {
-    rough = 1.6;
-    finish = 0.8;
+    rough = 0.8;
+    finish = 0.4;
     grind = 0.25;
   } else if (heat) {
-    rough = 1;
-    finish = 0.5;
+    rough = 0.5;
+    finish = 0.25;
   }
   if (heat === 'carburize') grind = Math.max(grind, 0.3);
   if (metal && metal.group === 'tool' && (heat === 'quench' || heat === 'improve')) grind = Math.max(grind, 0.3);
@@ -438,11 +439,17 @@ function stockText(plan) {
 
 function roughText(plan) {
   const { geom, allow, warp, heat } = plan;
-  let t = 'Точить начерно по контуру, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
+  let t = 'Точить начерно по контуру, оставить ' + smartFmt(allow.rough) + ' мм на сторону.';
   const sd = plan.bar && plan.bar.d ? plan.bar.d : stockD(geom, allow);
   if (sd) t += ' С прутка Ø' + smartFmt(sd) + '.';
   if (heat && (warp.level === 'mid' || warp.level === 'high')) {
-    t += ' Припуск компенсирует коробление при термообработке; после правки остаётся не менее ' + smartFmt(allow.finish) + ' мм на сторону.';
+    t +=
+      ' Этого хватает на коробление ~' +
+      smartFmt(warp.mm) +
+      ' мм и чистовой проход; после правки остаётся не менее ' +
+      smartFmt(allow.finish) +
+      ' мм на сторону.';
+    t += ' Технологический припуск под зажим снять до термообработки.';
   }
   if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Обработка с поджимом задним центром.';
   return t;
@@ -452,7 +459,7 @@ function finishText(plan) {
   const { allow, warp, heat } = plan;
   let t = 'Точить начисто в размер чертежа, середина поля допуска.';
   if (heat && warp && warp.level !== 'none') {
-    t += ' Припуск после черновой ' + smartFmt(allow.rough) + ' мм на сторону, снимается после термообработки и правки.';
+    t += ' После черновой оставлено ' + smartFmt(allow.rough) + ' мм на сторону: получистовой и чистовой проходы после термообработки и правки.';
   } else if (heat) {
     t += ' После термообработки, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
   }

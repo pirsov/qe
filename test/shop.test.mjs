@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
+import { emptyPart, exampleFromPhoto, exampleShaft130, newStep, syncBackCenter } from '../src/model.js';
 import { shopTurnPlan, shopJob, fmtShopTime, shopPassPlan, shopCardsFor, SHOP_ROLES } from '../src/shop.js';
 import { izhPickN, izhPickS, izhPickMode, IZH_N } from '../src/izh.js';
 
@@ -53,8 +53,8 @@ test('диаметр передаётся от прохода к проходу,
   const cards = turner(shaft130());
   assertContinuous(cards, 21);
   const rough = cards.filter((c) => c.kind === 'turn' && c.phase === 'rough');
-  assert.deepEqual(rough.map((c) => [c.cuts[0].from, c.cuts.at(-1).to]), [[21, 13.2], [13.2, 11.2], [11.2, 9.2]]);
-  assert.match(rough[0].line, /84,5 мм от торца/);
+  assert.deepEqual(rough.map((c) => [c.cuts[0].from, c.cuts.at(-1).to]), [[21, 19.6], [19.6, 11.6], [11.6, 9.6], [9.6, 7.6]]);
+  assert.match(rough[1].line, /84,5 мм от торца/);
   assertContinuous(turner(exampleFromPhoto()), 22);
   assertContinuous(turner(shaftOf([{ d: 19, len: 46 }, { d: 10, len: 84 }], { ops: TWO })), 22);
 });
@@ -62,7 +62,7 @@ test('диаметр передаётся от прохода к проходу,
 test('черновой размер больше прутка не назначается, об этом сказано', () => {
   const cards = turner(shaft130());
   assert.ok(cards.filter((c) => c.kind === 'turn').every((c) => c.cuts.every((x) => x.to < x.from && x.from <= 21)));
-  assert.match(cards.find((c) => c.kind === 'turn').warn, /Ø18 на черновой не обрабатывать: припуск прутка 1,5/);
+  assert.equal(cards.find((c) => c.kind === 'turn').cuts.at(-1).to, 19.6);
 });
 
 test('порядок: установ, торец, центр, поджим, черновая, термо, установ, чистовая, второй торец', () => {
@@ -71,8 +71,9 @@ test('порядок: установ, торец, центр, поджим, че
   const pass = k.indexOf('pass');
   assert.equal(k[pass + 1], 'remount');
   assert.ok(k.lastIndexOf('turn') > pass && k.indexOf('turn') < pass);
-  assert.ok(k.indexOf('flip') > k.lastIndexOf('turn'));
-  assert.equal(k[k.indexOf('flip') + 1], 'length');
+  assert.ok(k.lastIndexOf('flip') > k.lastIndexOf('turn'));
+  assert.ok(k.indexOf('flip') < k.indexOf('heat') || k.indexOf('flip') < k.indexOf('pass'));
+  assert.equal(k[k.lastIndexOf('flip') + 1], 'length');
   assert.ok(k.indexOf('thread') > k.lastIndexOf('chamfer'));
   const cards = shopTurnPlan(shaft130());
   const nos = cards.map((c) => Number(c.op));
@@ -232,9 +233,9 @@ test('у каждого блока перехода есть объяснени�
 });
 
 test('объяснение считает теми же числами, что стоят на карточке', () => {
-  const c = turner(shaft130()).find((k) => k.title === 'Точить Ø13,2 начерно');
-  assert.match(c.why.mode.join(' '), /\(21 − 13,2\) \/ 2 = 3,9 мм/);
-  assert.match(c.why.do.join(' '), /1,6 мм на сторону/);
+  const c = turner(shaft130()).find((k) => k.title === 'Точить Ø19,6 начерно');
+  assert.match(c.why.mode.join(' '), /\(21 − 19,6\) \/ 2 = 0,7 мм/);
+  assert.match(c.why.do.join(' '), /0,8 мм на сторону/);
 });
 
 test('фаска под шлифование точится с запасом на припуск', () => {
@@ -258,6 +259,35 @@ test('под шлифование в центрах центруют и втор
   assert.equal(cards[k.lastIndexOf('center')].size, 'А3,15');
   assert.match(cards.find((c) => c.kind === 'grind').tool, /два центра/);
   assert.equal(shopTurnPlan(exampleFromPhoto()).filter((c) => c.kind === 'center').length, 1);
+});
+
+test('вал Ø18,5×120: центр включён, бобышку снимают до термообработки, чистовая без t 0,9', () => {
+  const p = emptyPart();
+  p.settings.metal = 'st45';
+  p.settings.cutMode = 'auto';
+  const a = newStep(p);
+  a.d = 18.5;
+  a.len = 56;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 10.5;
+  b.lenMode = 'rest';
+  p.steps.push(a, b);
+  p.overall = { len: 120, lenDec: 0 };
+  syncBackCenter(p);
+  assert.equal(p.settings.backCenter, true);
+  assert.equal(a.len + 64, 120);
+  const cards = turner(p);
+  const heatPass = cards.findIndex((c) => c.kind === 'pass');
+  const stub = cards.findIndex((c) => c.kind === 'length' && c.phase === 'rough');
+  assert.ok(stub > 0 && stub < heatPass, 'бобышку снимают до передачи на термообработку');
+  assert.match(cards[stub].line, /4,6 мм/);
+  assert.doesNotMatch(cards[stub].line, /на сторону/);
+  const fin = cards.find((c) => c.title === 'Точить Ø18,5 начисто');
+  assert.ok(fin.cuts.every((x) => x.t <= 0.35), JSON.stringify(fin.cuts));
+  const face = cards.find((c) => c.kind === 'center');
+  assert.ok(face.n <= 1000);
+  assert.ok(cards.find((c) => c.kind === 'face').n <= 1250);
 });
 
 test('фаска не под 45° — не резцом φ = 45°', () => {

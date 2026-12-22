@@ -636,7 +636,8 @@ export function resolveCut(part) {
   if (!(sigma > 0)) sigma = metal ? metal.sigma : 600;
   const k = metal ? metal.k : 1;
   const opt = optimalCut(sigma, k, st.noseR);
-  const smax = k >= 1.6 ? 6000 : k <= 0.4 ? 2500 : 3500;
+  // Иж 1И611П: верх коробки 2000 об/мин. Для УП это потолок G50.
+  const smax = 2000;
   const name = metal ? metal.name : 'своё';
   const extra = {
     mark: metal ? metal.mark : '',
@@ -707,6 +708,7 @@ export function emptyPart() {
     settings: {
       chuck: 'left',
       backCenter: false,
+      backCenterLock: false,
       noseR: 0.4,
       doc: 1.2,
       cutMode: 'auto',
@@ -781,7 +783,30 @@ export function exampleFromPhoto() {
   });
   p.seq = 3;
   p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  syncBackCenter(p);
   return p;
+}
+
+export function shaftNeedsCenter(part) {
+  const steps = (part && part.steps) || [];
+  let dMin = Infinity;
+  let sum = 0;
+  for (const s of steps) {
+    if (s && s.d > 0 && s.d < dMin) dMin = s.d;
+    if (s && s.len > 0) sum += s.len;
+  }
+  const L = part && part.overall && part.overall.len > 0 ? part.overall.len : sum;
+  if (!(dMin < Infinity) || !(L > 0)) return false;
+  return L / dMin > 4;
+}
+
+// Длинный вал без центра гнётся: включаем задний центр, пока токарь сам его не снял.
+export function syncBackCenter(part) {
+  if (!part) return part;
+  if (!part.settings) part.settings = emptyPart().settings;
+  if (part.settings.backCenterLock) return part;
+  if (shaftNeedsCenter(part)) part.settings.backCenter = true;
+  return part;
 }
 
 export function exampleShaft130() {

@@ -16,6 +16,7 @@ import {
   holeDepthFrom,
   turnDown,
   resolveCut,
+  syncBackCenter,
   sigmaFromInput,
   sigmaToInput,
   spanOf,
@@ -107,6 +108,7 @@ function loadPart() {
     if (!p || !Array.isArray(p.steps)) return emptyPart();
     if (!p.settings) p.settings = emptyPart().settings;
     else p.settings = Object.assign({}, emptyPart().settings, p.settings);
+    syncBackCenter(p);
     if (!p.seq) p.seq = p.steps.length + 1;
     if (!p.tech || !Array.isArray(p.tech.ops)) p.tech = { ops: [], auto: true };
     if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
@@ -974,6 +976,7 @@ function renderChrome(solved) {
 }
 
 function render() {
+  syncBackCenter(part);
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
@@ -1574,6 +1577,7 @@ function onAct(act, btn) {
   if (act === 'center') {
     remember('tap');
     part.settings.backCenter = !part.settings.backCenter;
+    part.settings.backCenterLock = true;
     render();
     return;
   }
@@ -2419,7 +2423,12 @@ function shopModeHtml(card) {
       sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'продольная',
     });
   }
-  if (card.t > 0) cells.push({ k: 't, мм', v: smartFmt(card.phase === 'rough' ? card.cuts[0].t : card.t), sub: card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'на сторону' });
+  if (card.t > 0) {
+    const face = card.kind === 'face' || card.kind === 'length';
+    const tShow = card.phase === 'rough' && card.cuts.length ? card.cuts[0].t : card.t;
+    const tSub = face ? 'с торца' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'на сторону';
+    cells.push({ k: 't, мм', v: smartFmt(tShow), sub: tSub });
+  }
   if (card.passes > 0 && card.t + card.pitch > 0) cells.push({ k: 'i', v: String(card.passes), sub: 'проходов' });
   if (!cells.length) return '';
   return (
