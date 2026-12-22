@@ -410,6 +410,13 @@ export function cutCenter(part, spans) {
   return d > 0 && L / d > 4;
 }
 
+// Эскиз, технология и УП смотрят один флаг. На валу длиннее 4 диаметров центр обязателен.
+export function syncBackCenter(part) {
+  if (!part || !part.settings) return false;
+  if (cutCenter(part)) part.settings.backCenter = true;
+  return !!part.settings.backCenter;
+}
+
 function flexSpans(part) {
   const steps = (part && part.steps) || [];
   const n = steps.length;

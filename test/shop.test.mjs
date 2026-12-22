@@ -4,6 +4,7 @@ import { emptyPart, exampleFromPhoto, exampleShaft130, newStep, resolveCut } fro
 import { shopTurnPlan, shopJob, fmtShopTime, shopPassPlan, shopCardsFor, SHOP_ROLES } from '../src/shop.js';
 import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
 import { latheMode, cutSpeed } from '../src/cutMode.js';
+import { buildGcode } from '../src/gcode.js';
 
 function shaft130() {
   const p = exampleShaft130();
@@ -262,6 +263,12 @@ test('вал Ø22: центр в УП, черновая глубина, торе
   const cut = resolveCut(p);
   assert.ok(cut.flex.center, 'длинный вал без центра');
   assert.ok(cut.doc >= 1.5, 'черновая глубина УП ' + cut.doc);
+  const g = buildGcode(p).text;
+  assert.match(g, /U2\.400 W0\.500/);
+  assert.match(g, /G70 P500 Q600/);
+  assert.doesNotMatch(g, /G70 P100/);
+  assert.match(g, /не дохожу 1 мм/);
+  assert.match(g, /не дохожу 0,5 мм/);
   assert.ok(cut.feedRough >= 0.15, 'черновая подача УП ' + cut.feedRough);
   const cards = turner(p);
   const clamp = cards.find((c) => c.kind === 'clamp');

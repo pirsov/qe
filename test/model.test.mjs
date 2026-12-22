@@ -270,7 +270,9 @@ test('резьба не в уступ и не в патрон, отверсти�
   assert.match(gg, /G97 S/);
   assert.match(gg, /G75/);
   assert.match(gg, /T0404\nG00 Z/);
-  assert.doesNotMatch(gg, /Z-128\.000/);
+  assert.match(gg, /G75 X16\.000 Z-128\.000/);
+  assert.doesNotMatch(gg, /G75 X16\.000 Z-129\./);
+  assert.doesNotMatch(gg, /Z-130\.000/);
 });
 
 test('галтель пишется на уступ, даже если выбрана последняя ступень', () => {
@@ -592,7 +594,10 @@ test('авторежим для стали 45: Vc 150, t 1,2, подачи 0,18 
   assert.match(g, /G96 S150/);
   assert.match(g, /G71 U1\.200/);
   assert.match(g, /F0\.180/);
-  assert.match(g, /G70 P100 Q200 F0\.050/);
+  assert.match(g, /операция черновая/);
+  assert.match(g, /U2\.400 W0\.500/);
+  assert.doesNotMatch(g, /G70 P100/);
+  assert.match(g, /G70 P500 Q600 F0\.050/);
   assert.match(g, /Получится Ra 0,8/);
   const solved = solve(p);
   assert.ok(solved.issues.some((i) => i.code === 'cut' && /Авторежим/.test(i.text)));
@@ -689,7 +694,7 @@ test('ручной режим пишет введённые Vc и t в УП', ()
   assert.match(g, /G96 S90/);
   assert.match(g, /G71 U0\.800/);
   assert.match(g, /F0\.120/);
-  assert.match(g, /G70 P100 Q200 F0\.060/);
+  assert.match(g, /G70 P500 Q600 F0\.060/);
 });
 
 test('каталог резьб: метр, дюйм, труба, трапеция', async () => {

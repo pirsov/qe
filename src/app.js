@@ -24,6 +24,7 @@ import {
   putFillet,
   filletShoulderIndex,
   cutCenter,
+  syncBackCenter,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -114,6 +115,7 @@ function loadPart() {
     if (!p.techSeq) p.techSeq = p.tech.ops.length + 1;
     if (!p.drawing) p.drawing = { name: 'Вал', code: '', format: 'A4' };
     else p.drawing = Object.assign({ name: 'Вал', code: '', format: 'A4' }, p.drawing);
+    syncBackCenter(p);
     return p;
   } catch (e) {
     return emptyPart();
@@ -1024,6 +1026,7 @@ function renderChrome(solved) {
 }
 
 function render() {
+  syncBackCenter(part);
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
@@ -1625,6 +1628,10 @@ function onAct(act, btn) {
   }
   if (act === 'center') {
     remember('tap');
+    if (cutCenter(part) && part.settings.backCenter) {
+      render();
+      return;
+    }
     part.settings.backCenter = !part.settings.backCenter;
     render();
     return;
@@ -2945,7 +2952,8 @@ function showSheet() {
         const p = parseEntry(input.value);
         if (p.ok && p.n > 0) {
           part.settings[key] = p.n;
-          if (asManual) part.settings.cutMode = 'manual';
+          if (asManual && p.n < 0.8) part.settings.cutMode = 'auto';
+          else if (asManual) part.settings.cutMode = 'manual';
           last = solve(part);
           fillNotes();
           renderChrome(last);
