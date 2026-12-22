@@ -212,6 +212,13 @@ export function turnDown(part, index, spec, solved) {
   child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
   child.lenMode = 'draw';
   child.lenComputed = true;
+  if (spec.tol && (spec.tol.es != null || spec.tol.ei != null)) {
+    child.tol = { es: spec.tol.es || 0, ei: spec.tol.ei || 0, dec: spec.tol.dec == null ? 1 : spec.tol.dec };
+  }
+  if (spec.lenTol && (spec.lenTol.es != null || spec.lenTol.ei != null)) {
+    child.lenTol = { es: spec.lenTol.es || 0, ei: spec.lenTol.ei || 0, dec: spec.lenTol.dec == null ? 1 : spec.lenTol.dec };
+    child.lenComputed = false;
+  }
   if (parent.lenMode === 'rest') {
     parent.len = null;
   } else if (parent.len != null && parent.len > 0) {

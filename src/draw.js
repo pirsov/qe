@@ -372,7 +372,10 @@ export function drawPart(canvas, part, solved, sel, span) {
     ctx.font = '600 12px ' + FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    let label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    if (t.d > 0 && t.tol && (t.tol.es || t.tol.ei)) {
+      label += ' ' + fmtDev(t.tol.es, t.tol.dec) + '/' + fmtDev(t.tol.ei, t.tol.dec);
+    }
     ctx.fillText(label, (x0 + x1) / 2, cy);
   }
 
