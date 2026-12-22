@@ -193,6 +193,31 @@ test('режимы универсала — по таблицам токаря, 
   assert.ok(m.info.power.kw <= m.info.kwAllow + 0.05, 'мощность ' + m.info.power.kw);
 });
 
+test('смена марки меняет скорость резания, даже если обороты упёрлись в предел станка', () => {
+  const speed = (id, sigma) => {
+    const p = shaft130();
+    p.settings.metal = id;
+    p.settings.sigma = sigma;
+    const fin = turner(p).find((c) => /начисто/.test(c.title) && c.n > 0);
+    return fin;
+  };
+  const a = speed('st45', 600);
+  const b = speed('40x', 800);
+  assert.ok(a && b, 'нет чистовой карты');
+  assert.ok(a.vcAim > 0 && b.vcAim > 0, 'нет табличной скорости');
+  assert.notEqual(a.vcAim, b.vcAim, 'табличная скорость ' + a.vcAim + ' и ' + b.vcAim);
+  const al = speed('al', 180);
+  const roughAl = (() => {
+    const p = shaft130();
+    p.settings.metal = 'al';
+    p.settings.sigma = 180;
+    return turner(p).find((c) => c.phase === 'rough' && c.s > 0);
+  })();
+  const roughSt = turner(shaft130()).find((c) => c.phase === 'rough' && c.s > 0);
+  assert.ok(roughAl && roughSt);
+  assert.ok(roughAl.s !== roughSt.s || roughAl.n !== roughSt.n || roughAl.vcAim !== roughSt.vcAim, 'режим Д16 совпал со сталью 45');
+});
+
 test('план проходов: равный съём, последний проход чистовой', () => {
   assert.deepEqual(shopPassPlan(21, 18.6, 0.6).map((c) => c.to), [19.8, 18.6]);
   const fin = shopPassPlan(21.2, 18, 0.6, 0.3);

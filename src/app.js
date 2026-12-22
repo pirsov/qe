@@ -26,6 +26,7 @@ import {
 } from './model.js';
 import {
   METAL_GROUPS,
+  FREQUENT_METALS,
   metalById,
   findMetal,
   searchMetals,
@@ -1888,6 +1889,7 @@ function pickMetal(id) {
       paintGost();
     }
   }
+  if (sheet === 'shop') paintShop();
 }
 
 function renderMetalCardHtml() {
@@ -2460,7 +2462,10 @@ function saveShopRole(id) {
 
 function shopModeHtml(card) {
   const cells = [];
-  if (card.n > 0) cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : '' });
+  if (card.n > 0) {
+    const v = card.vc > 0 ? smartFmt(card.vc) + ' м/мин' : '';
+    cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? (v ? v + ', предел' : 'предел станка') : v });
+  }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
   else if (card.s > 0) {
     cells.push({
@@ -2481,6 +2486,17 @@ function shopModeHtml(card) {
       .join('') +
     '</div>'
   );
+}
+
+function shopSpeedHtml(card) {
+  if (!(card.n > 0) || !(card.vcAim > 0)) return '';
+  const mark = (part.settings && metalById(part.settings.metal)) || null;
+  const name = mark ? mark.mark : '';
+  let line = 'Скорость ' + smartFmt(card.vc) + ' м/мин';
+  if (card.vcAim > card.vc + 1) line += '. По таблице для ' + name + ' нужно ' + smartFmt(card.vcAim) + ' м/мин';
+  else line += '. По таблице для ' + name + ' — ' + smartFmt(card.vcAim) + ' м/мин';
+  if (card.maxed) line += ', 2000 об/мин — предел станка';
+  return '<div class="shopspeed">' + escHtml(line) + '.</div>';
 }
 
 function shopCutsHtml(card) {
@@ -2536,6 +2552,7 @@ function shopCardHtml(card, num, total) {
     '</div>' +
     whyHtml(why.do, 'переход') +
     shopModeHtml(card) +
+    shopSpeedHtml(card) +
     shopCutsHtml(card) +
     whyHtml(why.mode, 'режим') +
     '<dl class="shopdata">' +
@@ -2545,6 +2562,19 @@ function shopCardHtml(card, num, total) {
     (card.role === 'turner' ? row('Время', fmtShopTime(card.min), why.time) : '') +
     '</dl></article>'
   );
+}
+
+function shopMetalOptions(metal) {
+  const cur = (metal && metal.id) || (part.settings && part.settings.metal) || 'st45';
+  const ids = FREQUENT_METALS.slice();
+  if (!ids.includes(cur)) ids.unshift(cur);
+  return ids
+    .map((id) => {
+      const m = metalById(id);
+      if (!m) return '';
+      return '<option value="' + escHtml(id) + '"' + (id === cur ? ' selected' : '') + '>' + escHtml(m.mark + ' · σв ' + m.sigma) + '</option>';
+    })
+    .join('');
 }
 
 function paintShop() {
@@ -2572,6 +2602,9 @@ function paintShop() {
     '<div class="shopkicker">' +
     escHtml(head.join(' · ')) +
     '</div>' +
+    '<label class="shopmetal">Металл <select id="shopMetal">' +
+    shopMetalOptions(job.metal) +
+    '</select></label>' +
     '<div class="shoprow"><label>Профессия <select id="shopRole">' +
     SHOP_ROLES.map((r) => '<option value="' + r.id + '"' + (r.id === shopUi.role ? ' selected' : '') + '>' + escHtml(r.name) + '</option>').join('') +
     '</select></label>' +
@@ -2620,6 +2653,12 @@ function mountShop(parent) {
   wrap.id = 'shopRoot';
   parent.appendChild(wrap);
   wrap.addEventListener('change', (e) => {
+    if (e.target.id === 'shopMetal') {
+      haltShopAuto();
+      shopUi.i = 0;
+      pickMetal(e.target.value);
+      return;
+    }
     if (e.target.id !== 'shopRole') return;
     saveShopRole(e.target.value);
     haltShopAuto();
