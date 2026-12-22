@@ -2417,16 +2417,20 @@ function shopModeHtml(card) {
   if (card.n > 0) cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : '' });
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
   else if (card.s > 0) {
+    const feeds = [];
+    for (const cut of card.cuts || []) if (cut.s > 0 && !feeds.includes(cut.s)) feeds.push(cut.s);
+    const mixed = feeds.length > 1;
     cells.push({
       k: 'S, мм/об',
-      v: smartFmt(card.s),
-      sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'продольная',
+      v: mixed ? feeds.map((s) => smartFmt(s)).join(' / ') : smartFmt(card.s),
+      sub: card.manual ? 'вручную' : card.axis === 'x' ? 'поперечная' : mixed ? 'получистовой / чистовой' : 'продольная',
     });
   }
   if (card.t > 0) {
     const face = card.kind === 'face' || card.kind === 'length';
     const tShow = card.phase === 'rough' && card.cuts.length ? card.cuts[0].t : card.t;
-    const tSub = face ? 'с торца' : card.cuts.length > 1 && card.phase === 'finish' ? 'чистовой проход' : 'на сторону';
+    const mixedFinish = card.phase === 'finish' && card.cuts.length > 1;
+    const tSub = face ? 'с торца' : mixedFinish ? 'по таблице проходов' : 'на сторону';
     cells.push({ k: 't, мм', v: smartFmt(tShow), sub: tSub });
   }
   if (card.passes > 0 && card.t + card.pitch > 0) cells.push({ k: 'i', v: String(card.passes), sub: 'проходов' });
@@ -2533,13 +2537,33 @@ function paintShop() {
     (shopUi.role === 'turner' || shopUi.role === 'all'
       ? '<div class="shopclock"><b>' +
         escHtml(fmtShopTime(t.lathe)) +
-        '</b><span>токарь, осн. ' +
+        '</b><span>токарная норма<br>осн. ' +
         escHtml(fmtShopTime(t.cut)) +
-        '<br>всп. ' +
+        ' · всп. ' +
         escHtml(fmtShopTime(t.aux)) +
-        '. Термообработка и правка в эту норму не входят' +
+        '<br>термичка и правка отдельно' +
         '</span></div>'
       : '') +
+    '</div>' +
+    (job.bar && job.bar.budget > 0
+      ? '<div class="shopbudget">Баланс длины: ' +
+        escHtml(smartFmt(job.bar.len)) +
+        ' = ' +
+        escHtml(smartFmt(job.bar.faceT)) +
+        ' торец + ' +
+        escHtml(smartFmt(job.bar.stub)) +
+        ' зажим + ' +
+        (job.bar.centerFace > 0.05 ? escHtml(smartFmt(job.bar.centerFace)) + ' бурт + ' : '') +
+        escHtml(smartFmt(job.bar.partL)) +
+        ' деталь</div>'
+      : '') +
+    '<div class="shoproute">' +
+    escHtml(
+      (job.cards || [])
+        .filter((c, i, arr) => arr.findIndex((x) => x.op === c.op) === i)
+        .map((c) => c.op + ' ' + (c.opTitle || ''))
+        .join(' → ')
+    ) +
     '</div></div>' +
     (card
       ? shopCardHtml(card, shopUi.i + 1, mine.length)
