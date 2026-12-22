@@ -2,7 +2,7 @@
 """Вкладыш микрометра.
 
 Лоток без средней перегородки. Ребрение высотой 5 мм, остальной лоток 1,5 мм.
-Слева внизу, за ребрением, уголок держит скобу. Справа внизу куб держит рукоять.
+Слева внизу, за ребрением, уголок 45° держит скобу. Справа внизу куб держит рукоять.
 Вкладыш отступает от стенки на 2,4 мм, чтобы сесть внутрь скругления дна.
 """
 
@@ -21,10 +21,10 @@ RIB_H = 5.0
 HOLD_H = 8.0
 RIB_COUNT = 7
 RIB_T = 1.6
-CORNER_LEG = 12.0
-CORNER_T = 2.0
-CUBE = 12.0
-HANDLE_R = 4.2
+CORNER_LEG = 42.0
+CUBE = 16.0
+HANDLE_R = 3.4
+SADDLE_DEPTH = 1.6
 
 
 def insert_size():
@@ -68,35 +68,36 @@ def make_insert():
     body = _box(length, width, TRAY_H, 2.0)
 
     # Ребрение слева, вдоль длины. Верх рёбер на 5 мм.
-    rib_span = width - 18.0
-    rib_len = length * 0.38
-    rib_x = -length / 2 + 18.0 + rib_len / 2
+    # Спереди рёбра доходят до угла 45°, сам угол выше и перекрывает их концы.
+    rib_span = width - 16.0
+    rib_len = length * 0.40
+    rib_x = -length / 2 + 6.0 + rib_len / 2
     pitch = rib_span / RIB_COUNT
-    y0 = -rib_span / 2 + pitch / 2 + 2.0
+    rib_y0 = -rib_span / 2 + pitch / 2
     for i in range(RIB_COUNT):
         rib = (
             cq.Workplane("XY")
             .box(rib_len, RIB_T, RIB_H - TRAY_H, centered=(True, True, False))
-            .translate((rib_x, y0 + i * pitch, TRAY_H))
+            .translate((rib_x, rib_y0 + i * pitch, TRAY_H))
         )
         body = body.union(rib)
 
-    # Уголок слева внизу, у края ребрения: держит скобу микрометра.
-    corner_x = -length / 2 + 3.0 + CORNER_LEG / 2
-    corner_y = -width / 2 + 3.0 + CORNER_LEG / 2
-    left_wall = (
+    # Угол 45° слева внизу, за ребрением: держит скобу микрометра.
+    leg = min(CORNER_LEG, width - 10.0, length * 0.32)
+    x0 = -length / 2 + 2.0
+    y0 = -width / 2 + 2.0
+    corner = (
         cq.Workplane("XY")
-        .box(CORNER_T, CORNER_LEG, HOLD_H - TRAY_H, centered=(True, True, False))
-        .translate((corner_x - CORNER_LEG / 2 + CORNER_T / 2, corner_y, TRAY_H))
+        .moveTo(x0, y0)
+        .lineTo(x0 + leg, y0)
+        .lineTo(x0, y0 + leg)
+        .close()
+        .extrude(HOLD_H - TRAY_H)
+        .translate((0, 0, TRAY_H))
     )
-    front_wall = (
-        cq.Workplane("XY")
-        .box(CORNER_LEG, CORNER_T, HOLD_H - TRAY_H, centered=(True, True, False))
-        .translate((corner_x, corner_y - CORNER_LEG / 2 + CORNER_T / 2, TRAY_H))
-    )
-    body = body.union(left_wall).union(front_wall)
+    body = body.union(corner)
 
-    # Куб справа внизу с ложем под рукоять.
+    # Куб справа внизу. Сверху неглубокое ложе под рукоять, грани куба остаются.
     cube_x = length / 2 - 3.0 - CUBE / 2
     cube_y = -width / 2 + 3.0 + CUBE / 2
     cube = (
@@ -107,7 +108,7 @@ def make_insert():
     saddle = (
         cq.Workplane("YZ")
         .workplane(offset=cube_x - CUBE / 2 - 0.2)
-        .center(cube_y, TRAY_H + (HOLD_H - TRAY_H))
+        .center(cube_y, HOLD_H - SADDLE_DEPTH + HANDLE_R)
         .circle(HANDLE_R)
         .extrude(CUBE + 0.4)
     )
