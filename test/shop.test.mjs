@@ -342,7 +342,7 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   assert.match(faceLen.line, /56 мм/);
   assert.match(faceLen.line, /справочн/);
   const clamp = cards.find((c) => c.kind === 'clamp');
-  assert.match(clamp.line, /Вылет для подрезки и центровки 30 мм/);
+  assert.match(clamp.line, /Торец зажать вплотную к кулачкам, вылет для подрезки и центровки 6 мм/);
   const all = shopJob(p, 'all').mine;
   assert.ok(all.some((c) => c.op === '005'));
   assert.ok(all.some((c) => c.op === '015'));

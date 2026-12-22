@@ -13,7 +13,7 @@ const FINISH_T_NECK = 0.2;
 const FINISH_S_SEMI = 0.1;
 const SHOULDER_ALLOW = 0.5;
 const STUB_MIN = 4;
-const FACE_HANG = 30;
+const FACE_HANG = 6;
 // Биение черновых поверхностей перед чистовой установкой, мм.
 const REMOUNT_RUNOUT = 0.1;
 const BACKLASH =
@@ -347,7 +347,7 @@ function centerCard(ctx, second) {
 
 function mountFirst(ctx) {
   const { bar, metal } = ctx;
-  const hang = bar.len > FACE_HANG + 8 ? FACE_HANG : Math.max(8, r2(bar.len * 0.35));
+  const hang = bar.len > FACE_HANG + 8 ? FACE_HANG : Math.max(4, r2(bar.len * 0.2));
   const grip = Math.min(IZH_JAW_MM, Math.max(8, r2(bar.len - hang)));
   const big = dia(Math.max(...ctx.steps.map((s) => s.d || 0)));
   addCard(ctx, {
@@ -358,9 +358,9 @@ function mountFirst(ctx) {
     line:
       'Закрепить пруток в трёхкулачковом самоцентрирующем патроне на длине ' +
       smartFmt(grip) +
-      ' мм. Вылет для подрезки и центровки ' +
+      ' мм. Торец зажать вплотную к кулачкам, вылет для подрезки и центровки ' +
       smartFmt(hang) +
-      ' мм: на изношенном патроне длинный вылет даёт бочку на торце и уводит центр.' +
+      ' мм: резцу хватает места пройти торец, а длинный вылет на изношенном патроне даёт бочку и уводит центр.' +
       WORN_JAWS +
       ' Остаток прутка пропустить в отверстие шпинделя.',
     tool: 'патрон трёхкулачковый, ключ',
