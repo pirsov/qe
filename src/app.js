@@ -23,6 +23,7 @@ import {
   raShort,
   putFillet,
   filletShoulderIndex,
+  cutCenter,
 } from './model.js';
 import {
   METAL_GROUPS,
@@ -1000,7 +1001,7 @@ function renderChrome(solved) {
       extra('thfam', fam.name, !!(th && th.family === fam.id), { family: fam.id });
     }
     extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('center', 'задний центр', cutCenter(part));
   } else {
     if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
       extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
@@ -1010,7 +1011,7 @@ function renderChrome(solved) {
       extra('hole', 'отверстие', !!part.hole);
     }
     extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('center', 'задний центр', cutCenter(part));
   }
   fillThreadPicker();
 
@@ -2469,11 +2470,11 @@ function shopModeHtml(card) {
     cells.push({
       k: 't, мм',
       v: smartFmt(allow),
-      sub: turn ? '(D − d) / 2' : card.kind === 'drill' ? 'D / 2' : 'на сторону',
+      sub: turn ? '(D − d) / 2' : card.kind === 'drill' ? 'D / 2' : card.kind === 'face' || card.kind === 'length' ? 'по оси' : 'на сторону',
     });
   }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
-  else if (card.s > 0) {
+  else if (card.s > 0 && card.kind !== 'center') {
     cells.push({
       k: 'S, мм/об',
       v: smartFmt(card.s),
@@ -2513,7 +2514,12 @@ function shopSpeedHtml(card) {
   }
   line += 'На станке ' + smartFmt(card.vc) + ' м/мин. Назначено V ' + smartFmt(card.vcAim) + ' м/мин для ' + name;
   if (card.maxed) line += '. 2000 об/мин — предел станка, выше скорость не получить';
-  if (card.s > 0 && card.n > 0) line += '. Минутная подача ' + smartFmt(Math.round(card.s * card.n)) + ' мм/мин';
+  if (card.maxed && card.cuts && card.cuts.length) {
+    const dEnd = card.cuts[card.cuts.length - 1].to;
+    const vEnd = Math.round((Math.PI * dEnd * card.n) / 1000);
+    if (dEnd > 0 && Math.abs(vEnd - card.vc) > 1) line += '. На Ø' + smartFmt(dEnd) + ' скорость ' + smartFmt(vEnd) + ' м/мин';
+  }
+  if (card.kind !== 'center' && card.s > 0 && card.n > 0) line += '. Минутная подача ' + smartFmt(Math.round(card.s * card.n)) + ' мм/мин';
   return '<div class="shopspeed">' + escHtml(line) + '.</div>';
 }
 

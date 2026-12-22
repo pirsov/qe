@@ -433,7 +433,8 @@ export function latheMode(spec) {
       info.ra = ra;
     } else {
       // Черновая: весь припуск за один проход, если позволяют жёсткость и мощность (Бергер, § 83; Зайцев, «Общие указания»).
-      t = Math.min(stock, spec.tMax > 0 ? spec.tMax : 3);
+      // Черновой проход 1,5–2,5 мм, если припуск больше. Весь припуск за один проход — только если он не больше 2,5 мм.
+      t = Math.min(stock, spec.tMax > 0 ? Math.min(spec.tMax, 2.5) : 2.5);
       // Остаток меньше 0,5 мм снимают вместе с предыдущим проходом: тонкий слой твёрдый сплав не режет.
       if (stock - t > 0.01 && stock - t < 0.5 && stock <= (spec.tMax || 3) + 0.5) t = stock;
       t = cutR1(t);
@@ -505,13 +506,17 @@ export function latheMode(spec) {
       info.limit.push('мощность');
       const vFloor = grade === 'Т15К6' || grade === 'ВК8' ? 100 : 25;
       const tFloorP = finish ? 0.2 : 0.8;
+      // Черновая: сначала снижают подачу до 0,2 мм/об, глубину держат не ниже 1,5 мм, пока припуск это позволяет.
+      const tKeep = !finish && stock >= 1.5 ? 1.5 : tFloorP;
+      const sFloorP = finish ? 0.1 : 0.2;
       for (let guard = 0; guard < 40 && over(p.n, s, t); guard++) {
         if (p.n > IZH_N[0] && vc(stepDown(p.n)) >= vFloor && over(p.n, s, t)) {
           p = { ...p, n: stepDown(p.n) };
           continue;
         }
-        if (t > tFloorP) t = Math.max(tFloorP, cutR1(t - 0.1));
-        else if (s > 0.1) s = feedDown(IZH_SZ, s - 1e-6);
+        if (!finish && t + 1e-9 >= tKeep && s > sFloorP + 1e-9) s = feedDown(IZH_SZ, s - 1e-6);
+        else if (t > tFloorP) t = Math.max(tFloorP, cutR1(t - 0.1));
+        else if (s > sFloorP) s = feedDown(IZH_SZ, s - 1e-6);
         else break;
         got = speedOf();
         v = got.v;
@@ -605,7 +610,10 @@ export function latheMode(spec) {
     s = feedDown(IZH_SZ, st);
     info.speed = { v, base: 'табл. 98 (центрование комбинированным сверлом)', corr: [] };
     const p = cutPickN(v, d);
-    return { ...out, n: p.n, s, t: 0, maxed: p.maxed, vc: cutR1((Math.PI * d * p.n) / 1000), vcAim: v, info };
+    // Пиноль подают вручную. Выше 1000 об/мин равномерную подачу рукой не удержать.
+    let n = p.n;
+    while (n > 1000) n = stepDown(n);
+    return { ...out, n, s: 0, t: 0, maxed: false, vc: cutR1((Math.PI * d * n) / 1000), vcAim: v, info };
   }
   if (kind === 'drill') {
     // Табл. 78: подача и скорость для быстрорежущего сверла; на токарном станке подача пиноли ручная — нижняя часть диапазона.

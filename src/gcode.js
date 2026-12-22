@@ -2,7 +2,7 @@
 // X — диаметр. В профиль попадает середина поля допуска, не край номинала.
 // Справочный наибольший диаметр вдоль оси не точится.
 
-import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut, raWill } from './model.js';
+import { solve, toUm, fromUm, smartFmt, stepOrder, grooveSpan, resolveCut, raWill, cutCenter } from './model.js';
 import { threadGeom, threadSpan, threadLabel } from './threads.js';
 import { ensureTech, turningOpNos } from './route.js';
 
@@ -28,12 +28,12 @@ function gcNote(s) {
 
 function gcSafeX(stockD, part) {
   const d = Number(stockD) > 0 ? Number(stockD) : 20;
-  const center = !!(part && part.settings && part.settings.backCenter);
+  const center = cutCenter(part);
   return Math.max(d + 50, center ? 180 : 160);
 }
 
 function gcClearZ(part) {
-  return part && part.settings && part.settings.backCenter ? 2 : 5;
+  return cutCenter(part) ? 2 : 5;
 }
 
 function gcChuckZ(zFar, zFrom) {
@@ -153,7 +153,7 @@ function emitThreads(lines, part, solved, cut, approach) {
   const steps = part.steps || [];
   const zmap = stepZMap(part, solved);
   const chuckRight = part.settings && part.settings.chuck === 'right';
-  const backC = !!(part.settings && part.settings.backCenter);
+  const backC = cutCenter(part);
   const sx = gcSafeX(approach, part);
   let toolOn = false;
   for (let i = 0; i < steps.length; i++) {
@@ -321,7 +321,7 @@ export function finishMoves(part, solved, opt) {
 
   const first = placed[0];
   if (!first) return { moves: [], note: 'Контур не собран.' };
-  const backC = !!(part.settings && part.settings.backCenter);
+  const backC = cutCenter(part);
   const firstLen = Math.abs(first.zFar - first.zNear);
   const zFace =
     forCycle && backC ? -Math.min(CENTER_GAP, Math.max(0.8, firstLen * 0.05)) : 0;
@@ -523,7 +523,7 @@ export function gcodeHazards(part) {
       text: 'В контуре карман — G71 тип I не строю, иначе резец врежется на обратном ходе.',
     });
   }
-  if (part.settings && part.settings.backCenter && part.hole && part.hole.d > 0) {
+  if (cutCenter(part) && part.hole && part.hole.d > 0) {
     const chuckRight = part.settings.chuck === 'right';
     const freeFrom = chuckRight ? 'left' : 'right';
     if (part.hole.from !== freeFrom) {
@@ -554,14 +554,14 @@ export function gcodeHazards(part) {
       text: 'Паз не в G71: после чистовой отдельный G75 канавочным T0404, обороты G97.',
     });
   }
-  if (part.settings && part.settings.backCenter) {
+  if (cutCenter(part)) {
     out.push({
       level: 'warn',
       code: 'gc-center-od',
       text: 'С задним центром контур не доходит до торца — иначе резец в конус центра.',
     });
   }
-  if (part.hole && part.hole.d > 0 && !(part.settings && part.settings.backCenter)) {
+  if (part.hole && part.hole.d > 0 && !cutCenter(part)) {
     out.push({
       level: 'warn',
       code: 'gc-hole-drill',
@@ -617,7 +617,7 @@ export function buildGcode(part) {
     lines.push('(уступ держать Z' + g(-rest.lenLimits.mid) + ' от торца, это середина остатка)');
   }
   for (const c of prof.comments || []) lines.push('(' + c + ')');
-  if (part.settings && part.settings.backCenter) {
+  if (cutCenter(part)) {
     lines.push('(задний центр: подрезку в этой УП не делаю — сначала торец и центровочное, потом центр)');
   }
 
@@ -700,6 +700,12 @@ export function buildGcode(part) {
     const nShow = cut.smax ? Math.min(n, cut.smax) : n;
     lines.push('(если нет G96: около S' + nShow + ' на Ø' + smartFmt(dMin) + ')');
   }
+  if (dMin > 0) {
+    const vIzh = Math.round((Math.PI * dMin * 2000) / 1000);
+    if (vIzh + 1 < vc) {
+      lines.push('(1И611П: предел 2000 об/мин, на Ø' + smartFmt(dMin) + ' скорость не выше ' + vIzh + ' м/мин, не ' + vc + ')');
+    }
+  }
   if (vcClamp + 10 < vc) {
     lines.push(
       '(G50 S' +
@@ -722,7 +728,7 @@ export function buildGcode(part) {
     lines.push('M08');
   }
 
-  if (part.settings && part.settings.backCenter) {
+  if (cutCenter(part)) {
     lines.push('(подрезку торца сделай до заднего центра; в этой УП не подрезаю)');
   } else {
     lines.push('(торец, подача 0,08–0,15 по нормативу подрезки)');
@@ -771,7 +777,7 @@ export function buildGcode(part) {
     part.hole &&
     part.hole.d != null &&
     Number.isFinite(Number(part.hole.d)) &&
-    !(part.settings && part.settings.backCenter);
+    !cutCenter(part);
   if (holeOk) {
     const holeBandMid = (() => {
       const es = part.hole.tol ? part.hole.tol.es || 0 : 0;
@@ -813,7 +819,7 @@ export function buildGcode(part) {
         gcRapidX(lines, sx);
       }
     }
-  } else if (part.hole && part.hole.d > 0 && part.settings && part.settings.backCenter) {
+  } else if (part.hole && part.hole.d > 0 && cutCenter(part)) {
     lines.push('(расточку с задним центром не пишу — столкновение)');
   }
 

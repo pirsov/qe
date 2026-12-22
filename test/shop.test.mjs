@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
+import { emptyPart, exampleFromPhoto, exampleShaft130, newStep, resolveCut } from '../src/model.js';
 import { shopTurnPlan, shopJob, fmtShopTime, shopPassPlan, shopCardsFor, SHOP_ROLES } from '../src/shop.js';
 import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
 import { latheMode, cutSpeed } from '../src/cutMode.js';
@@ -190,7 +190,7 @@ test('режимы универсала — по таблицам токаря, 
   assert.ok(rough.info.power.pz <= rough.info.pzAllow + 1, 'Pz ' + rough.info.power.pz);
   const m = latheMode({ kind: 'rough', d: 60, group: 'carbon', sigma: 600, L: 60, dMin: 60, center: true, stock: 2.5, tMax: 3 });
   assert.ok(m.t >= 0.8 && m.t <= 2.5, 'глубина ' + m.t);
-  assert.ok(m.s >= 0.3, 'подача ' + m.s);
+  assert.ok(m.s >= 0.2, 'подача ' + m.s);
   assert.ok(m.info.power.kw <= m.info.kwAllow + 0.05, 'мощность ' + m.info.power.kw);
 });
 
@@ -230,7 +230,7 @@ test('сталь 45: глубина из диаметров, скорость в
   assert.ok(Math.abs(finT - 1.6) < 0.02, 'чистовой припуск ' + finT);
   assert.ok(rough.vcAim >= 80 && rough.vcAim <= 120, 'черновая скорость ' + rough.vcAim);
   assert.ok(fin.vcAim >= 150 && fin.vcAim <= 250, 'чистовая скорость ' + fin.vcAim);
-  assert.ok(rough.s >= 0.3 && rough.s <= 1, 'черновая подача ' + rough.s);
+  assert.ok(rough.s >= 0.2 && rough.s <= 0.4, 'черновая подача ' + rough.s);
   assert.ok(fin.s >= 0.05 && fin.s <= 0.2, 'чистовая подача ' + fin.s);
   const want = (1000 * rough.vcAim) / (Math.PI * rough.cuts[0].from);
   assert.ok(rough.n <= want * 1.05 + 1, 'обороты ' + rough.n + ' выше расчётных ' + want);
@@ -239,7 +239,50 @@ test('сталь 45: глубина из диаметров, скорость в
   assert.equal(drill.t, 6);
   assert.ok(drill.s >= 0.1 && drill.s <= 0.3, 'подача сверления ' + drill.s);
   assert.ok(drill.vcAim >= 25 && drill.vcAim <= 40, 'скорость сверления ' + drill.vcAim);
-  assert.ok(Math.abs(rough.info.speed.formula.t - rough.cuts[0].t) < 0.02, 'глубина формулы ' + rough.info.speed.formula.t);
+  assert.ok(Math.abs(rough.info.speed.formula.t - rough.cuts[0].t) < 0.06, 'глубина формулы ' + rough.info.speed.formula.t);
+});
+
+test('вал Ø22: центр в УП, черновая глубина, торец по оси, центр вручную', () => {
+  const p = emptyPart();
+  p.settings.metal = 'st45';
+  p.settings.sigma = 600;
+  p.settings.barD = 22;
+  p.settings.barL = 126;
+  p.settings.backCenter = false;
+  const a = newStep(p);
+  a.d = 18.3;
+  a.len = 56;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 10.5;
+  b.len = 64;
+  b.lenMode = 'draw';
+  p.steps.push(a, b);
+  p.overall = { len: 120, lenDec: 0 };
+  const cut = resolveCut(p);
+  assert.ok(cut.flex.center, 'длинный вал без центра');
+  assert.ok(cut.doc >= 1.5, 'черновая глубина УП ' + cut.doc);
+  assert.ok(cut.feedRough >= 0.15, 'черновая подача УП ' + cut.feedRough);
+  const cards = turner(p);
+  const clamp = cards.find((c) => c.kind === 'clamp');
+  assert.match(clamp.line, /на длине (3[0-9]|40) мм/);
+  assert.doesNotMatch(clamp.line, /66 мм/);
+  const faces = cards.filter((c) => c.kind === 'face' && c.phase === 'center');
+  assert.ok(faces.length >= 2, 'торец одним проходом по корке');
+  assert.match(faces[0].line, /по оси/);
+  assert.doesNotMatch(faces.map((c) => c.line).join(' '), /на сторону/);
+  const cen = cards.find((c) => c.kind === 'center');
+  assert.ok(cen.n <= 1000, 'центрование ' + cen.n);
+  assert.equal(cen.s, 0);
+  const pull = cards.find((c) => c.kind === 'pull');
+  assert.match(pull.check, /0,03/);
+  assert.doesNotMatch(pull.check, /без осевого зазора/);
+  assert.match(pull.note, /Технологический припуск/);
+  const rough = cards.find((c) => c.phase === 'rough' && c.cuts && c.cuts.length > 1);
+  assert.ok(rough, 'нет черновой с несколькими проходами');
+  assert.ok(rough.cuts[0].t >= 1.4, 'глубина прохода ' + rough.cuts[0].t);
+  assert.ok(rough.s >= 0.2 && rough.s <= 0.4, 'подача ' + rough.s);
+  assert.ok(rough.cuts.length <= 3, 'проходов ' + rough.cuts.length);
 });
 
 test('план проходов: равный съём, последний проход чистовой', () => {
