@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
 import { shopTurnPlan, shopJob, fmtShopTime, shopPassPlan, shopCardsFor, SHOP_ROLES } from '../src/shop.js';
-import { izhPickN, izhPickS, izhPickMode, IZH_N } from '../src/izh.js';
+import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
+import { latheMode, cutSpeed } from '../src/cutMode.js';
 
 function shaft130() {
   const p = exampleShaft130();
@@ -169,8 +170,27 @@ test('паспорт Иж 1И611П: обороты и подачи из ряда
   assert.equal(izhPickN(150, 5).maxed, true);
   assert.equal(izhPickS(0.18, 'z', false).s, 0.16);
   assert.equal(izhPickS(0.05, 'z', true).s, 0.05);
-  assert.equal(izhPickMode({ vc: 150, doc: 1.2 }, 40, 'finish').n, 1250);
   for (const c of turner(shaft130()).filter((x) => x.n > 0)) assert.ok(IZH_N.includes(c.n), c.title);
+});
+
+test('режимы универсала — по таблицам токаря, а не по формуле УП', () => {
+  // Табл. 53: сталь σв 70–80, t 3, S 0,3 → 198 м/мин при φ 45°. Сталь 45 (60 кгс) — поправка 1,15, φ 90° — 0,81.
+  const v = cutSpeed({ group: 'carbon', sigma: 600, grade: 'Т15К6', t: 3, s: 0.3, phi: 90 });
+  assert.ok(Math.abs(v.v - 198 * 1.15 * 0.81) < 1, 'v ' + v.v);
+  const cards = turner(shaft130());
+  const rough = cards.find((c) => c.title === 'Точить Ø13,2 начерно');
+  assert.ok(rough.s >= 0.2, 'черновая подача ' + rough.s);
+  assert.ok(rough.t >= 0.8, 'черновая глубина ' + rough.t);
+  assert.ok(rough.why.mode.join(' ').includes('табл.'));
+  const fin = cards.find((c) => c.title === 'Точить Ø10 начисто');
+  assert.ok(fin.s >= 0.05 && fin.s <= 0.1, 'чистовая подача ' + fin.s);
+  assert.ok(fin.t >= 0.25 && fin.t <= 0.4, 'чистовая глубина ' + fin.t);
+  // Мощность 3 кВт: сила на черновой не выше момента шпинделя.
+  assert.ok(rough.info.power.pz <= rough.info.pzAllow + 1, 'Pz ' + rough.info.power.pz);
+  const m = latheMode({ kind: 'rough', d: 60, group: 'carbon', sigma: 600, L: 60, dMin: 60, center: true, stock: 2.5, tMax: 3 });
+  assert.ok(m.t >= 0.8 && m.t <= 2.5, 'глубина ' + m.t);
+  assert.ok(m.s >= 0.3, 'подача ' + m.s);
+  assert.ok(m.info.power.kw <= m.info.kwAllow + 0.05, 'мощность ' + m.info.power.kw);
 });
 
 test('план проходов: равный съём, последний проход чистовой', () => {

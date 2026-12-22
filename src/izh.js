@@ -13,7 +13,7 @@ export const IZH_SZ = [
   0.4, 0.5, 0.6, 0.8, 1, 1.25, 1.6, 2, 3,
 ];
 
-const THREAD_N_MAX = 200;
+export const THREAD_N_MAX = 200;
 
 export const IZH_SX = IZH_SZ.map((s) => Math.round(s * 500) / 1000);
 
