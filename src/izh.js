@@ -6,6 +6,11 @@ export const IZH_NAME = 'Иж 1И611П';
 export const IZH_SMAX = 2000;
 export const IZH_XMAX = 240;
 export const IZH_JAW_MM = 28;
+// Рабочие пределы изношенного универсала: паспортные 2000 об/мин оставляют подшипники и патрон.
+export const IZH_N_WORN_ROUGH = 1000;
+export const IZH_N_WORN_FINISH = 1250;
+export const IZH_N_WORN_NECK = 1600;
+export const IZH_N_WORN_FACE = 1000;
 
 export const IZH_N = [
   20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
@@ -18,6 +23,14 @@ export const IZH_SZ = [
 ];
 
 const THREAD_N_MAX = 200;
+
+function wornSpeedCap(kind, d) {
+  if (kind === 'rough') return IZH_N_WORN_ROUGH;
+  if (kind === 'finish' || kind === 'chamfer') return d > 0 && d < 14 ? IZH_N_WORN_NECK : IZH_N_WORN_FINISH;
+  if (kind === 'face' || kind === 'faceRough') return IZH_N_WORN_FACE;
+  if (kind === 'groove') return 800;
+  return 0;
+}
 
 export const IZH_SX = IZH_SZ.map((s) => Math.round(s * 500) / 1000);
 
@@ -112,8 +125,8 @@ export function izhPickMode(cut, d, kind) {
   if (thread && nPick && nPick.n > THREAD_N_MAX) nPick = { ...nPick, n: THREAD_N_MAX, maxed: false };
   // Центровка: тонкое сверло, 800–1000 об/мин.
   if (center && nPick && nPick.n > 1000) nPick = { ...nPick, n: 1000, maxed: nPick.want > 1000 };
-  // Подрезка Ø20+ по корке: 2000 об/мин для Т15К6 много, держать 1250.
-  if ((face || faceRough) && nPick && d >= 18 && nPick.n > 1250) nPick = { ...nPick, n: 1250, maxed: true };
+  const wornCap = wornSpeedCap(kind, d);
+  if (nPick && wornCap && nPick.n > wornCap) nPick = { ...nPick, n: wornCap, maxed: true };
   if (!nPick) {
     return { n: 0, s: 0, t: 0, axis: 'z', pitch: 0, maxed: false, vc: 0, kind: kind || '' };
   }
@@ -122,8 +135,8 @@ export function izhPickMode(cut, d, kind) {
   let axis = 'z';
   let cap = false;
   if (faceRough) {
-    t = 2;
-    sWant = 0.2;
+    t = 1.5;
+    sWant = 0.16;
     axis = 'x';
     cap = true;
   } else if (face) {
@@ -133,7 +146,7 @@ export function izhPickMode(cut, d, kind) {
     cap = true;
   } else if (finish) {
     t = cut.doc >= 0.45 ? 0.3 : Math.max(0.2, cut.doc);
-    sWant = cut.feedFinish || 0.05;
+    sWant = Math.min(cut.feedFinish || 0.05, 0.05);
     cap = true;
   } else if (groove) {
     t = 0;
@@ -152,7 +165,8 @@ export function izhPickMode(cut, d, kind) {
     sWant = Math.max(0.08, Math.min(0.2, (cut.feedRough || 0.16) * 0.7));
     cap = true;
   } else if (rough) {
-    sWant = cut.feedRough || 0.16;
+    t = 1.5;
+    sWant = Math.max(0.2, cut.feedRough || 0.2);
   }
   let s = 0;
   const pitch = cut.pitch > 0 ? cut.pitch : 0;

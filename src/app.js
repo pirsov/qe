@@ -2414,7 +2414,13 @@ function saveShopRole(id) {
 
 function shopModeHtml(card) {
   const cells = [];
-  if (card.n > 0) cells.push({ k: 'n, об/мин', v: smartFmt(card.n), sub: card.maxed ? 'предел станка' : '' });
+  if (card.n > 0) {
+    cells.push({
+      k: 'n, об/мин',
+      v: smartFmt(card.n),
+      sub: card.maxed ? (card.n >= 2000 ? 'предел станка' : 'предел изношенного станка') : '',
+    });
+  }
   if (card.kind === 'thread') cells.push({ k: 'шаг, мм', v: smartFmt(card.pitch), sub: 'ходовой винт' });
   else if (card.s > 0) {
     const feeds = [];
@@ -2545,6 +2551,9 @@ function paintShop() {
         '</span></div>'
       : '') +
     '</div>' +
+    (shopUi.role === 'turner' || shopUi.role === 'all'
+      ? '<div class="shopbudget">Режимы для изношенного 1И611П: рабочие обороты ниже паспорта 2000.</div>'
+      : '') +
     (job.bar && job.bar.budget > 0
       ? '<div class="shopbudget">Баланс длины: ' +
         escHtml(smartFmt(job.bar.len)) +
