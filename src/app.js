@@ -1643,6 +1643,11 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'runstart') {
+    if (!simPlayer) resetSim();
+    if (!simPlayer || !simPlayer.plan || !simPlayer.plan.ok) {
+      paintRun();
+      return;
+    }
     toggleSim();
     paintRun();
     return;
@@ -2081,11 +2086,16 @@ function paintRunReadout() {
   xEl.textContent = x.toFixed(3).replace('.', ',');
   document.getElementById('runZ').textContent = z.toFixed(3).replace('.', ',');
   const state = document.getElementById('runState');
+  const ready = !!(simPlayer && simPlayer.plan && simPlayer.plan.ok);
+  const idle = ready && !simPlayer.playing && !simPlayer.done && simPlayer.i === 0 && !(simPlayer.t > 0);
   if (state) {
-    state.textContent = !simPlayer ? 'ГОТОВ' : simPlayer.playing ? 'ХОД' : simPlayer.done ? 'ГОТОВО' : 'ПАУЗА';
+    state.textContent = !ready ? 'НЕТ КОНТУРА' : simPlayer.playing ? 'ХОД' : simPlayer.done ? 'ГОТОВО' : idle ? 'ГОТОВ' : 'ПАУЗА';
   }
   const go = document.getElementById('runStart');
-  if (go) go.textContent = simPlayer && simPlayer.playing ? 'Пауза' : 'Пуск';
+  if (go) {
+    go.textContent = simPlayer && simPlayer.playing ? 'Пауза' : 'Пуск';
+    go.disabled = !ready;
+  }
 }
 
 function paintRun() {
@@ -2102,7 +2112,10 @@ function paintRun() {
   document.getElementById('runS').textContent = card && card.s > 0 ? smartFmt(card.s) : '—';
   document.getElementById('runT').textContent = card && card.t > 0 ? smartFmt(card.t) : '—';
   const line = document.getElementById('runLine');
-  if (line) line.textContent = card ? card.line : 'Ввести диаметры и длины ступеней.';
+  if (line) {
+    if (simPlayer && simPlayer.plan && !simPlayer.plan.ok) line.textContent = simPlayer.plan.note || 'Сначала наберите деталь на вкладке Деталь.';
+    else line.textContent = card ? card.line : 'Сначала наберите деталь на вкладке Деталь.';
+  }
   paintRunReadout();
   paintSim();
 }
