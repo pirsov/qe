@@ -140,6 +140,43 @@ test('Точить: мелкий в списке первым — всё рав�
   assert.match(hold.line, /Переложи|тонкий в кулачках/);
 });
 
+test('Ø18,3 с полем 0,14 всё равно крупный первым, не с хвоста', () => {
+  const p = emptyPart();
+  p.settings.cutMode = 'auto';
+  p.settings.metal = 'st45';
+  p.settings.backCenter = true;
+  p.settings.chuck = 'left';
+  const a = newStep(p);
+  a.d = 18.3;
+  a.dDec = 1;
+  a.tol = { es: 0, ei: -0.14, dec: 2 };
+  a.lenMode = 'rest';
+  const b = newStep(p);
+  b.d = 10.5;
+  b.dDec = 1;
+  b.tol = { es: 0, ei: -0.1, dec: 1 };
+  b.len = 85;
+  b.lenMode = 'draw';
+  b.lenComputed = true;
+  p.steps.push(a, b);
+  p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 } };
+  const cards = shopTurnPlan(p);
+  const hold = cards.find((c) => c.kind === 'hold');
+  assert.ok(hold);
+  assert.match(hold.title, /Не перехватывай/);
+  assert.match(hold.size, /Ø18,3/);
+  const fat = cards.find((c) => c.kind === 'turn' && /18/.test(c.size) && /держи/.test(c.line));
+  const neck = cards.find((c) => c.kind === 'turn' && /10/.test(c.size) && /держи/.test(c.line));
+  assert.ok(fat);
+  assert.ok(neck);
+  assert.match(fat.hint, /Не перехватывай/);
+  assert.doesNotMatch(fat.hint, /проточить с хвоста/);
+  assert.match(neck.hint, /не зажимай/);
+  const turns = cards.filter((c) => c.kind === 'turn' && /держи/.test(c.line));
+  assert.ok(cards.indexOf(fat) < cards.indexOf(neck));
+  assert.ok(turns.length >= 2);
+});
+
 test('нержавейка без термо — точить в размер, без стой', () => {
   const p = exampleFromPhoto();
   p.settings.metal = '12x18';

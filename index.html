@@ -5463,7 +5463,7 @@ function emitTurns(cards, part, solved, analysis, rough, cut, bar) {
           size: 'Ø' + smartFmt(shown),
           line,
           hint:
-            dMax > 0 && nom >= dMax - 0.05
+            s.d > 0 && s.d >= dMax - 0.05
               ? 'сначала крупный Ø. Не перехватывай, бабка на месте'
               : 'проточить с хвоста. За тонкую шейку не зажимай — уведёт',
           stepIndex: i,
