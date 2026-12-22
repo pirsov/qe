@@ -994,10 +994,17 @@ function render() {
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
+  if (tab === 'part') paintSub();
   if (tab === 'part' && (sub === 'step' || sub === 'common') && canvas && canvas.clientWidth) {
     canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
+    requestAnimationFrame(() => {
+      if (tab !== 'part' || (sub !== 'step' && sub !== 'common')) return;
+      const again = document.getElementById('sketch');
+      if (again && again.clientWidth) {
+        again._hits = drawPart(again, part, last, entry, spanUi.on ? spanUi : null);
+      }
+    });
   }
-  if (tab === 'part') paintSub();
   if (sheet) showSheet();
   save();
 }

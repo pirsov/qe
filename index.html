@@ -58,8 +58,8 @@
     white-space: nowrap;
   }
   #paper {
-    flex: 1 1 168px;
-    min-height: 128px;
+    flex: 1 1 172px;
+    min-height: 172px;
     margin: 0 8px;
     border-radius: 14px;
     position: relative;
@@ -67,16 +67,23 @@
     background: #f3efe4;
   }
   #sketch { width: 100%; height: 100%; display: block; touch-action: manipulation; }
-  #stepbar, #fields, #toggles, #extras, #threadNom, #threadPitch {
+  #stepbar {
     display: flex;
-    gap: 4px;
+    gap: 6px;
     overflow-x: auto;
     flex: 0 0 auto;
-    padding: 4px 8px 0;
+    padding: 6px 8px 0;
     -webkit-overflow-scrolling: touch;
   }
-  #stepbar::-webkit-scrollbar, #fields::-webkit-scrollbar, #toggles::-webkit-scrollbar, #extras::-webkit-scrollbar,
-  #threadNom::-webkit-scrollbar, #threadPitch::-webkit-scrollbar { display: none; }
+  #fields, #toggles, #extras, #threadNom, #threadPitch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    overflow: visible;
+    flex: 0 0 auto;
+    padding: 6px 8px 0;
+  }
+  #stepbar::-webkit-scrollbar { display: none; }
   #threadNom[hidden], #threadPitch[hidden] { display: none !important; }
   .stepchip {
     flex: 0 0 auto;
@@ -142,7 +149,7 @@
     padding: 4px 8px 0;
   }
   .key {
-    height: clamp(34px, 5.5vh, 50px);
+    height: 36px;
     background: var(--panel2);
     color: var(--txt);
     border: none;
@@ -220,6 +227,14 @@
     display: flex;
     flex-direction: column;
   }
+  #partScroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 4px;
+  }
   #partView[hidden], #sheet[hidden], #subpane[hidden] { display: none !important; }
   #partView.plain #paper,
   #partView.plain #stepbar,
@@ -230,11 +245,12 @@
   #partView.plain #threadNom,
   #partView.plain #threadPitch,
   #partView.plain #keypad { display: none; }
+  #partView.plain #partScroll { overflow: hidden; }
   #subpane {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
-    padding: 6px 12px 12px;
+    padding: 8px 12px 20px;
   }
   #sheet {
     flex: 1 1 auto;
@@ -291,7 +307,7 @@
   #runRoot #simBox { height: 148px; min-height: 132px; }
   #runRoot .shopnav {
     position: static;
-    margin: 0;
+    margin: 12px 0 0;
     padding: 8px 0 4px;
   }
   #sheetHead:not(:has(#sheetAction:not([hidden]))) { display: none; }
@@ -713,6 +729,7 @@
     <button type="button" data-tab="gost">Чертёж</button>
   </nav>
   <div id="partView">
+  <div id="partScroll">
   <div id="paper">
     <canvas id="sketch"></canvas>
   </div>
@@ -727,6 +744,8 @@
   <div id="extras"></div>
   <div id="threadNom" hidden></div>
   <div id="threadPitch" hidden></div>
+  <div id="subpane" hidden></div>
+  </div>
   <div id="keypad">
     <button type="button" class="key" data-k="7">7</button>
     <button type="button" class="key" data-k="8">8</button>
@@ -744,7 +763,6 @@
     <button type="button" class="key" data-k=",">,</button>
     <button type="button" class="key go" data-k="ok">Готово</button>
   </div>
-  <div id="subpane" hidden></div>
   <nav id="subtabs">
     <button type="button" data-sub="step" class="on">Ступень</button>
     <button type="button" data-sub="common">Общая</button>
@@ -13788,10 +13806,17 @@ function render() {
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
+  if (tab === 'part') paintSub();
   if (tab === 'part' && (sub === 'step' || sub === 'common') && canvas && canvas.clientWidth) {
     canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
+    requestAnimationFrame(() => {
+      if (tab !== 'part' || (sub !== 'step' && sub !== 'common')) return;
+      const again = document.getElementById('sketch');
+      if (again && again.clientWidth) {
+        again._hits = drawPart(again, part, last, entry, spanUi.on ? spanUi : null);
+      }
+    });
   }
-  if (tab === 'part') paintSub();
   if (sheet) showSheet();
   save();
 }
