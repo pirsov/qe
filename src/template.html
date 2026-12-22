@@ -153,28 +153,54 @@
   .key.go { background: var(--accent); color: #1a1204; font-weight: 750; font-size: 16px; grid-column: span 2; }
   .key.clr { color: var(--err); }
   #keypad.locked .key:not(.go) { opacity: 0.38; }
-  #bottom {
-    flex: 0 0 auto;
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
+  .runhead { color: var(--muted); font-size: 12px; line-height: 1.35; margin: 2px 0 8px; }
+  .runtitle { font-size: 20px; font-weight: 700; line-height: 1.2; margin: 0 0 8px; }
+  .dro { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .dro div { background: #0c0e11; border-radius: 12px; padding: 8px 10px; }
+  .dro span { display: block; color: var(--muted); font-size: 11px; }
+  .dro b { display: block; margin-top: 2px; font-size: 24px; font-variant-numeric: tabular-nums; color: #7ddea0; font-weight: 700; }
+  .runmodes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+  .runmodes div { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
+  .runmodes span { display: block; color: var(--muted); font-size: 11px; }
+  .runmodes b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .runbtns { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
+  .runbtns button { height: 44px; border: none; border-radius: 10px; font-size: 15px; font-weight: 700; }
+  .runbtns .go { background: var(--accent); color: #1a1204; }
+  .runbtns button:not(.go) { background: var(--panel2); color: var(--txt); }
+  .runcheck { margin: 8px 0 0; padding-left: 18px; color: #d7dae0; font-size: 13px; line-height: 1.45; }
+  .runnote { color: var(--muted); font-size: 12px; line-height: 1.4; margin: 8px 0 0; }
+  .stockcard { background: var(--panel2); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+  .stockcard p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  #maintabs, #subtabs {
+    display: flex;
     gap: 4px;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    overflow-x: auto;
+    flex: 0 0 auto;
+    padding: 0 8px 4px;
+    -webkit-overflow-scrolling: touch;
   }
-  #bottom button {
-    height: 36px;
+  #maintabs::-webkit-scrollbar, #subtabs::-webkit-scrollbar { display: none; }
+  #maintabs button, #subtabs button {
+    flex: 0 0 auto;
+    height: 32px;
+    padding: 0 10px;
     border: none;
-    border-radius: 10px;
-    background: var(--panel);
+    border-radius: 8px;
+    background: var(--panel2);
     color: var(--txt);
-    font-size: 12px;
+    font-size: 13px;
     position: relative;
-    padding: 0 4px;
   }
-  #bottom button.accent { color: var(--accent); font-weight: 650; }
-  #badge {
+  #maintabs button.on, #subtabs button.on {
+    background: var(--accent);
+    color: #1a1204;
+    font-weight: 650;
+  }
+  #subtabs { padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+  #subtabs .dot {
     position: absolute;
-    top: 3px;
-    right: 6px;
+    top: -4px;
+    right: -2px;
     background: var(--err);
     color: #fff;
     border-radius: 8px;
@@ -184,16 +210,35 @@
     line-height: 16px;
     padding: 0 4px;
   }
-  #sheet {
-    position: fixed;
-    inset: 0;
-    background: var(--bg);
-    z-index: 20;
+  #partView {
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    padding-top: env(safe-area-inset-top);
   }
-  #sheet[hidden] { display: none; }
+  #partView[hidden], #sheet[hidden], #subpane[hidden] { display: none !important; }
+  #partView.plain #paper,
+  #partView.plain #stepbar,
+  #partView.plain #readout,
+  #partView.plain #fields,
+  #partView.plain #toggles,
+  #partView.plain #extras,
+  #partView.plain #threadNom,
+  #partView.plain #threadPitch,
+  #partView.plain #keypad { display: none; }
+  #subpane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px 12px 12px;
+  }
+  #sheet {
+    flex: 1 1 auto;
+    min-height: 0;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+  }
   #sheetBody {
     flex: 1;
     overflow: auto;
@@ -238,6 +283,7 @@
     min-height: 160px;
     margin: 4px 0 8px;
   }
+  #runRoot #simBox { height: 180px; min-height: 160px; }
   #simView { width: 100%; height: 100%; display: block; }
   #simBar {
     display: flex;
@@ -646,6 +692,15 @@
       <button type="button" data-act="undo">Назад</button>
     </div>
   </header>
+  <nav id="maintabs">
+    <button type="button" data-tab="part" class="on">Деталь</button>
+    <button type="button" data-tab="route">Маршрут</button>
+    <button type="button" data-tab="shop">Переходы</button>
+    <button type="button" data-tab="run">Точить</button>
+    <button type="button" data-tab="gcode">УП</button>
+    <button type="button" data-tab="gost">Чертёж</button>
+  </nav>
+  <div id="partView">
   <div id="paper">
     <canvas id="sketch"></canvas>
   </div>
@@ -677,14 +732,16 @@
     <button type="button" class="key" data-k=",">,</button>
     <button type="button" class="key go" data-k="ok">Готово</button>
   </div>
-  <div id="bottom">
-    <button type="button" class="accent" data-act="add">Ступень</button>
-    <button type="button" data-act="overall">Общая</button>
-    <button type="button" data-act="notes">Замеч. <span id="badge" hidden>0</span></button>
-    <button type="button" data-act="route">Техн.</button>
-    <button type="button" data-act="gcode">УП</button>
+  <div id="subpane" hidden></div>
+  <nav id="subtabs">
+    <button type="button" data-sub="step" class="on">Ступень</button>
+    <button type="button" data-sub="common">Общая</button>
+    <button type="button" data-sub="steel">Сталь</button>
+    <button type="button" data-sub="notes">Замеч. <span id="badge" hidden>0</span></button>
+    <button type="button" data-sub="tech">Техн.</button>
+    <button type="button" data-sub="stock">Заготовка</button>
+  </nav>
   </div>
-</div>
 <div id="sheet" hidden>
   <div id="sheetHead">
     <button type="button" id="sheetBack">Назад</button>

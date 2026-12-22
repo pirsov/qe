@@ -94,6 +94,9 @@ let lockMsg = '';
 let scanHint = '';
 let sheet = null;
 let sheetBuilt = null;
+let tab = 'part';
+let sub = 'step';
+let subBuilt = null;
 let last = null;
 let simPlayer = null;
 let simRaf = 0;
@@ -550,6 +553,9 @@ function toggleSpan() {
 }
 
 function focus(kind, index, field, side) {
+  if (kind === 'overall') sub = 'common';
+  else if (kind === 'step' || kind === 'chamfer' || kind === 'groove' || kind === 'hole' || kind === 'thread' || kind === 'turn') sub = 'step';
+  paintTabs();
   entry.kind = kind;
   entry.index = index || 0;
   entry.field = field || 'd';
@@ -988,7 +994,10 @@ function render() {
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
-  canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
+  if (tab === 'part' && (sub === 'step' || sub === 'common') && canvas && canvas.clientWidth) {
+    canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
+  }
+  if (tab === 'part') paintSub();
   if (sheet) showSheet();
   save();
 }
@@ -1608,6 +1617,8 @@ function onAct(act, btn) {
     undo = [];
     entry = { kind: 'none', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
     closeSheet();
+    sub = 'step';
+    subBuilt = null;
     render();
     return;
   }
@@ -1616,19 +1627,41 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'notes') {
-    openSheet('notes');
+    setSub('notes');
     return;
   }
   if (act === 'gcode') {
-    openSheet('gcode');
+    setTab('gcode');
     return;
   }
   if (act === 'route') {
-    openSheet('route');
+    setTab('route');
     return;
   }
   if (act === 'gost') {
-    openSheet('gost');
+    setTab('gost');
+    return;
+  }
+  if (act === 'runstart') {
+    toggleSim();
+    paintRun();
+    return;
+  }
+  if (act === 'runpause') {
+    stopSim();
+    paintSim();
+    return;
+  }
+  if (act === 'runreset') {
+    resetSim();
+    paintRun();
+    return;
+  }
+  if (act === 'runprev' || act === 'runnext') {
+    const { total } = currentShopCard();
+    if (act === 'runprev') runUi.i = Math.max(0, runUi.i - 1);
+    else runUi.i = Math.min(Math.max(0, total - 1), runUi.i + 1);
+    paintRun();
     return;
   }
   if (act === 'gostpage') {
@@ -1665,9 +1698,13 @@ function stopSim() {
 }
 
 function paintSim() {
+  if (!simPlayer) return;
+  const opt = { playing: simPlayer.playing, spin: simPlayer.spin };
   const canvas = document.getElementById('simView');
-  if (!canvas || !simPlayer) return;
-  drawSim(canvas, simPlayer.plan, simPlayer.stock, { playing: simPlayer.playing, spin: simPlayer.spin });
+  if (canvas) drawSim(canvas, simPlayer.plan, simPlayer.stock, opt);
+  const runCanvas = document.getElementById('runSimView');
+  if (runCanvas) drawSim(runCanvas, simPlayer.plan, simPlayer.stock, opt);
+  paintRunReadout();
   const st = document.getElementById('simStatus');
   if (st) {
     const p = simPlayer.plan;
@@ -1741,13 +1778,369 @@ function armShopAuto(card) {
   }, Math.max(7000, (chars / 14) * 1000));
 }
 
+function paintTabs() {
+  document.querySelectorAll('#maintabs button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === tab);
+  });
+  document.querySelectorAll('#subtabs button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.sub === sub);
+  });
+}
+
 function closeSheet() {
   haltShopAuto();
   stopSim();
   simPlayer = null;
   sheet = null;
   sheetBuilt = null;
-  document.getElementById('sheet').hidden = true;
+  tab = 'part';
+  const sheetEl = document.getElementById('sheet');
+  if (sheetEl) sheetEl.hidden = true;
+  const body = document.getElementById('sheetBody');
+  if (body) body.innerHTML = '';
+  const partView = document.getElementById('partView');
+  if (partView) partView.hidden = false;
+  paintTabs();
+  paintSub();
+}
+
+function setTab(name) {
+  const next = name || 'part';
+  if (next === 'part') {
+    closeSheet();
+    render();
+    return;
+  }
+  const sheetOf = { route: 'route', shop: 'shop', run: 'run', gcode: 'gcode', gost: 'gost' };
+  openSheet(sheetOf[next] || 'route');
+}
+
+function setSub(name) {
+  sub = name || 'step';
+  subBuilt = null;
+  if (tab !== 'part') {
+    tab = 'part';
+    sheet = null;
+    sheetBuilt = null;
+    document.getElementById('sheet').hidden = true;
+    document.getElementById('sheetBody').innerHTML = '';
+    document.getElementById('partView').hidden = false;
+  }
+  if (sub === 'common') {
+    if (!part.overall) part.overall = { len: null, lenDec: 0, tol: null, tech: false };
+    entry = { kind: 'overall', index: 0, field: 'len', side: 'left', buf: '', replace: true, mirror: false, turn: null };
+    syncBuf();
+  } else if (sub === 'step' && entry.kind === 'overall' && part.steps.length) {
+    entry = { kind: 'step', index: 0, field: 'd', side: 'left', buf: '', replace: true, mirror: false, turn: null };
+    syncBuf();
+  }
+  paintTabs();
+  paintSub();
+  render();
+}
+
+function paintSteel() {
+  const wrap = document.getElementById('steelPanel');
+  if (!wrap) return;
+  wrap.querySelectorAll('#metalGroups button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.group === metalUi.group);
+  });
+  fillMetalChips(wrap);
+  const card = wrap.querySelector('#metalCard');
+  if (card) card.innerHTML = renderMetalCardHtml();
+  wrap.querySelectorAll('#cutUnits button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.unit === (part.settings.sigmaUnit || 'mpa'));
+  });
+  const sigma = wrap.querySelector('#sigmaIn');
+  if (sigma && document.activeElement !== sigma) {
+    const cut = resolveCut(part);
+    sigma.value = fmtCutIn(sigmaToInput(part.settings.sigma || cut.sigma, part.settings.sigmaUnit || 'mpa'));
+  }
+  const plan = analyzeTech(part);
+  const sum = wrap.querySelector('#steelSum');
+  if (sum) sum.textContent = techSummary(plan);
+}
+
+function bindSteel(wrap) {
+  wrap.querySelector('#metalGroups').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-group]');
+    if (!b) return;
+    metalUi.group = b.dataset.group;
+    paintSteel();
+  });
+  wrap.querySelector('#cutMetals').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-metal]');
+    if (!b) return;
+    pickMetal(b.dataset.metal);
+  });
+  wrap.querySelector('#metalSearch').addEventListener('input', (e) => {
+    metalUi.q = e.target.value;
+    const exact = findMetal(metalUi.q);
+    if (exact && exact.id !== part.settings.metal) {
+      pickMetal(exact.id);
+      return;
+    }
+    paintSteel();
+  });
+  wrap.querySelector('#cutUnits').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-unit]');
+    if (!b) return;
+    part.settings.sigmaUnit = b.dataset.unit;
+    applyCutRefresh();
+  });
+  wrap.querySelector('#sigmaIn').addEventListener('input', () => {
+    const p = parseEntry(wrap.querySelector('#sigmaIn').value);
+    if (p.ok && p.n > 0) {
+      const mpa = sigmaFromInput(p.n, part.settings.sigmaUnit || 'mpa');
+      if (mpa) part.settings.sigma = mpa;
+      applyCutRefresh();
+    }
+  });
+  paintSteel();
+}
+
+function mountSteel(parent) {
+  const wrap = document.createElement('div');
+  wrap.id = 'steelPanel';
+  wrap.innerHTML =
+    '<input id="metalSearch" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Марка: 45, 40Х, 12Х18Н10Т">' +
+    '<div class="metals" id="metalGroups">' +
+    METAL_GROUPS.map((g) => '<button type="button" data-group="' + g.id + '">' + g.name + '</button>').join('') +
+    '</div>' +
+    '<div class="metals wrap" id="cutMetals"></div>' +
+    '<div class="metalcard" id="metalCard"></div>' +
+    '<div class="tools"><label>σв, сопротивление <input id="sigmaIn" inputmode="decimal"></label></div>' +
+    '<div class="units" id="cutUnits">' +
+    '<button type="button" data-unit="mpa">МПа</button>' +
+    '<button type="button" data-unit="kgf">кгс/мм²</button>' +
+    '</div>' +
+    '<div class="cutread" id="steelSum"></div>';
+  parent.appendChild(wrap);
+  bindSteel(wrap);
+}
+
+function mountNotesPane(parent) {
+  const list = document.createElement('div');
+  list.id = 'noteList';
+  parent.appendChild(list);
+  fillNotes();
+}
+
+function paintTechModes() {
+  const wrap = document.getElementById('techModes');
+  if (!wrap) return;
+  const cut = resolveCut(part);
+  const auto = part.settings.cutMode !== 'manual';
+  wrap.querySelectorAll('[data-cut]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.cut === (auto ? 'auto' : 'manual'));
+  });
+  const read = wrap.querySelector('#techCutRead');
+  if (read) {
+    read.textContent =
+      (auto ? 'Авто: ' : 'Вручную: ') +
+      cut.name +
+      ' — Vc ' +
+      cut.vc +
+      ' м/мин, t ' +
+      smartFmt(cut.doc) +
+      ' мм, F ' +
+      smartFmt(cut.feedRough) +
+      ' / ' +
+      smartFmt(cut.feedFinish);
+  }
+  const ra = wrap.querySelector('#techCutRa');
+  if (ra) ra.textContent = raWill(cut) || '';
+  const man = wrap.querySelector('#techManual');
+  if (man) man.hidden = auto;
+  const setIfIdle = (id, val) => {
+    const input = wrap.querySelector('#' + id);
+    if (!input || document.activeElement === input) return;
+    input.value = val;
+  };
+  setIfIdle('techVc', fmtCutIn(cut.vc));
+  setIfIdle('techDoc', fmtCutIn(cut.doc));
+  setIfIdle('techFeedR', fmtCutIn(cut.feedRough));
+  setIfIdle('techFeedF', fmtCutIn(cut.feedFinish));
+  setIfIdle('noseIn', String(part.settings.noseR).replace('.', ','));
+}
+
+function mountTechPane(parent) {
+  const wrap = document.createElement('div');
+  wrap.id = 'techModes';
+  wrap.innerHTML =
+    '<div class="cutbar">' +
+    '<button type="button" data-cut="auto">Авто</button>' +
+    '<button type="button" data-cut="manual">Ручной</button>' +
+    '</div>' +
+    '<div class="cutread" id="techCutRead"></div>' +
+    '<div class="cutread" id="techCutRa"></div>' +
+    '<div class="tools" id="techManual">' +
+    '<label>Vc, м/мин <input id="techVc" inputmode="decimal"></label>' +
+    '<label>t, мм <input id="techDoc" inputmode="decimal"></label>' +
+    '<label>F черн. <input id="techFeedR" inputmode="decimal"></label>' +
+    '<label>F чист. <input id="techFeedF" inputmode="decimal"></label>' +
+    '</div>' +
+    '<div class="tools"><label>Радиус пластины, мм <input id="noseIn" inputmode="decimal"></label></div>';
+  parent.appendChild(wrap);
+  wrap.querySelector('.cutbar').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-cut]');
+    if (!b) return;
+    part.settings.cutMode = b.dataset.cut;
+    applyCutRefresh();
+    paintTechModes();
+  });
+  const bindNum = (id, key, manual) => {
+    wrap.querySelector('#' + id).addEventListener('input', () => {
+      const p = parseEntry(wrap.querySelector('#' + id).value);
+      if (!(p.ok && p.n > 0)) return;
+      if (manual) part.settings.cutMode = 'manual';
+      part.settings[key] = p.n;
+      applyCutRefresh();
+      paintTechModes();
+    });
+  };
+  bindNum('techVc', 'vc', true);
+  bindNum('techDoc', 'doc', true);
+  bindNum('techFeedR', 'feedRough', true);
+  bindNum('techFeedF', 'feedFinish', true);
+  bindNum('noseIn', 'noseR', false);
+  paintTechModes();
+}
+
+function mountStockPane(parent) {
+  const box = document.createElement('div');
+  box.className = 'stockcard';
+  box.innerHTML =
+    '<div class="stocklab">Заготовка, пруток</div>' +
+    '<div class="stockrow">' +
+    '<label>Ø, мм<input id="partStockD" inputmode="decimal" autocomplete="off"></label>' +
+    '<label>L, мм<input id="partStockL" inputmode="decimal" autocomplete="off"></label>' +
+    '<button type="button" data-tech="stockauto">Авто</button>' +
+    '</div>' +
+    '<div class="stockhint" id="partStockHint"></div>' +
+    '<p id="partStockBal"></p>';
+  parent.appendChild(box);
+  box.querySelector('#partStockD').addEventListener('change', applyStockFromInputs);
+  box.querySelector('#partStockL').addEventListener('change', applyStockFromInputs);
+  box.querySelector('#partStockD').addEventListener('blur', applyStockFromInputs);
+  box.querySelector('#partStockL').addEventListener('blur', applyStockFromInputs);
+  box.querySelector('[data-tech="stockauto"]').addEventListener('click', () => {
+    part.settings.barD = null;
+    part.settings.barL = null;
+    if (!part.tech || part.tech.auto) rebuildTech(part);
+    last = solve(part);
+    save();
+    fillStockBox();
+    render();
+  });
+  fillStockBox();
+}
+
+function paintSub() {
+  const view = document.getElementById('partView');
+  const pane = document.getElementById('subpane');
+  if (!view || !pane) return;
+  const plain = sub !== 'step' && sub !== 'common';
+  view.classList.toggle('plain', plain);
+  pane.hidden = !plain;
+  if (!plain) {
+    subBuilt = sub;
+    return;
+  }
+  if (subBuilt === sub && pane.childNodes.length) {
+    if (sub === 'notes') fillNotes();
+    else if (sub === 'stock') fillStockBox();
+    else if (sub === 'steel') paintSteel();
+    else if (sub === 'tech') paintTechModes();
+    return;
+  }
+  subBuilt = sub;
+  pane.innerHTML = '';
+  if (sub === 'notes') mountNotesPane(pane);
+  else if (sub === 'steel') mountSteel(pane);
+  else if (sub === 'tech') mountTechPane(pane);
+  else if (sub === 'stock') mountStockPane(pane);
+}
+
+let runUi = { i: 0 };
+
+function currentShopCard() {
+  const job = shopJob(part, 'turner');
+  const mine = job.mine || [];
+  if (!mine.length) return { job, card: null, n: 0, total: 0 };
+  const i = Math.max(0, Math.min(runUi.i, mine.length - 1));
+  return { job, card: mine[i], n: i + 1, total: mine.length };
+}
+
+function paintRunReadout() {
+  const xEl = document.getElementById('runX');
+  if (!xEl) return;
+  const tool = simPlayer && simPlayer.stock && simPlayer.stock.tool ? simPlayer.stock.tool : null;
+  const x = tool && tool.x != null ? tool.x : 0;
+  const z = tool && tool.z != null ? tool.z : 0;
+  xEl.textContent = x.toFixed(3).replace('.', ',');
+  document.getElementById('runZ').textContent = z.toFixed(3).replace('.', ',');
+  const state = document.getElementById('runState');
+  if (state) {
+    state.textContent = !simPlayer ? 'ГОТОВ' : simPlayer.playing ? 'ХОД' : simPlayer.done ? 'ГОТОВО' : 'ПАУЗА';
+  }
+  const go = document.getElementById('runStart');
+  if (go) go.textContent = simPlayer && simPlayer.playing ? 'Пауза' : 'Пуск';
+}
+
+function paintRun() {
+  const head = document.getElementById('runHead');
+  if (!head) return;
+  const { job, card, n, total } = currentShopCard();
+  head.textContent =
+    (job.metal && job.metal.name ? job.metal.name : 'Сталь') +
+    ' · ' +
+    (job.machine || '') +
+    (total ? ' · переход ' + n + ' из ' + total : '');
+  document.getElementById('runTitle').textContent = card ? card.title : 'Нет размеров детали';
+  document.getElementById('runN').textContent = card && card.n > 0 ? String(card.n) : '—';
+  document.getElementById('runS').textContent = card && card.s > 0 ? smartFmt(card.s) : '—';
+  document.getElementById('runT').textContent = card && card.t > 0 ? smartFmt(card.t) : '—';
+  const line = document.getElementById('runLine');
+  if (line) line.textContent = card ? card.line : 'Ввести диаметры и длины ступеней.';
+  paintRunReadout();
+  paintSim();
+}
+
+function mountRun(parent) {
+  runUi.i = 0;
+  const wrap = document.createElement('div');
+  wrap.id = 'runRoot';
+  wrap.innerHTML =
+    '<div class="runhead" id="runHead"></div>' +
+    '<div class="runtitle" id="runTitle"></div>' +
+    '<div class="runhead" id="runState">ГОТОВ</div>' +
+    '<div id="simBox"><canvas id="runSimView"></canvas></div>' +
+    '<div class="dro"><div><span>X, диаметр</span><b id="runX">0,000</b></div><div><span>Z, мм</span><b id="runZ">0,000</b></div></div>' +
+    '<div class="runmodes"><div><span>n, об/мин</span><b id="runN">—</b></div><div><span>S, мм/об</span><b id="runS">—</b></div><div><span>t, мм</span><b id="runT">—</b></div></div>' +
+    '<p class="runnote" id="runLine"></p>' +
+    '<div class="runbtns">' +
+    '<button type="button" class="go" id="runStart" data-act="runstart">Пуск</button>' +
+    '<button type="button" data-act="runpause">Пауза</button>' +
+    '<button type="button" data-act="runreset">Сброс</button>' +
+    '</div>' +
+    '<div class="shopnav">' +
+    '<button type="button" data-act="runprev">Предыдущий</button>' +
+    '<button type="button" class="shopgo" data-act="runnext">Далее</button>' +
+    '<button type="button" data-tab="shop">Переходы</button>' +
+    '</div>' +
+    '<ul class="runcheck">' +
+    '<li>Выбрать люфт винта подачей в рабочую сторону и поджать каретку.</li>' +
+    '<li>Проверить стопорение пиноли задней бабки.</li>' +
+    '<li>Включить СОЖ. Сливную стружку ломать отводом резца.</li>' +
+    '<li>Намотанную стружку снимать крючком при остановленном шпинделе.</li>' +
+    '<li>Проверить биение и соосность индикатором ИЧ-10.</li>' +
+    '</ul>' +
+    '<p class="runnote">Координаты и контур — имитация по программе. На 1И611П размер ведут по лимбу и карте переходов.</p>';
+  parent.appendChild(wrap);
+  if (!simPlayer) resetSim();
+  paintRun();
+  requestAnimationFrame(() => paintRun());
 }
 
 function fillNotes() {
@@ -1808,7 +2201,9 @@ function applyCutRefresh() {
   save();
   paintCutPanel();
   fillGcode();
-  if (document.getElementById('simView')) resetSim();
+  if (document.getElementById('simView') || document.getElementById('runSimView')) resetSim();
+  if (document.getElementById('steelPanel')) paintSteel();
+  if (document.getElementById('techModes')) paintTechModes();
   renderChrome(last);
 }
 
@@ -2077,17 +2472,27 @@ function touchTech() {
   save();
 }
 
+function stockInputs() {
+  const pairs = [
+    [document.getElementById('stockD'), document.getElementById('stockL')],
+    [document.getElementById('partStockD'), document.getElementById('partStockL')],
+  ];
+  return pairs.filter((pair) => pair[0] && pair[1]);
+}
+
 function fillStockBox() {
-  const dIn = document.getElementById('stockD');
-  const lIn = document.getElementById('stockL');
-  const hint = document.getElementById('stockHint');
-  if (!dIn || !lIn) return;
+  const pairs = stockInputs();
+  const hint = document.getElementById('stockHint') || document.getElementById('partStockHint');
+  if (!pairs.length) return;
   const plan = analyzeTech(part);
   const bar = plan.bar || resolveBar(part, plan.geom, plan.allow);
   const focused = document.activeElement;
-  if (focused !== dIn) dIn.value = bar.d > 0 ? String(bar.d).replace('.', ',') : '';
-  if (focused !== lIn) lIn.value = bar.len > 0 ? String(bar.len).replace('.', ',') : '';
-  if (hint) {
+  for (const [dIn, lIn] of pairs) {
+    if (focused !== dIn) dIn.value = bar.d > 0 ? String(bar.d).replace('.', ',') : '';
+    if (focused !== lIn) lIn.value = bar.len > 0 ? String(bar.len).replace('.', ',') : '';
+  }
+  const hints = [document.getElementById('stockHint'), document.getElementById('partStockHint')].filter(Boolean);
+  if (hints.length) {
     const bits = [];
     if (bar.autoD || bar.autoL) {
       bits.push(
@@ -2101,14 +2506,38 @@ function fillStockBox() {
       bits.push('Считаем с этого прутка: съём, зажим, черновая.');
     }
     if (bar.issues && bar.issues.length) bits.push(bar.issues.join(' '));
-    hint.textContent = bits.join(' ');
-    hint.className = 'stockhint' + (bar.issues && bar.issues.length ? ' bad' : '');
+    const text = bits.join(' ');
+    const cls = 'stockhint' + (bar.issues && bar.issues.length ? ' bad' : '');
+    for (const el of hints) {
+      el.textContent = text;
+      el.className = cls;
+    }
+  }
+  const bal = document.getElementById('partStockBal');
+  if (bal) {
+    const job = shopJob(part);
+    const b = job.bar || {};
+    bal.textContent =
+      b.budget > 0
+        ? 'Баланс длины: ' +
+          smartFmt(b.len) +
+          ' = ' +
+          smartFmt(b.faceT) +
+          ' торец + ' +
+          smartFmt(b.stub) +
+          ' зажим + ' +
+          (b.centerFace > 0.05 ? smartFmt(b.centerFace) + ' бурт + ' : '') +
+          smartFmt(b.partL) +
+          ' деталь.'
+        : 'Длину прутка программа возьмёт от детали, зажима и бурта у центра.';
   }
 }
 
-function applyStockFromInputs() {
-  const dIn = document.getElementById('stockD');
-  const lIn = document.getElementById('stockL');
+function applyStockFromInputs(ev) {
+  const src = ev && ev.target;
+  const partSide = src && (src.id === 'partStockD' || src.id === 'partStockL');
+  const dIn = document.getElementById(partSide ? 'partStockD' : 'stockD') || document.getElementById('partStockD');
+  const lIn = document.getElementById(partSide ? 'partStockL' : 'stockL') || document.getElementById('partStockL');
   if (!dIn || !lIn) return;
   const pd = parseEntry(dIn.value);
   const pl = parseEntry(lIn.value);
@@ -2118,6 +2547,8 @@ function applyStockFromInputs() {
   last = solve(part);
   save();
   paintTech();
+  fillStockBox();
+  render();
 }
 
 function loadExampleShaft() {
@@ -2308,7 +2739,7 @@ function mountTech(parent) {
     const i = Number(b.dataset.i);
     if (act === 'shop') {
       shopUi.i = 0;
-      openSheet('shop');
+      setTab('run');
       return;
     }
     if (act === 'example') {
@@ -2819,16 +3250,20 @@ async function saveGostPng() {
 }
 
 function showSheet() {
+  if (!sheet) return;
+  const partView = document.getElementById('partView');
+  if (partView) partView.hidden = true;
   const el = document.getElementById('sheet');
   el.hidden = false;
+  paintTabs();
   document.getElementById('sheetTitle').textContent =
-    sheet === 'notes'
-      ? 'Замечания'
-      : sheet === 'route'
-        ? 'Технология'
-        : sheet === 'gost'
-          ? 'Чертёж ГОСТ'
-          : sheet === 'shop'
+    sheet === 'route'
+      ? 'Маршрут'
+      : sheet === 'gost'
+        ? 'Чертёж ГОСТ'
+        : sheet === 'shop'
+          ? 'Переходы'
+          : sheet === 'run'
             ? 'Точить'
             : 'УП';
   const action = document.getElementById('sheetAction');
@@ -2837,9 +3272,9 @@ function showSheet() {
   action.textContent = canPng ? 'PNG' : canCopy ? 'Копировать' : '';
   action.hidden = !(canCopy || canPng);
   if (sheetBuilt === sheet) {
-    if (sheet === 'notes') fillNotes();
-    else if (sheet === 'route') paintTech();
+    if (sheet === 'route') paintTech();
     else if (sheet === 'shop') paintShop();
+    else if (sheet === 'run') paintRun();
     else if (sheet === 'gost') {
       rebuildGost();
       paintGostChrome();
@@ -2856,6 +3291,10 @@ function showSheet() {
   }
   if (sheet === 'shop') {
     mountShop(body);
+    return;
+  }
+  if (sheet === 'run') {
+    mountRun(body);
     return;
   }
   if (sheet === 'gost') {
@@ -2918,9 +3357,19 @@ function showSheet() {
 }
 
 function openSheet(name) {
+  if (name === 'notes') {
+    setSub('notes');
+    return;
+  }
   sheet = name;
   sheetBuilt = null;
+  tab = name === 'route' || name === 'shop' || name === 'run' || name === 'gcode' || name === 'gost' ? name : tab;
   last = solve(part);
+  const body = document.getElementById('subpane');
+  if (body) {
+    body.innerHTML = '';
+    subBuilt = null;
+  }
   showSheet();
 }
 
@@ -3051,11 +3500,20 @@ function init() {
     }
     if (btn.id === 'sheetBack') {
       closeSheet();
+      render();
       return;
     }
     if (btn.id === 'sheetAction') {
       if (sheet === 'gost') saveGostPng();
       else copyCode();
+      return;
+    }
+    if (btn.dataset.tab) {
+      setTab(btn.dataset.tab);
+      return;
+    }
+    if (btn.dataset.sub) {
+      setSub(btn.dataset.sub);
       return;
     }
     if (btn.dataset.act) onAct(btn.dataset.act, btn);
@@ -3090,9 +3548,11 @@ function init() {
     if (e.target.closest('input, textarea')) return;
     if (e.key === 'Escape') {
       closeSheet();
+      render();
       return;
     }
     if (sheet) return;
+    if (tab !== 'part' || (sub !== 'step' && sub !== 'common')) return;
     if (/^[0-9]$/.test(e.key)) onPad(e.key);
     else if (e.key === ',' || e.key === '.') onPad(',');
     else if (e.key === 'Backspace') onPad('bs');
@@ -3103,8 +3563,12 @@ function init() {
     if (!last) return;
     const canvas = document.getElementById('sketch');
     canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
-    if (sheet === 'gcode') paintSim();
+    if (sheet === 'gcode' || sheet === 'run') paintSim();
     if (sheet === 'gost') paintGost();
+    if (tab === 'part' && (sub === 'step' || sub === 'common')) {
+      const canvas = document.getElementById('sketch');
+      canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
+    }
   });
   render();
 }
