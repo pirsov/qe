@@ -2,6 +2,7 @@
 
 import { smartFmt } from './model.js';
 import { metalById } from './metals.js';
+import { threadLabel } from './threads.js';
 
 function fmtLd(n) {
   if (!(n > 0) || !Number.isFinite(n)) return '—';
@@ -124,11 +125,21 @@ export function partGeom(part) {
     slender,
     neck,
     tight: hasTightTol(part),
-    hole: !!(part && part.hole && part.hole.d > 0),
+    hole: techHoles(part).length > 0,
     thread: hasThread(part),
+    slots: !!(part && part.slots && part.slots.n > 0),
     n: steps.length,
     center: !!(part && part.settings && part.settings.backCenter),
   };
+}
+
+export function techHoles(part) {
+  const out = [];
+  if (part && part.hole && part.hole.d > 0) out.push(part.hole);
+  for (const h of (part && part.holes) || []) {
+    if (h && h.d > 0) out.push(h);
+  }
+  return out;
 }
 
 export function defaultHeatKind(metal) {
@@ -346,43 +357,87 @@ export function makeHeatOp(part, metal, heat) {
 }
 
 function stockD(geom, allow) {
-  if (!(geom.Dmax > 0)) return 0;
+  if (!(geom && geom.Dmax > 0)) return 0;
   const extra = 2 * (allow && allow.rough ? allow.rough : 1) + 1;
   return Math.ceil(geom.Dmax + Math.max(3, extra));
 }
 
 function stockL(geom) {
-  if (!(geom.L > 0)) return 0;
+  if (!(geom && geom.L > 0)) return 0;
   return Math.ceil(geom.L + 6);
 }
 
-export function barStock(geom, allow) {
+export function suggestBar(geom, allow) {
   return { d: stockD(geom, allow), len: stockL(geom) };
 }
 
+export function resolveBar(part, geom, allow) {
+  const g = geom || partGeom(part);
+  const a = allow;
+  const sug = suggestBar(g, a);
+  const st = (part && part.settings) || {};
+  const d = st.barD > 0 ? Number(st.barD) : sug.d;
+  const len = st.barL > 0 ? Number(st.barL) : sug.len;
+  const issues = [];
+  if (g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax) {
+    issues.push('Пруток Ø' + smartFmt(d) + ' тоньше детали Ø' + smartFmt(g.Dmax) + ' — не выйдет.');
+  } else if (a && a.rough > 0 && g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax + 2 * a.rough) {
+    issues.push(
+      'На черновую мало: припуск ' +
+        smartFmt(a.rough) +
+        ' на сторону, авто Ø' +
+        smartFmt(sug.d) +
+        '.'
+    );
+  }
+  if (g.L > 0 && len > 0 && len + 0.05 < g.L) {
+    issues.push('Пруток L=' + smartFmt(len) + ' короче детали ' + smartFmt(g.L) + ' — не выйдет.');
+  } else if (g.L > 0 && len > 0 && len < g.L + 5) {
+    issues.push('На зажим после вытяжки мало: нужно хотя бы ' + smartFmt(g.L + 5) + ' мм.');
+  }
+  return {
+    d,
+    len,
+    sug,
+    autoD: !(st.barD > 0),
+    autoL: !(st.barL > 0),
+    issues,
+  };
+}
+
+export function barStock(geom, allow, part) {
+  if (part) {
+    const bar = resolveBar(part, geom, allow);
+    return { d: bar.d, len: bar.len };
+  }
+  return suggestBar(geom, allow);
+}
+
 function stockText(plan) {
-  const { metal, geom, allow, warp } = plan;
+  const { metal, geom, allow, warp, bar } = plan;
   const mark = metal && metal.name ? metal.name : 'сталь';
-  const sd = stockD(geom, allow);
-  const sL = stockL(geom);
+  const sd = bar && bar.d ? bar.d : stockD(geom, allow);
+  const sL = bar && bar.len ? bar.len : stockL(geom);
   let t = 'Пруток ' + mark;
   if (sd) t += ' Ø' + smartFmt(sd);
-  if (sL) t += ', L=' + smartFmt(sL);
-  t += '. Отрезать, торцевать';
+  if (sL) t += ' × ' + smartFmt(sL);
+  t += '. Отрежь, подрежь торец';
   if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
-    t += ', засверлить центры — после термо править и точить в центрах';
+    t += ', засверли центры — длинное потом точить в центрах';
   }
   t += '.';
-  if (warp && (warp.level === 'mid' || warp.level === 'high')) {
+  if (bar && bar.issues && bar.issues.length) t += ' ' + bar.issues.join(' ');
+  else if (warp && (warp.level === 'mid' || warp.level === 'high')) {
     t += ' На Ø заложен припуск под поводку ' + smartFmt(allow.rough) + ' мм на сторону.';
   }
+  if (bar && (bar.autoD || bar.autoL)) t += ' Если пруток другой — впиши Ø и длину сверху.';
   return t;
 }
 
 function roughText(plan) {
   const { metal, geom, allow, warp, heat } = plan;
   let t = 'Точить начерно по контуру, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
-  const sd = stockD(geom, allow);
+  const sd = plan.bar && plan.bar.d ? plan.bar.d : stockD(geom, allow);
   if (sd) t += ' С прутка Ø' + smartFmt(sd) + '.';
   if (heat && (warp.level === 'mid' || warp.level === 'high')) {
     t += ' Не точить в чистовой размер — после термо поведёт, останется ' + smartFmt(allow.finish) + ' мм на чистовую.';
@@ -437,7 +492,8 @@ export function analyzeTech(part) {
   const allow = techAllows(warp, metal, heat);
   const needStraight = !!(heat && (warp.level === 'mid' || warp.level === 'high'));
   const needGrind = allow.grind > 0;
-  return { metal, geom, heat, warp, allow, needStraight, needGrind };
+  const bar = resolveBar(part, geom, allow);
+  return { metal, geom, heat, warp, allow, needStraight, needGrind, bar };
 }
 
 export function techSummary(plan) {
@@ -456,24 +512,72 @@ export function techSummary(plan) {
   return t;
 }
 
+function holeLine(h) {
+  const n = h.n > 1 ? h.n + ' отв. ' : 'отв. ';
+  let t = n + 'Ø' + smartFmt(h.d);
+  if (h.note) t += h.note;
+  if (h.through) t += ', сквозное';
+  else if (h.depth > 0) t += ', глубина ' + smartFmt(h.depth);
+  if (h.offset > 0) t += ', от торца ' + smartFmt(h.offset);
+  return t;
+}
+
+function drillText(part) {
+  const hs = techHoles(part);
+  const bits = hs.map(holeLine);
+  return (
+    'Сверли после чистовой, когда цилиндры уже в размер. ' +
+    (bits.length ? bits.join('; ') + '.' : 'По чертежу.') +
+    ' Разметка или кондуктор. До обточки не сверли — уведёт.'
+  );
+}
+
+function millText(part) {
+  const s = part && part.slots;
+  let t = 'Фрезеруй пазы после токарки, база — чистовой цилиндр.';
+  if (s && s.n > 0) t += ' ' + s.n + ' паза';
+  if (s && s.ang > 0) t += ', ' + smartFmt(s.ang) + '°';
+  if (s && s.r > 0) t += ', R' + smartFmt(s.r);
+  t += '.';
+  return t;
+}
+
+function threadOpText(part) {
+  const labels = ((part && part.steps) || [])
+    .filter((s) => s && s.thread && s.thread.d > 0)
+    .map((s) => {
+      let t = threadLabel(s.thread);
+      if (s.thread.len > 0) t += ' на ' + smartFmt(s.thread.len);
+      return t;
+    });
+  return (
+    'Нарежь после фаски, на чистовой шейке. Шаг с ходового винта, коробку подач не трогай. ' +
+    (labels.length ? labels.join(', ') + '.' : 'По чертежу.')
+  );
+}
+
 function pushDrillThread(part, ops, plan) {
-  if (plan.geom.hole) {
-    const h = part.hole;
-    ops.push(
-      newOp(part, 'drill', {
-        title: 'Сверлильная',
-        text:
-          'Сверлить Ø' +
-          smartFmt(h.d) +
-          (h.through ? ', сквозное.' : h.depth > 0 ? ', глубина ' + smartFmt(h.depth) + '.' : '.'),
-      })
-    );
-  }
   if (plan.geom.thread) {
     ops.push(
       newOp(part, 'thread', {
         title: 'Нарезание резьбы',
-        text: 'Нарезать резьбу по чертежу, цикл после чистовой шейки.',
+        text: threadOpText(part),
+      })
+    );
+  }
+  if (plan.geom.hole) {
+    ops.push(
+      newOp(part, 'drill', {
+        title: 'Сверлильная',
+        text: drillText(part),
+      })
+    );
+  }
+  if (plan.geom.slots) {
+    ops.push(
+      newOp(part, 'mill', {
+        title: 'Фрезерная',
+        text: millText(part),
       })
     );
   }

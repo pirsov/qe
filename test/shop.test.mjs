@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyPart, exampleFromPhoto, newStep } from '../src/model.js';
+import { emptyPart, exampleFromPhoto, exampleShaft130, newStep } from '../src/model.js';
 import { shopTurnPlan } from '../src/shop.js';
 import { izhPickN, izhPickS, IZH_N } from '../src/izh.js';
 
@@ -254,4 +254,45 @@ test('нержавейка без термо — точить в размер, �
   const turns = cards.filter((c) => c.kind === 'turn');
   assert.ok(turns.length >= 1);
   assert.ok(turns.every((c) => /10,5/.test(c.size)));
+});
+
+test('навигатор берёт пруток с ввода Ø21×135', () => {
+  const p = exampleShaft130();
+  p.settings.barD = 21;
+  p.settings.barL = 135;
+  const cards = shopTurnPlan(p);
+  const clamp = cards[0];
+  assert.equal(clamp.kind, 'clamp');
+  assert.match(clamp.line, /Ø21/);
+  assert.match(clamp.line, /135/);
+  const face = cards.find((c) => c.kind === 'face');
+  assert.match(face.size, /Ø21/);
+});
+
+test('вал 130: поперечные отверстия не с бабки, фреза и шлиф после токарки', () => {
+  const p = exampleShaft130();
+  p.settings.barD = 21;
+  p.settings.barL = 135;
+  const cards = shopTurnPlan(p);
+  const earlyDrill = cards.find((c) => c.kind === 'drill' && c.phase === 'center' && /Ø5/.test(c.size || ''));
+  assert.equal(earlyDrill, undefined);
+  const sendDrill = cards.find((c) => /сдай на сверлил/i.test(c.title));
+  assert.ok(sendDrill);
+  assert.match(sendDrill.size, /Ø5/);
+  assert.match(sendDrill.size, /Ø7/);
+  const mill = cards.find((c) => /сдай на фрез/i.test(c.title));
+  assert.ok(mill);
+  assert.match(mill.line, /60/);
+  const grindI = cards.findIndex((c) => c.kind === 'grind');
+  assert.ok(grindI >= 0);
+  const th = cards.filter((c) => c.kind === 'thread');
+  assert.ok(th.some((c) => /M10/.test(c.size)));
+  assert.ok(th.some((c) => /M6/.test(c.size)));
+  const thI = cards.findIndex((c) => c.kind === 'thread');
+  assert.ok(thI > grindI);
+  const lastTurn = Math.max(...cards.map((c, i) => (c.kind === 'turn' ? i : -1)));
+  const sendI = cards.findIndex((c) => c.kind === 'send');
+  assert.ok(sendI > lastTurn);
+  assert.ok(sendI > thI);
+  assert.equal(cards[cards.length - 1].kind, 'check');
 });

@@ -2,7 +2,7 @@
 // (торец → центр → толстый → тонкий → канавка → фаска → резьба).
 
 import { solve, smartFmt, resolveCut, raWill } from './model.js';
-import { ensureTech, analyzeTech, barStock } from './route.js';
+import { ensureTech, analyzeTech, resolveBar } from './route.js';
 import { threadLabel } from './threads.js';
 import { izhModeText, IZH_NAME } from './izh.js';
 
@@ -15,20 +15,29 @@ const PHASE_NAME = {
   heat: 'Термо',
   finish: 'Чистовая',
   extra: 'Фаски',
+  send: 'Сдать',
   check: 'Проверка',
 };
+
+function holeIsLatheAxial(h) {
+  if (!h || !(h.d > 0)) return false;
+  if (h.n > 1) return false;
+  if (h.offset > 0) return false;
+  return true;
+}
 
 export function shopPhaseName(phase) {
   return PHASE_NAME[phase] || '';
 }
 
-function shopBar(analysis) {
+function shopBar(part, analysis) {
   const geom = analysis.geom || {};
-  const raw = barStock(geom, analysis.allow);
+  const raw = resolveBar(part, geom, analysis.allow);
   const d = raw.d || geom.Dmax || 0;
   const partL = geom.L || 0;
-  const len = Math.max(raw.len || 0, partL > 0 ? partL + CHUCK_STUB : 0);
-  return { d, len, partL, stub: CHUCK_STUB };
+  const stub = CHUCK_STUB;
+  const len = raw.len > 0 ? raw.len : partL > 0 ? partL + stub : 0;
+  return { d, len, partL, stub, issues: raw.issues || [] };
 }
 
 function shopClamp(bar) {
@@ -351,6 +360,47 @@ function emitExtras(cards, part, solved, cut) {
   }
 }
 
+function emitOffMachine(cards, part, ops) {
+  const hs = [];
+  if (part.hole && part.hole.d > 0 && !holeIsLatheAxial(part.hole)) hs.push(part.hole);
+  for (const h of (part && part.holes) || []) {
+    if (h && h.d > 0) hs.push(h);
+  }
+  if (hs.length) {
+    const size = hs
+      .map((h) => (h.n > 1 ? h.n + '×Ø' : 'Ø') + smartFmt(h.d) + (h.note || ''))
+      .join(', ');
+    pushCard(cards, {
+      kind: 'send',
+      phase: 'send',
+      title: 'Сдай на сверлилку',
+      size,
+      line:
+        'Не на Иж. После чистовой, иначе уведёт. ' +
+        size +
+        (hs.some((h) => h.offset > 0) ? ', от торца ' + smartFmt(hs.find((h) => h.offset > 0).offset) : '') +
+        '.',
+      why: 'Поперечные отверстия — на сверлильном, база уже в размер. До обточки не сверли.',
+      hint: 'разметка или кондуктор',
+    });
+  }
+  if (part.slots && part.slots.n > 0) {
+    let line = 'Не на Иж. Пазы после токарки, база — чистовой цилиндр. ' + part.slots.n + ' паза';
+    if (part.slots.ang > 0) line += ', ' + smartFmt(part.slots.ang) + '°';
+    if (part.slots.r > 0) line += ', R' + smartFmt(part.slots.r);
+    line += '.';
+    pushCard(cards, {
+      kind: 'send',
+      phase: 'send',
+      title: 'Сдай на фрезу',
+      size: part.slots.n + ' паза',
+      line,
+      why: 'Пазы не точат. Сначала шейка в размер, потом фреза.',
+      hint: '',
+    });
+  }
+}
+
 export function shopTurnPlan(part) {
   const cards = [];
   const steps = (part && part.steps) || [];
@@ -368,7 +418,7 @@ export function shopTurnPlan(part) {
   }
   const solved = solve(part);
   const analysis = analyzeTech(part);
-  const bar = shopBar(analysis);
+  const bar = shopBar(part, analysis);
   const cut = cutWithCenter(part);
   const tech = ensureTech(part);
   const ops = tech.ops || [];
@@ -387,6 +437,7 @@ export function shopTurnPlan(part) {
     line:
       'Пруток Ø' +
       smartFmt(barD) +
+      (bar.len > 0 ? ' × ' + smartFmt(bar.len) : '') +
       '. Кулачки на ' +
       (clamp.mm ? smartFmt(clamp.mm) + ' мм' : nDWord) +
       ' — это ' +
@@ -394,7 +445,9 @@ export function shopTurnPlan(part) {
       '. На ' +
       smartFmt(bar.stub) +
       ' мм пока не зажимай, вырвет.',
-    why: 'Сначала глубоко: торец и центр. Пятёрку оставишь, когда бабка уже в лунке.',
+    why: bar.issues && bar.issues.length
+      ? bar.issues[0]
+      : 'Сначала глубоко: торец и центр. Пятёрку оставишь, когда бабка уже в лунке.',
     hint: clamp.nD >= 3 ? 'три диаметра лучше двух' : 'пруток короткий — хотя бы два диаметра',
   });
   pushCard(
@@ -461,7 +514,7 @@ export function shopTurnPlan(part) {
     hint: 'один зажим, бабка на месте',
   });
 
-  if (part.hole && part.hole.d > 0) {
+  if (part.hole && holeIsLatheAxial(part.hole)) {
     pushCard(
       cards,
       withMode(
@@ -486,6 +539,7 @@ export function shopTurnPlan(part) {
   }
 
   const turnOps = ops.filter((o) => o.kind === 'turn');
+  const willGrind = ops.some((o) => o.kind === 'grind');
   let emittedRough = false;
   for (const op of ops) {
     if (op.kind === 'stock') continue;
@@ -494,7 +548,7 @@ export function shopTurnPlan(part) {
       if (!hasHeat && turnOps.length > 1 && rough) continue;
       if (rough) emittedRough = true;
       emitCylinders(cards, part, solved, analysis, !!(hasHeat && rough), cut, bar);
-      if (!(hasHeat && rough)) emitExtras(cards, part, solved, cut);
+      if (!(hasHeat && rough) && !willGrind) emitExtras(cards, part, solved, cut);
       continue;
     }
     if (op.kind === 'heat') {
@@ -521,7 +575,22 @@ export function shopTurnPlan(part) {
       });
       continue;
     }
-    if (op.kind === 'drill') continue;
+    if (op.kind === 'drill' || op.kind === 'mill' || op.kind === 'thread') continue;
+    if (op.kind === 'grind') {
+      if (!cards.some((c) => c.kind === 'grind')) {
+        pushCard(cards, {
+          kind: 'grind',
+          phase: 'send',
+          title: 'Сдай на шлифовку',
+          size: '',
+          line: 'Шейки, если чистовая не вывела биение. После правки, до резьбы.',
+          why: 'Тонкая шейка после термо гуляет. Шлиф снимет то, что токарка не держит.',
+          hint: '',
+        });
+      }
+      if (!cards.some((c) => c.phase === 'extra')) emitExtras(cards, part, solved, cut);
+      continue;
+    }
     if (op.kind === 'inspect') continue;
   }
 
@@ -536,6 +605,8 @@ export function shopTurnPlan(part) {
     const hasFinish = cards.some((c) => c.kind === 'turn' && c.phase === 'finish');
     if (hasFinish) emitExtras(cards, part, solved, cut);
   }
+
+  emitOffMachine(cards, part, ops);
 
   if (!cards.some((c) => c.kind === 'check')) {
     pushCard(cards, {

@@ -1,7 +1,7 @@
 // Расчёт ступенчатого вала по тем размерам, которые стоят на чертеже.
 // Недостающая длина — один остаток. Допуски не выдумываются.
 
-import { threadGeom, threadSpan, threadLabel } from './threads.js';
+import { threadGeom, threadSpan, threadLabel, parseThreadText, specToThread } from './threads.js';
 import { metalById } from './metals.js';
 
 const UM = 1000;
@@ -710,6 +710,8 @@ export function emptyPart() {
       noseR: 0.4,
       doc: 1.2,
       cutMode: 'auto',
+      barD: null,
+      barL: null,
       metal: 'st45',
       sigma: 600,
       sigmaUnit: 'mpa',
@@ -779,6 +781,53 @@ export function exampleFromPhoto() {
   });
   p.seq = 3;
   p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  return p;
+}
+
+export function exampleShaft130() {
+  const p = emptyPart();
+  p.drawing = { name: 'Вал', code: 'П-18734-б', format: 'A4' };
+  p.settings.backCenter = true;
+  p.settings.metal = 'st45';
+  p.settings.cutMode = 'auto';
+  p.settings.chuck = 'left';
+  const a = newStep(p);
+  a.d = 18;
+  a.dDec = 0;
+  a.lenMode = 'rest';
+  a.fillet = 0.5;
+  a.filletDec = 1;
+  const b = newStep(p);
+  b.d = 10;
+  b.dDec = 0;
+  b.len = 21;
+  b.lenMode = 'draw';
+  b.lenComputed = true;
+  b.thread = specToThread(parseThreadText('M10×1-6g'));
+  b.chamfer = chamferFromDims(10, 8, 45);
+  const c = newStep(p);
+  c.d = 8;
+  c.dDec = 0;
+  c.len = 24;
+  c.lenMode = 'draw';
+  c.lenTol = { es: 0.2, ei: -0.2, dec: 1 };
+  const d = newStep(p);
+  d.d = 6;
+  d.dDec = 0;
+  d.len = 40;
+  d.lenMode = 'draw';
+  d.thread = specToThread(parseThreadText('M6-6e'));
+  d.thread.len = 25;
+  d.thread.lenDec = 0;
+  p.steps.push(a, b, c, d);
+  p.seq = 5;
+  p.overall = { len: 130, lenDec: 0 };
+  p.chamferLeft = { c: 3, cDec: 0, ang: 45, angDec: 0 };
+  p.holes = [
+    { d: 5, through: true, n: 2, offset: 34 },
+    { d: 7, through: true, n: 1, note: 'А3' },
+  ];
+  p.slots = { n: 2, ang: 60, r: 3 };
   return p;
 }
 
@@ -1068,6 +1117,35 @@ export function solve(part) {
     if (s.d == null || !Number.isFinite(Number(s.d))) continue;
     if (stockD == null || toUm(s.d) > toUm(stockD)) stockD = s.d;
   }
+  const barD = part.settings && part.settings.barD > 0 ? Number(part.settings.barD) : null;
+  const barL = part.settings && part.settings.barL > 0 ? Number(part.settings.barL) : null;
+  if (barD > 0 && (stockD == null || toUm(barD) > toUm(stockD))) stockD = barD;
+  if (barD > 0 && stockD != null && toUm(barD) + 20 < toUm(stockD)) {
+    issues.push({
+      level: 'warn',
+      code: 'bar-thin',
+      text:
+        'Пруток Ø' +
+        smartFmt(barD) +
+        ' тоньше детали Ø' +
+        smartFmt(stockD) +
+        '. Из этого не выточишь — возьми пруток не тоньше детали.',
+    });
+  }
+  if (barL > 0 && overallLen > 0 && toUm(barL) + 20 < toUm(overallLen)) {
+    issues.push({
+      level: 'warn',
+      code: 'bar-short',
+      text:
+        'Пруток L=' +
+        smartFmt(barL) +
+        ' короче детали ' +
+        smartFmt(overallLen) +
+        '. Нужна длина хотя бы ' +
+        smartFmt(overallLen + 5) +
+        ' мм — на деталь и зажим.',
+    });
+  }
 
   const stepOut = steps.map((s, i) => {
     const dBand = s.d == null ? null : band(s.d, s.tol);
@@ -1130,6 +1208,16 @@ export function solve(part) {
           smartFmt(stockD) +
           ' справочный — в допуск его не гнать. Сколько снимать на меньших диаметрах, считается от него.',
       });
+    } else if (barD > 0) {
+      issues.push({
+        level: 'info',
+        code: 'bar-set',
+        text:
+          'Пруток Ø' +
+          smartFmt(barD) +
+          (barL > 0 ? ' × ' + smartFmt(barL) : '') +
+          '. Съём на Ø считается от него.',
+      });
     } else if (steps.some((s) => s.d != null && !s.ref && toUm(s.d) === toUm(stockD))) {
       issues.push({
         level: 'info',
@@ -1137,7 +1225,7 @@ export function solve(part) {
         text:
           'Припуск на наибольший Ø' +
           smartFmt(stockD) +
-          ' с прутка неизвестен и для длин не нужен. Заготовку больше этого диаметра программа не спрашивает.',
+          ' с прутка неизвестен. Впиши заготовку в Техн.: Ø и длину прутка.',
       });
     }
   }

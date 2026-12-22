@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyPart, exampleFromPhoto, newStep } from '../src/model.js';
+import { emptyPart, exampleFromPhoto, exampleShaft130, newStep, solve } from '../src/model.js';
 import { buildGcode } from '../src/gcode.js';
 import {
   fmtOpNo,
@@ -14,6 +14,7 @@ import {
   turningOpNos,
   defaultHeatKind,
   analyzeTech,
+  resolveBar,
 } from '../src/route.js';
 import { metalById } from '../src/metals.js';
 
@@ -124,4 +125,55 @@ test('алюминий без закалки вала — поводка не с
   assert.ok(plan.warp.level === 'low' || plan.warp.level === 'none');
   const ops = suggestRoute(p);
   assert.ok(!ops.some((o) => o.title === 'Правка'));
+});
+
+test('вал 130 с чертежа: маршрут завода, пруток авто', () => {
+  const p = exampleShaft130();
+  const bar = resolveBar(p);
+  assert.ok(bar.d >= 21);
+  assert.ok(bar.len >= 135);
+  assert.equal(bar.autoD, true);
+  const ops = suggestRoute(p);
+  const kinds = ops.map((o) => o.kind);
+  assert.equal(kinds[0], 'stock');
+  assert.equal(kinds[1], 'turn');
+  assert.ok(kinds.includes('heat'));
+  assert.ok(kinds.includes('thread'));
+  assert.ok(kinds.includes('drill'));
+  assert.ok(kinds.includes('mill'));
+  assert.ok(kinds.indexOf('thread') > kinds.lastIndexOf('turn'));
+  assert.ok(kinds.indexOf('drill') > kinds.indexOf('thread'));
+  assert.ok(kinds.indexOf('mill') > kinds.indexOf('drill'));
+  assert.match(ops[0].text, /Ø/);
+  assert.match(ops.find((o) => o.kind === 'thread').text, /M10/);
+  assert.match(ops.find((o) => o.kind === 'thread').text, /M6/);
+  assert.match(ops.find((o) => o.kind === 'drill').text, /Ø5/);
+  assert.match(ops.find((o) => o.kind === 'drill').text, /Ø7/);
+  assert.match(ops.find((o) => o.kind === 'mill').text, /паз/i);
+  assert.equal(ops[ops.length - 1].kind, 'inspect');
+});
+
+test('заготовка с ввода, не авто', () => {
+  const p = exampleShaft130();
+  p.settings.barD = 21;
+  p.settings.barL = 135;
+  const bar = resolveBar(p);
+  assert.equal(bar.d, 21);
+  assert.equal(bar.len, 135);
+  assert.equal(bar.autoD, false);
+  const ops = suggestRoute(p);
+  assert.match(ops[0].text, /Ø21/);
+  assert.match(ops[0].text, /135/);
+  const solved = solve(p);
+  assert.equal(solved.stockD, 21);
+  assert.ok(solved.steps[0].stockSide > 0);
+});
+
+test('пруток тоньше детали — замечание', () => {
+  const p = exampleShaft130();
+  p.settings.barD = 12;
+  const bar = resolveBar(p);
+  assert.ok(bar.issues.some((t) => /тоньше/.test(t)));
+  const solved = solve(p);
+  assert.ok(solved.issues.some((i) => i.code === 'bar-thin'));
 });

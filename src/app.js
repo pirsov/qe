@@ -1,5 +1,6 @@
 import {
   emptyPart,
+  exampleShaft130,
   newStep,
   solve,
   smartFmt,
@@ -47,6 +48,7 @@ import {
   defaultHeatKind,
   analyzeTech,
   techSummary,
+  resolveBar,
 } from './route.js';
 import { buildGostSet, fmtScale } from './gost.js';
 import { drawGostPage, gostFileName } from './drawGost.js';
@@ -2040,6 +2042,70 @@ function touchTech() {
   save();
 }
 
+function fillStockBox() {
+  const dIn = document.getElementById('stockD');
+  const lIn = document.getElementById('stockL');
+  const hint = document.getElementById('stockHint');
+  if (!dIn || !lIn) return;
+  const plan = analyzeTech(part);
+  const bar = plan.bar || resolveBar(part, plan.geom, plan.allow);
+  const focused = document.activeElement;
+  if (focused !== dIn) dIn.value = bar.d > 0 ? String(bar.d).replace('.', ',') : '';
+  if (focused !== lIn) lIn.value = bar.len > 0 ? String(bar.len).replace('.', ',') : '';
+  if (hint) {
+    const bits = [];
+    if (bar.autoD || bar.autoL) {
+      bits.push(
+        'Авто под деталь: Ø' +
+          smartFmt(bar.sug && bar.sug.d) +
+          ' × ' +
+          smartFmt(bar.sug && bar.sug.len) +
+          '. Если пруток другой — впиши свой, маршрут и навигатор пересчитают.'
+      );
+    } else {
+      bits.push('Считаем с этого прутка: съём, зажим, черновая.');
+    }
+    if (bar.issues && bar.issues.length) bits.push(bar.issues.join(' '));
+    hint.textContent = bits.join(' ');
+    hint.className = 'stockhint' + (bar.issues && bar.issues.length ? ' bad' : '');
+  }
+}
+
+function applyStockFromInputs() {
+  const dIn = document.getElementById('stockD');
+  const lIn = document.getElementById('stockL');
+  if (!dIn || !lIn) return;
+  const pd = parseEntry(dIn.value);
+  const pl = parseEntry(lIn.value);
+  part.settings.barD = pd.ok && pd.n > 0 ? pd.n : null;
+  part.settings.barL = pl.ok && pl.n > 0 ? pl.n : null;
+  if (!part.tech || part.tech.auto) rebuildTech(part);
+  last = solve(part);
+  save();
+  paintTech();
+}
+
+function loadExampleShaft() {
+  if (part.steps.length && !confirm('Набрать вал с чертежа 130 мм? Текущая деталь пропадёт.')) return;
+  part = exampleShaft130();
+  rebuildTech(part);
+  undo = [];
+  typed = false;
+  entry = {
+    kind: 'step',
+    index: 0,
+    field: 'd',
+    side: 'left',
+    buf: '',
+    replace: true,
+    mirror: false,
+    turn: null,
+  };
+  last = solve(part);
+  save();
+  render();
+}
+
 function paintTech() {
   const root = document.getElementById('techRoot');
   if (!root) return;
@@ -2047,13 +2113,20 @@ function paintTech() {
   const ops = tech.ops;
   const busy = document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
   if (busy) return;
+  fillStockBox();
   const sum = root.querySelector('#techSum');
   if (sum) {
     const plan = analyzeTech(part);
     const warp = plan.warp && plan.warp.level;
     sum.className = 'cutread' + (warp === 'high' ? ' bad' : warp === 'mid' ? ' hint' : '');
+    const bar = plan.bar;
+    const barTxt =
+      bar && bar.d
+        ? ' · пруток Ø' + smartFmt(bar.d) + (bar.len ? '×' + smartFmt(bar.len) : '')
+        : '';
     sum.textContent =
       techSummary(plan) +
+      barTxt +
       ' · ' +
       ops.length +
       ' опер. · 005…' +
@@ -2177,7 +2250,17 @@ function mountTech(parent) {
     '<div class="techbar">' +
     '<button type="button" class="go" data-tech="shop">Навигатор</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
+    '<button type="button" data-tech="example">Пример вала</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
+    '</div>' +
+    '<div class="stockbox">' +
+    '<div class="stocklab">Заготовка, пруток</div>' +
+    '<div class="stockrow">' +
+    '<label>Ø, мм<input id="stockD" inputmode="decimal" autocomplete="off"></label>' +
+    '<label>L, мм<input id="stockL" inputmode="decimal" autocomplete="off"></label>' +
+    '<button type="button" data-tech="stockauto">Авто</button>' +
+    '</div>' +
+    '<div class="stockhint" id="stockHint"></div>' +
     '</div>' +
     '<div class="cutread" id="techSum"></div>' +
     '<div id="techList"></div>';
@@ -2190,6 +2273,19 @@ function mountTech(parent) {
     if (act === 'shop') {
       shopUi.i = 0;
       openSheet('shop');
+      return;
+    }
+    if (act === 'example') {
+      loadExampleShaft();
+      return;
+    }
+    if (act === 'stockauto') {
+      part.settings.barD = null;
+      part.settings.barL = null;
+      if (!part.tech || part.tech.auto) rebuildTech(part);
+      last = solve(part);
+      save();
+      paintTech();
       return;
     }
     if (act === 'build') {
@@ -2247,6 +2343,10 @@ function mountTech(parent) {
       return;
     }
   });
+  wrap.querySelector('#stockD').addEventListener('change', applyStockFromInputs);
+  wrap.querySelector('#stockL').addEventListener('change', applyStockFromInputs);
+  wrap.querySelector('#stockD').addEventListener('blur', applyStockFromInputs);
+  wrap.querySelector('#stockL').addEventListener('blur', applyStockFromInputs);
   wrap.addEventListener('input', (e) => {
     const field = e.target.dataset && e.target.dataset.f;
     if (!field) return;

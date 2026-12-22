@@ -4,7 +4,7 @@
 import { solve, smartFmt, fmtDec, grooveSpan, resolveCut } from './model.js';
 import { metalById } from './metals.js';
 import { threadSpan, threadLabel } from './threads.js';
-import { ensureTech, fmtOpNo, analyzeTech } from './route.js';
+import { ensureTech, fmtOpNo, analyzeTech, resolveBar } from './route.js';
 
 export const ROUGH_ALLOW = 1;
 
@@ -67,6 +67,9 @@ function gostRadii(part) {
 }
 
 export function stockSize(part, solved) {
+  const plan = analyzeTech(part);
+  const bar = resolveBar(part, plan.geom, plan.allow);
+  if (bar.d > 0 || bar.len > 0) return { d: bar.d, L: bar.len };
   const d = gostMaxD(part);
   const L = overallLen(part, solved);
   return {

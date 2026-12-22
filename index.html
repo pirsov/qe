@@ -362,6 +362,50 @@
     flex: 1 1 100%;
     height: 44px;
   }
+  .stockbox {
+    background: var(--panel2);
+    border-radius: 12px;
+    padding: 10px 12px 8px;
+    margin: 0 0 10px;
+  }
+  .stocklab { font-weight: 650; font-size: 14px; margin: 0 0 8px; }
+  .stockrow {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  .stockrow label {
+    flex: 1;
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .stockrow input {
+    width: 100%;
+    height: 42px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--txt);
+    font-size: 20px;
+    font-weight: 750;
+    padding: 0 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stockrow button {
+    height: 42px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--txt);
+    font-size: 13px;
+    flex: 0 0 auto;
+  }
+  .stockhint { color: var(--muted); font-size: 12px; margin: 8px 0 0; line-height: 1.4; }
+  .stockhint.bad { color: var(--err); }
   #shopRoot { padding: 4px 0 16px; }
   .shopprog { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
   .shopstrip {
@@ -3706,6 +3750,8 @@ function emptyPart() {
       noseR: 0.4,
       doc: 1.2,
       cutMode: 'auto',
+      barD: null,
+      barL: null,
       metal: 'st45',
       sigma: 600,
       sigmaUnit: 'mpa',
@@ -3775,6 +3821,53 @@ function exampleFromPhoto() {
   });
   p.seq = 3;
   p.overall = { len: 130, lenDec: 0, tol: { es: 0, ei: -0.2, dec: 1 }, tech: true };
+  return p;
+}
+
+function exampleShaft130() {
+  const p = emptyPart();
+  p.drawing = { name: 'Вал', code: 'П-18734-б', format: 'A4' };
+  p.settings.backCenter = true;
+  p.settings.metal = 'st45';
+  p.settings.cutMode = 'auto';
+  p.settings.chuck = 'left';
+  const a = newStep(p);
+  a.d = 18;
+  a.dDec = 0;
+  a.lenMode = 'rest';
+  a.fillet = 0.5;
+  a.filletDec = 1;
+  const b = newStep(p);
+  b.d = 10;
+  b.dDec = 0;
+  b.len = 21;
+  b.lenMode = 'draw';
+  b.lenComputed = true;
+  b.thread = specToThread(parseThreadText('M10×1-6g'));
+  b.chamfer = chamferFromDims(10, 8, 45);
+  const c = newStep(p);
+  c.d = 8;
+  c.dDec = 0;
+  c.len = 24;
+  c.lenMode = 'draw';
+  c.lenTol = { es: 0.2, ei: -0.2, dec: 1 };
+  const d = newStep(p);
+  d.d = 6;
+  d.dDec = 0;
+  d.len = 40;
+  d.lenMode = 'draw';
+  d.thread = specToThread(parseThreadText('M6-6e'));
+  d.thread.len = 25;
+  d.thread.lenDec = 0;
+  p.steps.push(a, b, c, d);
+  p.seq = 5;
+  p.overall = { len: 130, lenDec: 0 };
+  p.chamferLeft = { c: 3, cDec: 0, ang: 45, angDec: 0 };
+  p.holes = [
+    { d: 5, through: true, n: 2, offset: 34 },
+    { d: 7, through: true, n: 1, note: 'А3' },
+  ];
+  p.slots = { n: 2, ang: 60, r: 3 };
   return p;
 }
 
@@ -4064,6 +4157,35 @@ function solve(part) {
     if (s.d == null || !Number.isFinite(Number(s.d))) continue;
     if (stockD == null || toUm(s.d) > toUm(stockD)) stockD = s.d;
   }
+  const barD = part.settings && part.settings.barD > 0 ? Number(part.settings.barD) : null;
+  const barL = part.settings && part.settings.barL > 0 ? Number(part.settings.barL) : null;
+  if (barD > 0 && (stockD == null || toUm(barD) > toUm(stockD))) stockD = barD;
+  if (barD > 0 && stockD != null && toUm(barD) + 20 < toUm(stockD)) {
+    issues.push({
+      level: 'warn',
+      code: 'bar-thin',
+      text:
+        'Пруток Ø' +
+        smartFmt(barD) +
+        ' тоньше детали Ø' +
+        smartFmt(stockD) +
+        '. Из этого не выточишь — возьми пруток не тоньше детали.',
+    });
+  }
+  if (barL > 0 && overallLen > 0 && toUm(barL) + 20 < toUm(overallLen)) {
+    issues.push({
+      level: 'warn',
+      code: 'bar-short',
+      text:
+        'Пруток L=' +
+        smartFmt(barL) +
+        ' короче детали ' +
+        smartFmt(overallLen) +
+        '. Нужна длина хотя бы ' +
+        smartFmt(overallLen + 5) +
+        ' мм — на деталь и зажим.',
+    });
+  }
 
   const stepOut = steps.map((s, i) => {
     const dBand = s.d == null ? null : band(s.d, s.tol);
@@ -4126,6 +4248,16 @@ function solve(part) {
           smartFmt(stockD) +
           ' справочный — в допуск его не гнать. Сколько снимать на меньших диаметрах, считается от него.',
       });
+    } else if (barD > 0) {
+      issues.push({
+        level: 'info',
+        code: 'bar-set',
+        text:
+          'Пруток Ø' +
+          smartFmt(barD) +
+          (barL > 0 ? ' × ' + smartFmt(barL) : '') +
+          '. Съём на Ø считается от него.',
+      });
     } else if (steps.some((s) => s.d != null && !s.ref && toUm(s.d) === toUm(stockD))) {
       issues.push({
         level: 'info',
@@ -4133,7 +4265,7 @@ function solve(part) {
         text:
           'Припуск на наибольший Ø' +
           smartFmt(stockD) +
-          ' с прутка неизвестен и для длин не нужен. Заготовку больше этого диаметра программа не спрашивает.',
+          ' с прутка неизвестен. Впиши заготовку в Техн.: Ø и длину прутка.',
       });
     }
   }
@@ -4571,6 +4703,7 @@ function spanOf(solved, a, b) {
 
 
 
+
 function fmtLd(n) {
   if (!(n > 0) || !Number.isFinite(n)) return '—';
   return smartFmt(Math.round(n * 10) / 10);
@@ -4692,11 +4825,21 @@ function partGeom(part) {
     slender,
     neck,
     tight: hasTightTol(part),
-    hole: !!(part && part.hole && part.hole.d > 0),
+    hole: techHoles(part).length > 0,
     thread: hasThread(part),
+    slots: !!(part && part.slots && part.slots.n > 0),
     n: steps.length,
     center: !!(part && part.settings && part.settings.backCenter),
   };
+}
+
+function techHoles(part) {
+  const out = [];
+  if (part && part.hole && part.hole.d > 0) out.push(part.hole);
+  for (const h of (part && part.holes) || []) {
+    if (h && h.d > 0) out.push(h);
+  }
+  return out;
 }
 
 function defaultHeatKind(metal) {
@@ -4914,43 +5057,87 @@ function makeHeatOp(part, metal, heat) {
 }
 
 function stockD(geom, allow) {
-  if (!(geom.Dmax > 0)) return 0;
+  if (!(geom && geom.Dmax > 0)) return 0;
   const extra = 2 * (allow && allow.rough ? allow.rough : 1) + 1;
   return Math.ceil(geom.Dmax + Math.max(3, extra));
 }
 
 function stockL(geom) {
-  if (!(geom.L > 0)) return 0;
+  if (!(geom && geom.L > 0)) return 0;
   return Math.ceil(geom.L + 6);
 }
 
-function barStock(geom, allow) {
+function suggestBar(geom, allow) {
   return { d: stockD(geom, allow), len: stockL(geom) };
 }
 
+function resolveBar(part, geom, allow) {
+  const g = geom || partGeom(part);
+  const a = allow;
+  const sug = suggestBar(g, a);
+  const st = (part && part.settings) || {};
+  const d = st.barD > 0 ? Number(st.barD) : sug.d;
+  const len = st.barL > 0 ? Number(st.barL) : sug.len;
+  const issues = [];
+  if (g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax) {
+    issues.push('Пруток Ø' + smartFmt(d) + ' тоньше детали Ø' + smartFmt(g.Dmax) + ' — не выйдет.');
+  } else if (a && a.rough > 0 && g.Dmax > 0 && d > 0 && d + 0.05 < g.Dmax + 2 * a.rough) {
+    issues.push(
+      'На черновую мало: припуск ' +
+        smartFmt(a.rough) +
+        ' на сторону, авто Ø' +
+        smartFmt(sug.d) +
+        '.'
+    );
+  }
+  if (g.L > 0 && len > 0 && len + 0.05 < g.L) {
+    issues.push('Пруток L=' + smartFmt(len) + ' короче детали ' + smartFmt(g.L) + ' — не выйдет.');
+  } else if (g.L > 0 && len > 0 && len < g.L + 5) {
+    issues.push('На зажим после вытяжки мало: нужно хотя бы ' + smartFmt(g.L + 5) + ' мм.');
+  }
+  return {
+    d,
+    len,
+    sug,
+    autoD: !(st.barD > 0),
+    autoL: !(st.barL > 0),
+    issues,
+  };
+}
+
+function barStock(geom, allow, part) {
+  if (part) {
+    const bar = resolveBar(part, geom, allow);
+    return { d: bar.d, len: bar.len };
+  }
+  return suggestBar(geom, allow);
+}
+
 function stockText(plan) {
-  const { metal, geom, allow, warp } = plan;
+  const { metal, geom, allow, warp, bar } = plan;
   const mark = metal && metal.name ? metal.name : 'сталь';
-  const sd = stockD(geom, allow);
-  const sL = stockL(geom);
+  const sd = bar && bar.d ? bar.d : stockD(geom, allow);
+  const sL = bar && bar.len ? bar.len : stockL(geom);
   let t = 'Пруток ' + mark;
   if (sd) t += ' Ø' + smartFmt(sd);
-  if (sL) t += ', L=' + smartFmt(sL);
-  t += '. Отрезать, торцевать';
+  if (sL) t += ' × ' + smartFmt(sL);
+  t += '. Отрежь, подрежь торец';
   if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
-    t += ', засверлить центры — после термо править и точить в центрах';
+    t += ', засверли центры — длинное потом точить в центрах';
   }
   t += '.';
-  if (warp && (warp.level === 'mid' || warp.level === 'high')) {
+  if (bar && bar.issues && bar.issues.length) t += ' ' + bar.issues.join(' ');
+  else if (warp && (warp.level === 'mid' || warp.level === 'high')) {
     t += ' На Ø заложен припуск под поводку ' + smartFmt(allow.rough) + ' мм на сторону.';
   }
+  if (bar && (bar.autoD || bar.autoL)) t += ' Если пруток другой — впиши Ø и длину сверху.';
   return t;
 }
 
 function roughText(plan) {
   const { metal, geom, allow, warp, heat } = plan;
   let t = 'Точить начерно по контуру, припуск ' + smartFmt(allow.rough) + ' мм на сторону.';
-  const sd = stockD(geom, allow);
+  const sd = plan.bar && plan.bar.d ? plan.bar.d : stockD(geom, allow);
   if (sd) t += ' С прутка Ø' + smartFmt(sd) + '.';
   if (heat && (warp.level === 'mid' || warp.level === 'high')) {
     t += ' Не точить в чистовой размер — после термо поведёт, останется ' + smartFmt(allow.finish) + ' мм на чистовую.';
@@ -5005,7 +5192,8 @@ function analyzeTech(part) {
   const allow = techAllows(warp, metal, heat);
   const needStraight = !!(heat && (warp.level === 'mid' || warp.level === 'high'));
   const needGrind = allow.grind > 0;
-  return { metal, geom, heat, warp, allow, needStraight, needGrind };
+  const bar = resolveBar(part, geom, allow);
+  return { metal, geom, heat, warp, allow, needStraight, needGrind, bar };
 }
 
 function techSummary(plan) {
@@ -5024,24 +5212,72 @@ function techSummary(plan) {
   return t;
 }
 
+function holeLine(h) {
+  const n = h.n > 1 ? h.n + ' отв. ' : 'отв. ';
+  let t = n + 'Ø' + smartFmt(h.d);
+  if (h.note) t += h.note;
+  if (h.through) t += ', сквозное';
+  else if (h.depth > 0) t += ', глубина ' + smartFmt(h.depth);
+  if (h.offset > 0) t += ', от торца ' + smartFmt(h.offset);
+  return t;
+}
+
+function drillText(part) {
+  const hs = techHoles(part);
+  const bits = hs.map(holeLine);
+  return (
+    'Сверли после чистовой, когда цилиндры уже в размер. ' +
+    (bits.length ? bits.join('; ') + '.' : 'По чертежу.') +
+    ' Разметка или кондуктор. До обточки не сверли — уведёт.'
+  );
+}
+
+function millText(part) {
+  const s = part && part.slots;
+  let t = 'Фрезеруй пазы после токарки, база — чистовой цилиндр.';
+  if (s && s.n > 0) t += ' ' + s.n + ' паза';
+  if (s && s.ang > 0) t += ', ' + smartFmt(s.ang) + '°';
+  if (s && s.r > 0) t += ', R' + smartFmt(s.r);
+  t += '.';
+  return t;
+}
+
+function threadOpText(part) {
+  const labels = ((part && part.steps) || [])
+    .filter((s) => s && s.thread && s.thread.d > 0)
+    .map((s) => {
+      let t = threadLabel(s.thread);
+      if (s.thread.len > 0) t += ' на ' + smartFmt(s.thread.len);
+      return t;
+    });
+  return (
+    'Нарежь после фаски, на чистовой шейке. Шаг с ходового винта, коробку подач не трогай. ' +
+    (labels.length ? labels.join(', ') + '.' : 'По чертежу.')
+  );
+}
+
 function pushDrillThread(part, ops, plan) {
-  if (plan.geom.hole) {
-    const h = part.hole;
-    ops.push(
-      newOp(part, 'drill', {
-        title: 'Сверлильная',
-        text:
-          'Сверлить Ø' +
-          smartFmt(h.d) +
-          (h.through ? ', сквозное.' : h.depth > 0 ? ', глубина ' + smartFmt(h.depth) + '.' : '.'),
-      })
-    );
-  }
   if (plan.geom.thread) {
     ops.push(
       newOp(part, 'thread', {
         title: 'Нарезание резьбы',
-        text: 'Нарезать резьбу по чертежу, цикл после чистовой шейки.',
+        text: threadOpText(part),
+      })
+    );
+  }
+  if (plan.geom.hole) {
+    ops.push(
+      newOp(part, 'drill', {
+        title: 'Сверлильная',
+        text: drillText(part),
+      })
+    );
+  }
+  if (plan.geom.slots) {
+    ops.push(
+      newOp(part, 'mill', {
+        title: 'Фрезерная',
+        text: millText(part),
       })
     );
   }
@@ -5356,20 +5592,29 @@ const PHASE_NAME = {
   heat: 'Термо',
   finish: 'Чистовая',
   extra: 'Фаски',
+  send: 'Сдать',
   check: 'Проверка',
 };
+
+function holeIsLatheAxial(h) {
+  if (!h || !(h.d > 0)) return false;
+  if (h.n > 1) return false;
+  if (h.offset > 0) return false;
+  return true;
+}
 
 function shopPhaseName(phase) {
   return PHASE_NAME[phase] || '';
 }
 
-function shopBar(analysis) {
+function shopBar(part, analysis) {
   const geom = analysis.geom || {};
-  const raw = barStock(geom, analysis.allow);
+  const raw = resolveBar(part, geom, analysis.allow);
   const d = raw.d || geom.Dmax || 0;
   const partL = geom.L || 0;
-  const len = Math.max(raw.len || 0, partL > 0 ? partL + CHUCK_STUB : 0);
-  return { d, len, partL, stub: CHUCK_STUB };
+  const stub = CHUCK_STUB;
+  const len = raw.len > 0 ? raw.len : partL > 0 ? partL + stub : 0;
+  return { d, len, partL, stub, issues: raw.issues || [] };
 }
 
 function shopClamp(bar) {
@@ -5692,6 +5937,47 @@ function emitExtras(cards, part, solved, cut) {
   }
 }
 
+function emitOffMachine(cards, part, ops) {
+  const hs = [];
+  if (part.hole && part.hole.d > 0 && !holeIsLatheAxial(part.hole)) hs.push(part.hole);
+  for (const h of (part && part.holes) || []) {
+    if (h && h.d > 0) hs.push(h);
+  }
+  if (hs.length) {
+    const size = hs
+      .map((h) => (h.n > 1 ? h.n + '×Ø' : 'Ø') + smartFmt(h.d) + (h.note || ''))
+      .join(', ');
+    pushCard(cards, {
+      kind: 'send',
+      phase: 'send',
+      title: 'Сдай на сверлилку',
+      size,
+      line:
+        'Не на Иж. После чистовой, иначе уведёт. ' +
+        size +
+        (hs.some((h) => h.offset > 0) ? ', от торца ' + smartFmt(hs.find((h) => h.offset > 0).offset) : '') +
+        '.',
+      why: 'Поперечные отверстия — на сверлильном, база уже в размер. До обточки не сверли.',
+      hint: 'разметка или кондуктор',
+    });
+  }
+  if (part.slots && part.slots.n > 0) {
+    let line = 'Не на Иж. Пазы после токарки, база — чистовой цилиндр. ' + part.slots.n + ' паза';
+    if (part.slots.ang > 0) line += ', ' + smartFmt(part.slots.ang) + '°';
+    if (part.slots.r > 0) line += ', R' + smartFmt(part.slots.r);
+    line += '.';
+    pushCard(cards, {
+      kind: 'send',
+      phase: 'send',
+      title: 'Сдай на фрезу',
+      size: part.slots.n + ' паза',
+      line,
+      why: 'Пазы не точат. Сначала шейка в размер, потом фреза.',
+      hint: '',
+    });
+  }
+}
+
 function shopTurnPlan(part) {
   const cards = [];
   const steps = (part && part.steps) || [];
@@ -5709,7 +5995,7 @@ function shopTurnPlan(part) {
   }
   const solved = solve(part);
   const analysis = analyzeTech(part);
-  const bar = shopBar(analysis);
+  const bar = shopBar(part, analysis);
   const cut = cutWithCenter(part);
   const tech = ensureTech(part);
   const ops = tech.ops || [];
@@ -5728,6 +6014,7 @@ function shopTurnPlan(part) {
     line:
       'Пруток Ø' +
       smartFmt(barD) +
+      (bar.len > 0 ? ' × ' + smartFmt(bar.len) : '') +
       '. Кулачки на ' +
       (clamp.mm ? smartFmt(clamp.mm) + ' мм' : nDWord) +
       ' — это ' +
@@ -5735,7 +6022,9 @@ function shopTurnPlan(part) {
       '. На ' +
       smartFmt(bar.stub) +
       ' мм пока не зажимай, вырвет.',
-    why: 'Сначала глубоко: торец и центр. Пятёрку оставишь, когда бабка уже в лунке.',
+    why: bar.issues && bar.issues.length
+      ? bar.issues[0]
+      : 'Сначала глубоко: торец и центр. Пятёрку оставишь, когда бабка уже в лунке.',
     hint: clamp.nD >= 3 ? 'три диаметра лучше двух' : 'пруток короткий — хотя бы два диаметра',
   });
   pushCard(
@@ -5802,7 +6091,7 @@ function shopTurnPlan(part) {
     hint: 'один зажим, бабка на месте',
   });
 
-  if (part.hole && part.hole.d > 0) {
+  if (part.hole && holeIsLatheAxial(part.hole)) {
     pushCard(
       cards,
       withMode(
@@ -5827,6 +6116,7 @@ function shopTurnPlan(part) {
   }
 
   const turnOps = ops.filter((o) => o.kind === 'turn');
+  const willGrind = ops.some((o) => o.kind === 'grind');
   let emittedRough = false;
   for (const op of ops) {
     if (op.kind === 'stock') continue;
@@ -5835,7 +6125,7 @@ function shopTurnPlan(part) {
       if (!hasHeat && turnOps.length > 1 && rough) continue;
       if (rough) emittedRough = true;
       emitCylinders(cards, part, solved, analysis, !!(hasHeat && rough), cut, bar);
-      if (!(hasHeat && rough)) emitExtras(cards, part, solved, cut);
+      if (!(hasHeat && rough) && !willGrind) emitExtras(cards, part, solved, cut);
       continue;
     }
     if (op.kind === 'heat') {
@@ -5862,7 +6152,22 @@ function shopTurnPlan(part) {
       });
       continue;
     }
-    if (op.kind === 'drill') continue;
+    if (op.kind === 'drill' || op.kind === 'mill' || op.kind === 'thread') continue;
+    if (op.kind === 'grind') {
+      if (!cards.some((c) => c.kind === 'grind')) {
+        pushCard(cards, {
+          kind: 'grind',
+          phase: 'send',
+          title: 'Сдай на шлифовку',
+          size: '',
+          line: 'Шейки, если чистовая не вывела биение. После правки, до резьбы.',
+          why: 'Тонкая шейка после термо гуляет. Шлиф снимет то, что токарка не держит.',
+          hint: '',
+        });
+      }
+      if (!cards.some((c) => c.phase === 'extra')) emitExtras(cards, part, solved, cut);
+      continue;
+    }
     if (op.kind === 'inspect') continue;
   }
 
@@ -5877,6 +6182,8 @@ function shopTurnPlan(part) {
     const hasFinish = cards.some((c) => c.kind === 'turn' && c.phase === 'finish');
     if (hasFinish) emitExtras(cards, part, solved, cut);
   }
+
+  emitOffMachine(cards, part, ops);
 
   if (!cards.some((c) => c.kind === 'check')) {
     pushCard(cards, {
@@ -5969,6 +6276,9 @@ function gostRadii(part) {
 }
 
 function stockSize(part, solved) {
+  const plan = analyzeTech(part);
+  const bar = resolveBar(part, plan.geom, plan.allow);
+  if (bar.d > 0 || bar.len > 0) return { d: bar.d, L: bar.len };
   const d = gostMaxD(part);
   const L = overallLen(part, solved);
   return {
@@ -12873,6 +13183,70 @@ function touchTech() {
   save();
 }
 
+function fillStockBox() {
+  const dIn = document.getElementById('stockD');
+  const lIn = document.getElementById('stockL');
+  const hint = document.getElementById('stockHint');
+  if (!dIn || !lIn) return;
+  const plan = analyzeTech(part);
+  const bar = plan.bar || resolveBar(part, plan.geom, plan.allow);
+  const focused = document.activeElement;
+  if (focused !== dIn) dIn.value = bar.d > 0 ? String(bar.d).replace('.', ',') : '';
+  if (focused !== lIn) lIn.value = bar.len > 0 ? String(bar.len).replace('.', ',') : '';
+  if (hint) {
+    const bits = [];
+    if (bar.autoD || bar.autoL) {
+      bits.push(
+        'Авто под деталь: Ø' +
+          smartFmt(bar.sug && bar.sug.d) +
+          ' × ' +
+          smartFmt(bar.sug && bar.sug.len) +
+          '. Если пруток другой — впиши свой, маршрут и навигатор пересчитают.'
+      );
+    } else {
+      bits.push('Считаем с этого прутка: съём, зажим, черновая.');
+    }
+    if (bar.issues && bar.issues.length) bits.push(bar.issues.join(' '));
+    hint.textContent = bits.join(' ');
+    hint.className = 'stockhint' + (bar.issues && bar.issues.length ? ' bad' : '');
+  }
+}
+
+function applyStockFromInputs() {
+  const dIn = document.getElementById('stockD');
+  const lIn = document.getElementById('stockL');
+  if (!dIn || !lIn) return;
+  const pd = parseEntry(dIn.value);
+  const pl = parseEntry(lIn.value);
+  part.settings.barD = pd.ok && pd.n > 0 ? pd.n : null;
+  part.settings.barL = pl.ok && pl.n > 0 ? pl.n : null;
+  if (!part.tech || part.tech.auto) rebuildTech(part);
+  last = solve(part);
+  save();
+  paintTech();
+}
+
+function loadExampleShaft() {
+  if (part.steps.length && !confirm('Набрать вал с чертежа 130 мм? Текущая деталь пропадёт.')) return;
+  part = exampleShaft130();
+  rebuildTech(part);
+  undo = [];
+  typed = false;
+  entry = {
+    kind: 'step',
+    index: 0,
+    field: 'd',
+    side: 'left',
+    buf: '',
+    replace: true,
+    mirror: false,
+    turn: null,
+  };
+  last = solve(part);
+  save();
+  render();
+}
+
 function paintTech() {
   const root = document.getElementById('techRoot');
   if (!root) return;
@@ -12880,13 +13254,20 @@ function paintTech() {
   const ops = tech.ops;
   const busy = document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
   if (busy) return;
+  fillStockBox();
   const sum = root.querySelector('#techSum');
   if (sum) {
     const plan = analyzeTech(part);
     const warp = plan.warp && plan.warp.level;
     sum.className = 'cutread' + (warp === 'high' ? ' bad' : warp === 'mid' ? ' hint' : '');
+    const bar = plan.bar;
+    const barTxt =
+      bar && bar.d
+        ? ' · пруток Ø' + smartFmt(bar.d) + (bar.len ? '×' + smartFmt(bar.len) : '')
+        : '';
     sum.textContent =
       techSummary(plan) +
+      barTxt +
       ' · ' +
       ops.length +
       ' опер. · 005…' +
@@ -13010,7 +13391,17 @@ function mountTech(parent) {
     '<div class="techbar">' +
     '<button type="button" class="go" data-tech="shop">Навигатор</button>' +
     '<button type="button" data-tech="build">Собрать по детали</button>' +
+    '<button type="button" data-tech="example">Пример вала</button>' +
     '<button type="button" data-act="gost">Чертёж ГОСТ</button>' +
+    '</div>' +
+    '<div class="stockbox">' +
+    '<div class="stocklab">Заготовка, пруток</div>' +
+    '<div class="stockrow">' +
+    '<label>Ø, мм<input id="stockD" inputmode="decimal" autocomplete="off"></label>' +
+    '<label>L, мм<input id="stockL" inputmode="decimal" autocomplete="off"></label>' +
+    '<button type="button" data-tech="stockauto">Авто</button>' +
+    '</div>' +
+    '<div class="stockhint" id="stockHint"></div>' +
     '</div>' +
     '<div class="cutread" id="techSum"></div>' +
     '<div id="techList"></div>';
@@ -13023,6 +13414,19 @@ function mountTech(parent) {
     if (act === 'shop') {
       shopUi.i = 0;
       openSheet('shop');
+      return;
+    }
+    if (act === 'example') {
+      loadExampleShaft();
+      return;
+    }
+    if (act === 'stockauto') {
+      part.settings.barD = null;
+      part.settings.barL = null;
+      if (!part.tech || part.tech.auto) rebuildTech(part);
+      last = solve(part);
+      save();
+      paintTech();
       return;
     }
     if (act === 'build') {
@@ -13080,6 +13484,10 @@ function mountTech(parent) {
       return;
     }
   });
+  wrap.querySelector('#stockD').addEventListener('change', applyStockFromInputs);
+  wrap.querySelector('#stockL').addEventListener('change', applyStockFromInputs);
+  wrap.querySelector('#stockD').addEventListener('blur', applyStockFromInputs);
+  wrap.querySelector('#stockL').addEventListener('blur', applyStockFromInputs);
   wrap.addEventListener('input', (e) => {
     const field = e.target.dataset && e.target.dataset.f;
     if (!field) return;
