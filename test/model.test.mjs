@@ -428,6 +428,29 @@ test('проточить слева вставляет новую ступень
   assert.equal(part.steps[1].len, 75);
 });
 
+test('проточить переносит допуск Ø и длины на новую ступень', () => {
+  const part = emptyPart();
+  part.steps.push(Object.assign(newStep(part), { d: 20, dDec: 0, len: 100, lenMode: 'draw' }));
+  const r = turnDown(
+    part,
+    0,
+    {
+      d: 16,
+      dDec: 0,
+      tol: { es: 0, ei: -0.05, dec: 2 },
+      len: 30,
+      lenDec: 0,
+      lenTol: { es: 0.1, ei: -0.1, dec: 1 },
+      from: 'right',
+    },
+    solve(part),
+  );
+  assert.equal(r.index, 1);
+  assert.deepEqual(part.steps[1].tol, { es: 0, ei: -0.05, dec: 2 });
+  assert.deepEqual(part.steps[1].lenTol, { es: 0.1, ei: -0.1, dec: 1 });
+  assert.equal(part.steps[0].tol, null);
+});
+
 test('проточить в плюс по диаметру нельзя', () => {
   const part = emptyPart();
   part.steps.push(Object.assign(newStep(part), { d: 18.3, dDec: 1, len: 85, lenMode: 'draw' }));

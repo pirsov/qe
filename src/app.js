@@ -141,6 +141,13 @@ function step() {
   return entry.kind === 'step' ? part.steps[entry.index] : null;
 }
 
+function draftTurn() {
+  if (!entry.turn) {
+    entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right', tol: null, lenTol: null };
+  }
+  return entry.turn;
+}
+
 function chamferTarget(index, side) {
   const n = part.steps.length;
   if (!n) return { kind: 'part', key: side === 'left' ? 'chamferLeft' : 'chamferRight' };
@@ -281,8 +288,13 @@ function storedString() {
     if (f === 'offset') return th.offset == null ? '' : fmtDec(th.offset, th.offsetDec || 0);
   }
   if (entry.kind === 'turn' && entry.turn) {
-    if (f === 'd') return entry.turn.d == null ? '' : fmtDec(entry.turn.d, entry.turn.dDec == null ? 1 : entry.turn.dDec);
-    if (f === 'len') return entry.turn.len == null ? '' : fmtDec(entry.turn.len, entry.turn.lenDec || 0);
+    const t = entry.turn;
+    if (f === 'd') return t.d == null ? '' : fmtDec(t.d, t.dDec == null ? 1 : t.dDec);
+    if (f === 'es') return t.tol ? fmtDev(t.tol.es, t.tol.dec) : '';
+    if (f === 'ei') return t.tol ? fmtDev(t.tol.ei, t.tol.dec) : '';
+    if (f === 'len') return t.len == null ? '' : fmtDec(t.len, t.lenDec || 0);
+    if (f === 'lenEs') return t.lenTol ? fmtDev(t.lenTol.es, t.lenTol.dec) : '';
+    if (f === 'lenEi') return t.lenTol ? fmtDev(t.lenTol.ei, t.lenTol.dec) : '';
   }
   if (entry.kind === 'overall' && part.overall) {
     const o = part.overall;
@@ -325,6 +337,10 @@ function activeGroup() {
 }
 
 function getTol(group) {
+  if (entry.kind === 'turn' && entry.turn) {
+    if (group === 'dia') return entry.turn.tol;
+    if (group === 'len') return entry.turn.lenTol;
+  }
   if (group === 'dia') return step() && step().tol;
   if (group === 'len') return step() && step().lenTol;
   if (group === 'overall') return part.overall && part.overall.tol;
@@ -337,6 +353,12 @@ function getTol(group) {
 }
 
 function setTol(group, tol) {
+  if (entry.kind === 'turn') {
+    const t = draftTurn();
+    if (group === 'dia') t.tol = tol;
+    else if (group === 'len') t.lenTol = tol;
+    return;
+  }
   if (group === 'dia' && step()) step().tol = tol;
   else if (group === 'len' && step()) step().lenTol = tol;
   else if (group === 'overall') {
@@ -489,13 +511,28 @@ function applyBuf() {
       if (value != null) c.cDec = dec;
     }
   } else if (entry.kind === 'turn') {
-    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
-    if (entry.field === 'd') {
-      entry.turn.d = value;
-      if (value != null) entry.turn.dDec = dec;
-    } else if (entry.field === 'len') {
-      entry.turn.len = value;
-      if (value != null) entry.turn.lenDec = dec;
+    const t = draftTurn();
+    const f = entry.field;
+    if (f === 'd') {
+      t.d = value;
+      if (value != null) t.dDec = dec;
+    } else if (f === 'es' || f === 'ei') {
+      writeSide(t, 'tol', f === 'es' ? 'es' : 'ei', value, dec);
+      if (entry.mirror && f === 'es' && value != null) {
+        t.tol.ei = -Math.abs(value);
+        t.tol.es = Math.abs(value);
+        t.tol.dec = dec;
+      }
+    } else if (f === 'len') {
+      t.len = value;
+      if (value != null) t.lenDec = dec;
+    } else if (f === 'lenEs' || f === 'lenEi') {
+      writeSide(t, 'lenTol', f === 'lenEs' ? 'es' : 'ei', value, dec);
+      if (entry.mirror && f === 'lenEs' && value != null) {
+        t.lenTol.ei = -Math.abs(value);
+        t.lenTol.es = Math.abs(value);
+        t.lenTol.dec = dec;
+      }
     }
   }
 }
@@ -671,10 +708,11 @@ function subtitle(solved) {
   if (entry.kind === 'gchamfer') return { text: 'Фаска на ребре паза, не на уступе ступени.', cls: 'hint' };
   if (entry.kind === 'turn') {
     const from = entry.turn && entry.turn.from === 'left' ? 'левого' : 'правого';
-    return {
-      text: 'Длина снимается с ' + from + ' торца этой ступени. Общая не растёт.',
-      cls: 'hint',
-    };
+    const t = entry.turn;
+    const bits = ['Длина с ' + from + ' торца. Общая не растёт.'];
+    if (t && t.tol) bits.push('допуск Ø ' + fmtDev(t.tol.es, t.tol.dec) + ' / ' + fmtDev(t.tol.ei, t.tol.dec));
+    if (t && t.lenTol) bits.push('допуск длины ' + fmtDev(t.lenTol.es, t.lenTol.dec) + ' / ' + fmtDev(t.lenTol.ei, t.lenTol.dec));
+    return { text: bits.join(' · '), cls: 'hint' };
   }
   if (entry.kind === 'thread') {
     const th = threadOf();
@@ -843,7 +881,16 @@ function renderChrome(solved) {
       ['offset', 'отступ'],
     ];
   }
-  else if (entry.kind === 'turn') spec = [['d', 'Ø'], ['len', 'длина']];
+  else if (entry.kind === 'turn') {
+    spec = [
+      ['d', 'Ø'],
+      ['es', 'верх Ø'],
+      ['ei', 'низ Ø'],
+      ['len', 'длина'],
+      ['lenEs', 'верх L'],
+      ['lenEi', 'низ L'],
+    ];
+  }
   for (const [id, label] of spec) {
     const b = document.createElement('button');
     b.type = 'button';
@@ -880,6 +927,15 @@ function renderChrome(solved) {
   };
   const s = step();
   if (s) {
+    const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
+    addBtn('tech', 'техн.', techOn);
+    addBtn('sym', '±', entry.mirror);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'убрать допуск', false);
+    if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
+      for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
+    }
     addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
     addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
     addBtn('groove', 'паз', !!s.groove);
@@ -892,15 +948,6 @@ function renderChrome(solved) {
     addBtn('turn', 'проточить', false);
     addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
     addBtn('ref', 'справ. *', s.ref);
-    const techOn = entry.field.startsWith('len') ? s.lenTech : s.tech;
-    addBtn('tech', 'техн.', techOn);
-    addBtn('sym', '±', entry.mirror);
-    addBtn('up', 'только верх', false);
-    addBtn('down', 'только низ', false);
-    addBtn('cleartol', 'убрать допуск', false);
-    if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
-      for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
-    }
     if (entry.field === 'fillet') addBtn('delfillet', 'без галтели', false);
     if (part.steps.length > 1) {
       addBtn('left', '←', false);
@@ -939,6 +986,13 @@ function renderChrome(solved) {
     addBtn('delchamfer', 'убрать фаску', false);
   } else if (entry.kind === 'turn') {
     const fromLeft = !!(entry.turn && entry.turn.from === 'left');
+    addBtn('sym', '±', entry.mirror);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'убрать допуск', false);
+    if (!entry.field.startsWith('len')) {
+      for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
+    }
     addBtn('turnfrom', fromLeft ? 'от левого' : 'от правого', false);
     addBtn('turn', 'проточить', true);
     addBtn('delturn', 'отмена', false);
@@ -1006,6 +1060,7 @@ function fitPartPaper() {
   scroll.style.marginBottom = '0px';
 
   const minH = 148;
+  const floorH = 104;
   const maxH = 220;
   let h = maxH;
   paper.style.height = h + 'px';
@@ -1016,7 +1071,16 @@ function fitPartPaper() {
     let bottom = fields ? fields.getBoundingClientRect().bottom : 0;
     if (toggles && toggles.offsetHeight) {
       const buttons = [...toggles.querySelectorAll('button')];
-      if (buttons.length) {
+      const needTol = buttons.some((b) => b.dataset.act === 'up' || b.dataset.act === 'down' || b.dataset.act === 'sym');
+      if (needTol) {
+        for (const b of buttons) {
+          const act = b.dataset.act;
+          if (act === 'sym' || act === 'up' || act === 'down' || act === 'cleartol') {
+            bottom = Math.max(bottom, b.getBoundingClientRect().bottom);
+          }
+        }
+        if (toggles.offsetHeight <= 84) bottom = Math.max(bottom, toggles.getBoundingClientRect().bottom);
+      } else if (buttons.length) {
         const top = buttons[0].getBoundingClientRect().top;
         for (const b of buttons) {
           const r = b.getBoundingClientRect();
@@ -1032,13 +1096,17 @@ function fitPartPaper() {
     return bottom;
   };
 
-  for (let pass = 0; pass < 24 && h > minH; pass++) {
-    const room = scroll.getBoundingClientRect().bottom - 6;
-    const need = mustBottom();
-    if (need <= room) break;
-    h = Math.max(minH, Math.round(h - Math.max(4, need - room)));
-    paper.style.height = h + 'px';
-  }
+  const shrinkPaper = (limit) => {
+    for (let pass = 0; pass < 24 && h > limit; pass++) {
+      const room = scroll.getBoundingClientRect().bottom - 6;
+      const need = mustBottom();
+      if (need <= room) break;
+      h = Math.max(limit, Math.round(h - Math.max(4, need - room)));
+      paper.style.height = h + 'px';
+    }
+  };
+  shrinkPaper(minH);
+  if (mustBottom() > scroll.getBoundingClientRect().bottom - 6) shrinkPaper(floorH);
 
   const partialSliver = () => {
     const sb = scroll.getBoundingClientRect();
@@ -1050,7 +1118,10 @@ function fitPartPaper() {
       const vis = Math.min(r.bottom, sb.bottom) - Math.max(r.top, sb.top);
       if (vis > 0.5 && vis < r.height - 0.5) {
         sliver = Math.max(sliver, sb.bottom - r.top);
-        const must = b.closest('#fields') || (b.closest('#toggles') && b.parentElement.offsetHeight <= 84);
+        const act = b.dataset.act;
+        const must = b.closest('#fields')
+          || act === 'sym' || act === 'up' || act === 'down' || act === 'cleartol'
+          || (b.closest('#toggles') && b.parentElement.offsetHeight <= 84);
         if (must) reveal = Math.max(reveal, r.bottom - sb.bottom);
       }
     }
@@ -1060,7 +1131,7 @@ function fitPartPaper() {
   for (let pass = 0; pass < 6; pass++) {
     const cut = partialSliver();
     if (cut.sliver <= 1) break;
-    if (cut.reveal > 0 && cut.reveal < 36 && h - cut.reveal - 4 >= minH) {
+    if (cut.reveal > 0 && cut.reveal < 36 && h - cut.reveal - 4 >= floorH) {
       h = Math.max(minH, Math.round(h - cut.reveal - 4));
       paper.style.height = h + 'px';
       continue;
@@ -1106,8 +1177,9 @@ function onPad(k) {
   }
   if (k === 'ok') {
     if (entry.kind === 'turn') {
-      if (entry.field !== 'len') {
-        entry.field = 'len';
+      const next = { d: 'len', es: 'ei', ei: 'len', lenEs: 'lenEi' };
+      if (next[entry.field]) {
+        entry.field = next[entry.field];
         entry.mirror = false;
         lockMsg = '';
         syncBuf();
@@ -1140,8 +1212,18 @@ function onPad(k) {
     return;
   }
   if (k === 'sign') {
-    if (!/es|ei|Es|Ei/.test(entry.field) && entry.field !== 'es' && entry.field !== 'ei') return;
+    if (lengthLocked()) return;
+    const tolField = entry.field === 'd' ? 'es'
+      : entry.field === 'len' ? 'lenEs'
+      : entry.field;
+    if (!/^(es|ei|lenEs|lenEi)$/.test(tolField)) return;
+    if (entry.kind !== 'step' && entry.kind !== 'overall' && entry.kind !== 'hole' && entry.kind !== 'groove' && entry.kind !== 'turn') return;
     remember('type');
+    if (tolField !== entry.field) {
+      entry.field = tolField;
+      entry.mirror = false;
+      syncBuf();
+    }
     if (entry.replace) entry.replace = false;
     if (entry.buf.startsWith('−')) entry.buf = '+' + entry.buf.slice(1);
     else if (entry.buf.startsWith('-')) entry.buf = '+' + entry.buf.slice(1);
@@ -1278,7 +1360,8 @@ function onAct(act, btn) {
     if (!part.steps[idx]) return;
     entry.kind = 'turn';
     entry.index = idx;
-    entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
+    entry.turn = null;
+    draftTurn();
     entry.field = 'd';
     entry.mirror = false;
     lockMsg = '';
@@ -1289,8 +1372,8 @@ function onAct(act, btn) {
   }
   if (act === 'turnfrom') {
     if (entry.kind !== 'turn') return;
-    if (!entry.turn) entry.turn = { d: null, dDec: 1, len: null, lenDec: 0, from: 'right' };
-    entry.turn.from = entry.turn.from === 'left' ? 'right' : 'left';
+    const t = draftTurn();
+    t.from = t.from === 'left' ? 'right' : 'left';
     render();
     return;
   }
@@ -1359,16 +1442,17 @@ function onAct(act, btn) {
     return;
   }
   if (act === 'fit') {
-    const s = step();
-    if (!s) return;
-    const t = fitTol(s.d, btn.dataset.fit);
-    if (!t) {
+    const d = entry.kind === 'turn' && entry.turn ? entry.turn.d : step() && step().d;
+    if (entry.kind !== 'turn' && !step()) return;
+    const fit = fitTol(d, btn.dataset.fit);
+    if (!fit) {
       lockMsg = 'Сначала введите диаметр — поле посадки от него зависит.';
       render();
       return;
     }
     remember('tap');
-    s.tol = t;
+    if (entry.kind === 'turn') draftTurn().tol = fit;
+    else step().tol = fit;
     entry.field = 'es';
     syncBuf();
     render();

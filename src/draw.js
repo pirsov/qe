@@ -373,6 +373,10 @@ export function drawPart(canvas, part, solved, sel, span) {
   if (solved.overall && solved.overall.len != null) maxLane += 1;
   if (spanOn) maxLane += 1;
   const hasCallout = part.steps.some((s, i) => (i < n - 1 && ((s.chamfer && s.chamfer.c > 0) || s.fillet > 0)) || (s.groove && s.groove.width > 0) || (s.thread && s.thread.d > 0));
+  const anyRef =
+    part.steps.some((s) => s.ref || s.lenComputed) ||
+    solved.steps.some((s) => s.lenSource === 'rest') ||
+    (solved.overall && solved.overall.source === 'sum');
   let diamRows = 1;
   const diamProbe = [];
   part.steps.forEach((s, i) => {
@@ -398,7 +402,7 @@ export function drawPart(canvas, part, solved, sel, span) {
   const calloutBand = hasCallout ? 16 : 6;
   const laneGap = h < 168 ? 17 : 19;
   topRoom = 8 + (maxLane + 1) * laneGap + calloutBand;
-  botRoom = 16 + diamRows * 15;
+  botRoom = 16 + diamRows * 15 + (anyRef ? 12 : 0);
   scaleRfit = (h - topRoom - botRoom) / (2 * rMax);
   scaleR = Math.max(0.35, Math.min(Math.max(0.35, scaleRfit), scaleZ * 2.2));
   cy = topRoom + Math.max(0, h - topRoom - botRoom) / 2;
@@ -472,7 +476,11 @@ export function drawPart(canvas, part, solved, sel, span) {
     ctx.font = '600 12px ' + FONT;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    let label = t.d > 0 ? 'Ø' + fmtDec(t.d, t.dDec == null ? 1 : t.dDec) : 'проточить';
+    if (t.d > 0 && t.tol && (Math.abs(t.tol.es) > 1e-9 || Math.abs(t.tol.ei) > 1e-9)) {
+      const same = Math.abs(t.tol.es + t.tol.ei) < 1e-9;
+      label += same ? ' ±' + fmtDec(Math.abs(t.tol.es), t.tol.dec) : ' ' + fmtDev(t.tol.es, t.tol.dec) + '/' + fmtDev(t.tol.ei, t.tol.dec);
+    }
     ctx.fillText(label, (x0 + x1) / 2, cy);
   }
 
@@ -545,7 +553,7 @@ export function drawPart(canvas, part, solved, sel, span) {
   ctx.font = '11px ' + FONT;
   ctx.textAlign = chuckRight ? 'right' : 'left';
   ctx.textBaseline = 'bottom';
-  ctx.fillText('патрон', chuckRight ? w - 8 : 8, h - 3);
+  ctx.fillText('патрон', chuckRight ? w - 8 : 8, anyRef ? h - 16 : h - 3);
 
   function ext(z, r, yDim) {
     ctx.beginPath();
@@ -669,7 +677,7 @@ export function drawPart(canvas, part, solved, sel, span) {
   const outlineBot = cy + rMax * scaleR;
   let diamBase = outlineBot + 18;
   if (centerOn) diamBase = Math.max(diamBase, cy + Math.max(16, rs[chuckRight ? 0 : n - 1] * scaleR) + 16);
-  const diamFloor = h - 22;
+  const diamFloor = h - (anyRef ? 30 : 22);
   if (diamBase > diamFloor) diamBase = Math.max(outlineBot + 12, diamFloor);
   part.steps.forEach((s, i) => {
     const block = {
@@ -869,11 +877,43 @@ export function drawPart(canvas, part, solved, sel, span) {
     ctx.restore();
     const mid = (X(z0) + X(z1)) / 2;
     const text = threadLabel(th) + (th.hand === 'lh' ? ' LH' : '') + (ext ? '' : ' вн.');
-    ctx.fillStyle = INK;
     ctx.font = '600 11px ' + FONT;
+    const tw = ctx.measureText(text).width;
+    let tx = mid;
+    let ty = Y(rOut) - 5;
+    let baseline = 'bottom';
+    const threadBox = () => baseline === 'bottom'
+      ? { x0: tx - tw / 2 - 2, y0: ty - 12, x1: tx + tw / 2 + 2, y1: ty + 2 }
+      : baseline === 'top'
+        ? { x0: tx - tw / 2 - 2, y0: ty - 2, x1: tx + tw / 2 + 2, y1: ty + 12 }
+        : { x0: tx - tw / 2 - 2, y0: ty - 7, x1: tx + tw / 2 + 2, y1: ty + 7 };
+    const hitsPlaced = () => placed.some((p) => {
+      const b = threadBox();
+      return !(b.x1 < p.x0 || b.x0 > p.x1 || b.y1 < p.y0 || b.y0 > p.y1);
+    }) || diamPlaced.some((p) => {
+      const b = threadBox();
+      return !(b.x1 < p.x0 || b.x0 > p.x1 || b.y1 < p.y - 8 || b.y0 > p.y + 8);
+    });
+    if (hitsPlaced()) {
+      baseline = 'middle';
+      ty = (Y(rOut) + Y(-rOut)) / 2;
+      tx = mid;
+      let guard = 0;
+      while (guard < 8 && hitsPlaced()) {
+        if (tx + tw / 2 + 10 < X(z1) - 2) tx += 6;
+        else if (tx - tw / 2 - 10 > X(z0) + 2) tx -= 6;
+        else break;
+        guard++;
+      }
+    }
+    const box = threadBox();
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    ctx.fillStyle = INK;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    ctx.fillText(text, mid, Y(rOut) - 5);
+    ctx.textBaseline = baseline;
+    ctx.fillText(text, tx, ty);
+    placed.push(box);
     hits.push({
       kind: 'thread',
       index: i,
@@ -904,8 +944,9 @@ export function drawPart(canvas, part, solved, sel, span) {
     const lx0 = chuckRight ? 4 : w - 4 - tw;
     const hitsDiam = (ly) => diamPlaced.some((p) => !(lx0 + tw + 2 < p.x0 || lx0 - 2 > p.x1) && Math.abs(p.y - ly) < 14);
     let ly = cy + reach + 11;
-    if (hitsDiam(ly) || ly > h - 16) ly = cy - reach - 10;
-    if (hitsDiam(ly) || ly < 11) ly = Math.min(h - 16, cy + reach + 11);
+    const capFloor = anyRef ? h - 28 : h - 16;
+    if (hitsDiam(ly) || ly > capFloor) ly = cy - reach - 10;
+    if (hitsDiam(ly) || ly < 11) ly = Math.min(capFloor, cy + reach + 11);
     ctx.fillStyle = PAPER;
     ctx.fillRect(lx0 - 1, ly - 7, tw + 2, 14);
     ctx.fillStyle = '#3e3a34';
@@ -914,10 +955,6 @@ export function drawPart(canvas, part, solved, sel, span) {
     ctx.fillText('центр', lx0, ly);
   }
 
-  const anyRef =
-    part.steps.some((s) => s.ref || s.lenComputed) ||
-    solved.steps.some((s) => s.lenSource === 'rest') ||
-    (solved.overall && solved.overall.source === 'sum');
   if (anyRef) {
     ctx.fillStyle = '#3e3a34';
     ctx.font = '11px ' + FONT;
