@@ -1654,6 +1654,10 @@ function onAct(act, btn) {
     goRun(runUi.i, true);
     return;
   }
+  if (act === 'runprev' || act === 'runnext') {
+    goRun(act === 'runprev' ? runUi.i - 1 : runUi.i + 1, true);
+    return;
+  }
   if (act === 'gostpage') {
     gostUi.page = Number(btn.dataset.page) || 0;
     paintGostChrome();
@@ -2123,6 +2127,13 @@ function paintRun() {
     const follow = cards[runUi.i + 1];
     next.textContent = follow ? 'Следующий: ' + follow.title : cards.length ? 'Последний переход' : '';
   }
+  const back = document.getElementById('runBack');
+  const fwd = document.getElementById('runFwd');
+  if (back) back.disabled = !total || runUi.i <= 0;
+  if (fwd) {
+    fwd.disabled = !total || runUi.i >= total - 1;
+    fwd.textContent = total && runUi.i >= total - 1 ? 'Готово' : 'Далее';
+  }
   paintRunReadout();
   const canvas = document.getElementById('runSimView');
   if (canvas) drawRunScene(canvas, currentRunScene());
@@ -2222,7 +2233,11 @@ function mountRun(parent) {
     '<button type="button" data-tab="shop">Открыть переходы</button>' +
     '<button type="button" data-tab="gcode">Открыть УП</button>' +
     '</div>' +
-    '<div class="shopnext" id="runNext"></div>';
+    '<div class="shopnext" id="runNext"></div>' +
+    '<div class="runnav">' +
+    '<button type="button" id="runBack" data-act="runprev">Назад</button>' +
+    '<button type="button" class="shopgo" id="runFwd" data-act="runnext">Далее</button>' +
+    '</div>';
   parent.appendChild(wrap);
   paintRun();
   if (runCards().length) startRunAnim();
@@ -3106,7 +3121,7 @@ function paintShop() {
     (card && card.next ? '<div class="shopnext">Следующий: ' + escHtml(card.next) + '</div>' : '') +
     '<button type="button" data-shop="back"' +
     (shopUi.i <= 0 ? ' disabled' : '') +
-    '>Предыдущий</button>' +
+    '>Назад</button>' +
     '<button type="button" class="shopgo" data-shop="next">' +
     (last ? 'Завершить' : 'Далее') +
     '</button>' +
@@ -3630,6 +3645,7 @@ function init() {
       }
     }
   });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea')) return;
     if (e.key === 'Escape') {

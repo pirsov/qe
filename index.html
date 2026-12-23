@@ -27,6 +27,7 @@
     color: var(--txt);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Liberation Sans", Arial, sans-serif;
     overflow: hidden;
+    touch-action: manipulation;
   }
   button { font-family: inherit; }
   #app {
@@ -176,7 +177,7 @@
   .runtopline b { font-size: 13px; font-weight: 800; }
   .runprogress { height: 8px; background: #1c232d; border-radius: 999px; overflow: hidden; margin: 8px 0; }
   .runprogress > i { display: block; height: 100%; width: 0; background: var(--accent); }
-  .runbtns { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0 12px; position: sticky; bottom: 0; z-index: 2; }
+  .runbtns { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0 12px; }
   .runbtns button { height: 46px; border: none; border-radius: 12px; font-size: 14px; font-weight: 800; }
   .runbtns .goreplay { background: var(--accent); color: #1a1204; }
   .runbtns button:disabled { opacity: 0.4; }
@@ -322,11 +323,30 @@
   #runRoot { padding-bottom: 8px; }
   #runRoot #simBox { height: 248px; min-height: 216px; }
   #runSimView { width: 100%; height: 100%; display: block; }
-  #runRoot .shopnav {
-    position: static;
-    margin: 12px 0 0;
-    padding: 8px 0 4px;
+  #runRoot { padding-bottom: 72px; }
+  .runnav {
+    position: sticky;
+    bottom: calc(-16px - env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 12px -14px calc(-16px - env(safe-area-inset-bottom));
+    padding: 8px 14px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid #2a2e34;
+    z-index: 3;
   }
+  .runnav button {
+    height: 46px;
+    border: none;
+    border-radius: 10px;
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 16px;
+    font-weight: 650;
+  }
+  .runnav button:disabled { color: var(--muted); }
+  .runnav .shopgo { background: var(--accent); color: #1a1204; }
   #sheetHead:not(:has(#sheetAction:not([hidden]))) { display: none; }
   #sheetHead { justify-content: flex-end; }
   #simView { width: 100%; height: 100%; display: block; }
@@ -15314,6 +15334,10 @@ function onAct(act, btn) {
     goRun(runUi.i, true);
     return;
   }
+  if (act === 'runprev' || act === 'runnext') {
+    goRun(act === 'runprev' ? runUi.i - 1 : runUi.i + 1, true);
+    return;
+  }
   if (act === 'gostpage') {
     gostUi.page = Number(btn.dataset.page) || 0;
     paintGostChrome();
@@ -15783,6 +15807,13 @@ function paintRun() {
     const follow = cards[runUi.i + 1];
     next.textContent = follow ? 'Следующий: ' + follow.title : cards.length ? 'Последний переход' : '';
   }
+  const back = document.getElementById('runBack');
+  const fwd = document.getElementById('runFwd');
+  if (back) back.disabled = !total || runUi.i <= 0;
+  if (fwd) {
+    fwd.disabled = !total || runUi.i >= total - 1;
+    fwd.textContent = total && runUi.i >= total - 1 ? 'Готово' : 'Далее';
+  }
   paintRunReadout();
   const canvas = document.getElementById('runSimView');
   if (canvas) drawRunScene(canvas, currentRunScene());
@@ -15882,7 +15913,11 @@ function mountRun(parent) {
     '<button type="button" data-tab="shop">Открыть переходы</button>' +
     '<button type="button" data-tab="gcode">Открыть УП</button>' +
     '</div>' +
-    '<div class="shopnext" id="runNext"></div>';
+    '<div class="shopnext" id="runNext"></div>' +
+    '<div class="runnav">' +
+    '<button type="button" id="runBack" data-act="runprev">Назад</button>' +
+    '<button type="button" class="shopgo" id="runFwd" data-act="runnext">Далее</button>' +
+    '</div>';
   parent.appendChild(wrap);
   paintRun();
   if (runCards().length) startRunAnim();
@@ -16766,7 +16801,7 @@ function paintShop() {
     (card && card.next ? '<div class="shopnext">Следующий: ' + escHtml(card.next) + '</div>' : '') +
     '<button type="button" data-shop="back"' +
     (shopUi.i <= 0 ? ' disabled' : '') +
-    '>Предыдущий</button>' +
+    '>Назад</button>' +
     '<button type="button" class="shopgo" data-shop="next">' +
     (last ? 'Завершить' : 'Далее') +
     '</button>' +
@@ -17290,6 +17325,7 @@ function init() {
       }
     }
   });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
   window.addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea')) return;
     if (e.key === 'Escape') {
