@@ -59,8 +59,9 @@
     white-space: nowrap;
   }
   #paper {
-    flex: 1 1 172px;
-    min-height: 172px;
+    flex: 0 0 auto;
+    height: 168px;
+    min-height: 148px;
     margin: 0 8px;
     border-radius: 14px;
     position: relative;
@@ -84,6 +85,7 @@
     flex: 0 0 auto;
     padding: 6px 8px 0;
   }
+  #readout, #stepbar, #fields, #toggles, #extras, #threadNom, #threadPitch { flex-shrink: 0; }
   #stepbar::-webkit-scrollbar { display: none; }
   #threadNom[hidden], #threadPitch[hidden] { display: none !important; }
   .stepchip {
@@ -147,7 +149,10 @@
     display: grid;
     grid-template-columns: repeat(4, 1fr);
     gap: 4px;
-    padding: 4px 8px 0;
+    padding: 6px 8px 0;
+    background: var(--bg);
+    position: relative;
+    z-index: 2;
   }
   .key {
     height: 36px;
@@ -243,14 +248,19 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
   }
   #partScroll {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    padding-bottom: 4px;
+    padding-bottom: 8px;
+    -webkit-overflow-scrolling: touch;
+    position: relative;
+    z-index: 0;
   }
   #partView[hidden], #sheet[hidden], #subpane[hidden] { display: none !important; }
   #partView.plain #paper,
@@ -732,6 +742,16 @@
     font-size: 13px;
   }
   .gostpages button.on { background: var(--accent); color: #1a1204; font-weight: 650; }
+  @media (max-height: 740px) {
+    .key { height: 32px; font-size: 18px; }
+    #keypad { gap: 3px; padding-top: 4px; }
+    #readout { padding-top: 2px; padding-bottom: 3px; }
+    #readV { font-size: 22px; min-height: 24px; }
+    #readS { min-height: 14px; }
+    .stepchip { height: 38px; }
+    #maintabs button, #subtabs button { height: 30px; }
+    header, #sheetHead { height: 36px; }
+  }
   #gostBox {
     background: #fff;
     border-radius: 8px;
