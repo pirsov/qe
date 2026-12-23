@@ -862,17 +862,17 @@ function renderChrome(solved) {
   if (entry.kind === 'step') {
     spec = [
       ['d', 'Ø'],
-      ['es', 'верх Ø'],
-      ['ei', 'низ Ø'],
-      ['len', 'длина'],
+      ['es', 'верх'],
+      ['ei', 'низ'],
+      ['len', 'L'],
       ['lenEs', 'верх L'],
       ['lenEi', 'низ L'],
       ['fillet', 'R'],
     ];
   } else if (entry.kind === 'overall') spec = [['len', 'L'], ['es', 'верх'], ['ei', 'низ']];
   else if (entry.kind === 'chamfer' || entry.kind === 'gchamfer') spec = [['c', 'катет'], ['ang', 'угол']];
-  else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глубина']];
-  else if (entry.kind === 'groove') spec = [['d', 'Ø паза'], ['es', 'верх'], ['ei', 'низ'], ['width', 'ширина'], ['offset', 'отступ']];
+  else if (entry.kind === 'hole') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['depth', 'глуб.']];
+  else if (entry.kind === 'groove') spec = [['d', 'Ø'], ['es', 'верх'], ['ei', 'низ'], ['width', 'шир.'], ['offset', 'отступ']];
   else if (entry.kind === 'thread') {
     const th = threadOf();
     spec = [
@@ -884,9 +884,9 @@ function renderChrome(solved) {
   else if (entry.kind === 'turn') {
     spec = [
       ['d', 'Ø'],
-      ['es', 'верх Ø'],
-      ['ei', 'низ Ø'],
-      ['len', 'длина'],
+      ['es', 'верх'],
+      ['ei', 'низ'],
+      ['len', 'L'],
       ['lenEs', 'верх L'],
       ['lenEi', 'низ L'],
     ];
@@ -932,23 +932,23 @@ function renderChrome(solved) {
     addBtn('sym', '±', entry.mirror);
     addBtn('up', 'только верх', false);
     addBtn('down', 'только низ', false);
-    addBtn('cleartol', 'убрать допуск', false);
+    addBtn('cleartol', 'сброс', false);
+    addBtn('chamfer', 'фаска Л', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
+    addBtn('chamfer', 'фаска П', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
+    addBtn('groove', 'паз', !!s.groove);
+    if (s.groove) {
+      addBtn('gchamfer', 'паз Л', !!s.groove.chamferLeft, { side: 'left' });
+      addBtn('gchamfer', 'паз П', !!s.groove.chamferRight, { side: 'right' });
+    }
+    addBtn('hole', 'отв.', !!part.hole && part.hole.step === entry.index);
+    addBtn('thread', s.thread ? threadLabel(s.thread) : 'резьба', !!s.thread);
+    addBtn('turn', 'проточить', false);
     if (!entry.field.startsWith('len') && entry.field !== 'fillet') {
       for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
     }
-    addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
-    addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
-    addBtn('groove', 'паз', !!s.groove);
-    if (s.groove) {
-      addBtn('gchamfer', 'фаска паза слева', !!s.groove.chamferLeft, { side: 'left' });
-      addBtn('gchamfer', 'фаска паза справа', !!s.groove.chamferRight, { side: 'right' });
-    }
-    addBtn('hole', 'отверстие', !!part.hole && part.hole.step === entry.index);
-    addBtn('thread', s.thread ? threadLabel(s.thread) : 'резьба', !!s.thread);
-    addBtn('turn', 'проточить', false);
-    addBtn('rest', s.lenMode === 'rest' ? 'Остаток' : 'Это остаток', s.lenMode === 'rest');
-    addBtn('ref', 'справ. *', s.ref);
-    if (entry.field === 'fillet') addBtn('delfillet', 'без галтели', false);
+    addBtn('rest', 'остаток', s.lenMode === 'rest');
+    addBtn('ref', 'справ.', s.ref);
+    if (entry.field === 'fillet') addBtn('delfillet', 'без R', false);
     if (part.steps.length > 1) {
       addBtn('left', '←', false);
       addBtn('right', '→', false);
@@ -959,49 +959,53 @@ function renderChrome(solved) {
     addBtn('sym', '±', entry.mirror);
     addBtn('up', 'только верх', false);
     addBtn('down', 'только низ', false);
-    addBtn('cleartol', 'убрать допуск', false);
-    addBtn('clearoverall', 'убрать общую', false);
+    addBtn('cleartol', 'сброс', false);
+    addBtn('clearoverall', 'убрать L', false);
   } else if (entry.kind === 'hole') {
     addBtn('through', part.hole && part.hole.through ? 'сквозное' : 'глухое', !!(part.hole && part.hole.through));
-    addBtn('holefrom', part.hole && part.hole.from === 'left' ? 'от левого' : 'от правого', false);
+    addBtn('holefrom', part.hole && part.hole.from === 'left' ? 'слева' : 'справа', false);
     addBtn('sym', '±', entry.mirror);
-    addBtn('cleartol', 'убрать допуск', false);
-    addBtn('delhole', 'убрать отверстие', false);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'сброс', false);
+    addBtn('delhole', 'убрать', false);
   } else if (entry.kind === 'groove') {
     const g = grooveOf();
-    addBtn('groovefrom', g && g.from === 'left' ? 'от левого' : 'от правого', false);
-    addBtn('gchamfer', 'фаска паза слева', !!(g && g.chamferLeft), { side: 'left' });
-    addBtn('gchamfer', 'фаска паза справа', !!(g && g.chamferRight), { side: 'right' });
+    addBtn('groovefrom', g && g.from === 'left' ? 'слева' : 'справа', false);
+    addBtn('gchamfer', 'паз Л', !!(g && g.chamferLeft), { side: 'left' });
+    addBtn('gchamfer', 'паз П', !!(g && g.chamferRight), { side: 'right' });
     addBtn('sym', '±', entry.mirror);
-    addBtn('cleartol', 'убрать допуск', false);
-    addBtn('delgroove', 'убрать паз', false);
+    addBtn('up', 'только верх', false);
+    addBtn('down', 'только низ', false);
+    addBtn('cleartol', 'сброс', false);
+    addBtn('delgroove', 'убрать', false);
   } else if (entry.kind === 'gchamfer') {
     const g = grooveOf();
-    addBtn('gchamfer', 'фаска паза слева', !!(g && g.chamferLeft), { side: 'left' });
-    addBtn('gchamfer', 'фаска паза справа', !!(g && g.chamferRight), { side: 'right' });
-    addBtn('delgchamfer', 'убрать фаску паза', false);
+    addBtn('gchamfer', 'паз Л', !!(g && g.chamferLeft), { side: 'left' });
+    addBtn('gchamfer', 'паз П', !!(g && g.chamferRight), { side: 'right' });
+    addBtn('delgchamfer', 'убрать', false);
   } else if (entry.kind === 'chamfer') {
-    addBtn('chamfer', 'фаска слева', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
-    addBtn('chamfer', 'фаска справа', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
-    addBtn('delchamfer', 'убрать фаску', false);
+    addBtn('chamfer', 'фаска Л', !!chamferOf(chamferTarget(entry.index, 'left')), { side: 'left' });
+    addBtn('chamfer', 'фаска П', !!chamferOf(chamferTarget(entry.index, 'right')), { side: 'right' });
+    addBtn('delchamfer', 'убрать', false);
   } else if (entry.kind === 'turn') {
     const fromLeft = !!(entry.turn && entry.turn.from === 'left');
     addBtn('sym', '±', entry.mirror);
     addBtn('up', 'только верх', false);
     addBtn('down', 'только низ', false);
-    addBtn('cleartol', 'убрать допуск', false);
+    addBtn('cleartol', 'сброс', false);
     if (!entry.field.startsWith('len')) {
       for (const code of ['h7', 'h8', 'H7', 'H8']) addBtn('fit', code, false, { fit: code });
     }
-    addBtn('turnfrom', fromLeft ? 'от левого' : 'от правого', false);
+    addBtn('turnfrom', fromLeft ? 'слева' : 'справа', false);
     addBtn('turn', 'проточить', true);
     addBtn('delturn', 'отмена', false);
   } else if (entry.kind === 'thread') {
     const th = threadOf();
-    addBtn('thside', th && th.side === 'int' ? 'внутренняя' : 'наружная', !!(th && th.side === 'int'));
+    addBtn('thside', th && th.side === 'int' ? 'внутр.' : 'наруж.', !!(th && th.side === 'int'));
     addBtn('thhand', th && th.hand === 'lh' ? 'левая' : 'правая', !!(th && th.hand === 'lh'));
-    addBtn('thfrom', th && th.from === 'left' ? 'от левого' : 'от правого', false);
-    addBtn('delthread', 'убрать резьбу', false);
+    addBtn('thfrom', th && th.from === 'left' ? 'слева' : 'справа', false);
+    addBtn('delthread', 'убрать', false);
   }
 
   const ex = document.getElementById('extras');
@@ -1021,18 +1025,18 @@ function renderChrome(solved) {
     for (const fam of THREAD_FAMILIES) {
       extra('thfam', fam.name, !!(th && th.family === fam.id), { family: fam.id });
     }
-    extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('chuck', part.settings.chuck === 'right' ? 'патрон П' : 'патрон Л', false);
+    extra('center', 'центр', !!part.settings.backCenter);
   } else {
     if (entry.kind !== 'step' && entry.kind !== 'chamfer' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
-      extra('chamfer', 'фаска слева', !!part.chamferLeft, { side: 'left' });
-      extra('chamfer', 'фаска справа', !!part.chamferRight, { side: 'right' });
+      extra('chamfer', 'фаска Л', !!part.chamferLeft, { side: 'left' });
+      extra('chamfer', 'фаска П', !!part.chamferRight, { side: 'right' });
     }
     if (entry.kind !== 'step' && entry.kind !== 'groove' && entry.kind !== 'gchamfer' && entry.kind !== 'turn') {
-      extra('hole', 'отверстие', !!part.hole);
+      extra('hole', 'отв.', !!part.hole);
     }
-    extra('chuck', part.settings.chuck === 'right' ? 'патрон справа' : 'патрон слева', false);
-    extra('center', 'задний центр', !!part.settings.backCenter);
+    extra('chuck', part.settings.chuck === 'right' ? 'патрон П' : 'патрон Л', false);
+    extra('center', 'центр', !!part.settings.backCenter);
   }
   fillThreadPicker();
 
@@ -1072,14 +1076,12 @@ function fitPartPaper() {
     if (toggles && toggles.offsetHeight) {
       const buttons = [...toggles.querySelectorAll('button')];
       const needTol = buttons.some((b) => b.dataset.act === 'up' || b.dataset.act === 'down' || b.dataset.act === 'sym');
+      const keep = { sym: 1, up: 1, down: 1, cleartol: 1, fit: 1, chamfer: 1, groove: 1, hole: 1, thread: 1, turn: 1, turnfrom: 1, delturn: 1 };
       if (needTol) {
         for (const b of buttons) {
-          const act = b.dataset.act;
-          if (act === 'sym' || act === 'up' || act === 'down' || act === 'cleartol') {
-            bottom = Math.max(bottom, b.getBoundingClientRect().bottom);
-          }
+          if (keep[b.dataset.act]) bottom = Math.max(bottom, b.getBoundingClientRect().bottom);
         }
-        if (toggles.offsetHeight <= 84) bottom = Math.max(bottom, toggles.getBoundingClientRect().bottom);
+        if (toggles.offsetHeight <= 120) bottom = Math.max(bottom, toggles.getBoundingClientRect().bottom);
       } else if (buttons.length) {
         const top = buttons[0].getBoundingClientRect().top;
         for (const b of buttons) {
@@ -1121,7 +1123,8 @@ function fitPartPaper() {
         const act = b.dataset.act;
         const must = b.closest('#fields')
           || act === 'sym' || act === 'up' || act === 'down' || act === 'cleartol'
-          || (b.closest('#toggles') && b.parentElement.offsetHeight <= 84);
+          || act === 'chamfer' || act === 'groove' || act === 'hole' || act === 'thread' || act === 'turn'
+          || (b.closest('#toggles') && b.parentElement.offsetHeight <= 120);
         if (must) reveal = Math.max(reveal, r.bottom - sb.bottom);
       }
     }

@@ -80,10 +80,10 @@
   #fields, #toggles, #extras, #threadNom, #threadPitch {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
     overflow: visible;
     flex: 0 0 auto;
-    padding: 6px 8px 0;
+    padding: 4px 8px 0;
   }
   #readout, #stepbar, #fields, #toggles, #extras, #threadNom, #threadPitch { flex-shrink: 0; }
   #stepbar::-webkit-scrollbar { display: none; }
@@ -133,9 +133,9 @@
   #readS.bad { color: var(--err); }
   .chip, .tog {
     flex: 0 0 auto;
-    height: 30px;
-    padding: 0 7px;
-    border-radius: 8px;
+    height: 28px;
+    padding: 0 6px;
+    border-radius: 7px;
     border: 1px solid transparent;
     background: var(--panel2);
     color: var(--txt);
@@ -749,8 +749,14 @@
     #readV { font-size: 22px; min-height: 24px; }
     #readS { min-height: 14px; }
     .stepchip { height: 38px; }
+    .chip, .tog { height: 26px; padding: 0 5px; font-size: 11px; }
+    #fields, #toggles, #extras, #threadNom, #threadPitch { gap: 3px; padding-top: 3px; }
     #maintabs button, #subtabs button { height: 30px; }
     header, #sheetHead { height: 36px; }
+  }
+  @media (max-height: 680px) {
+    .key { height: 28px; font-size: 17px; }
+    #readS { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   }
   #gostBox {
     background: #fff;
