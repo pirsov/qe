@@ -1,8 +1,8 @@
-// panel_5: 10 pockets
+// tap_extra_2 ДОП: 15 pockets
 $fn = 28;
-panel_w = 136.0;
-panel_l = 172.1;
-panel_h = 17.55;
+panel_w = 135.0;
+panel_l = 205.7;
+panel_h = 16.55;
 hinge_r = 4.0;
 hinge_d = 3.3;
 knuckle = 7.5;
@@ -17,7 +17,7 @@ module pocket(x, cy, d, length) {
 
 module mark(txt, x, cy) {
   translate([x, cy, panel_h - 0.6])
-    linear_extrude(0.75) text(txt, size=3.4, font="Noto Sans", halign="left", valign="center");
+    linear_extrude(0.75) text(txt, size=3.2, font="Noto Sans", halign="left", valign="center");
 }
 
 module knuckles(side) {
@@ -41,18 +41,29 @@ difference() {
   union() {
     cube([panel_w, panel_l, panel_h]);
     knuckles("left");
+    knuckles("right");
   }
   pin_hole("left");
-  pocket(17.500, 10.250, 11.50, 104.00);
-  pocket(17.500, 23.450, 11.50, 104.00);
-  mark("M12", 4.500, 37.150);
-  pocket(17.500, 37.150, 12.50, 114.00);
-  pocket(17.500, 51.350, 12.50, 114.00);
-  pocket(17.500, 65.550, 12.50, 114.00);
-  pocket(17.500, 79.750, 12.50, 114.00);
-  mark("M14", 4.500, 94.950);
-  pocket(17.500, 94.950, 14.50, 114.00);
-  pocket(17.500, 111.150, 14.50, 114.00);
-  pocket(17.500, 127.350, 14.50, 114.00);
-  pocket(17.500, 143.550, 14.50, 114.00);
+  pin_hole("right");
+  mark("ДОП", 1.2, panel_l - 3.2);
+  pocket(16.500, 8.750, 8.50, 94.00);
+  pocket(16.500, 18.950, 8.50, 94.00);
+  mark("M9", 4.500, 29.650);
+  pocket(16.500, 29.650, 9.50, 94.00);
+  pocket(16.500, 40.850, 9.50, 94.00);
+  mark("M10", 4.500, 52.550);
+  pocket(16.500, 52.550, 10.50, 104.00);
+  pocket(16.500, 64.750, 10.50, 104.00);
+  pocket(16.500, 76.950, 10.50, 104.00);
+  mark("M11", 4.500, 89.650);
+  pocket(16.500, 89.650, 11.50, 104.00);
+  pocket(16.500, 102.850, 11.50, 104.00);
+  mark("M12", 4.500, 116.550);
+  pocket(16.500, 116.550, 12.50, 114.00);
+  pocket(16.500, 130.750, 12.50, 114.00);
+  pocket(16.500, 144.950, 12.50, 114.00);
+  pocket(16.500, 159.150, 12.50, 114.00);
+  mark("M13", 4.500, 173.850);
+  pocket(16.500, 173.850, 13.50, 114.00);
+  pocket(16.500, 189.050, 13.50, 114.00);
 }

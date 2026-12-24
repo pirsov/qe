@@ -1,8 +1,8 @@
-// panel_4: 14 pockets
+// tap_extra_3 ДОП: 8 pockets
 $fn = 28;
-panel_w = 126.0;
-panel_l = 172.1;
-panel_h = 14.55;
+panel_w = 135.0;
+panel_l = 205.7;
+panel_h = 19.55;
 hinge_r = 4.0;
 hinge_d = 3.3;
 knuckle = 7.5;
@@ -17,7 +17,7 @@ module pocket(x, cy, d, length) {
 
 module mark(txt, x, cy) {
   translate([x, cy, panel_h - 0.6])
-    linear_extrude(0.75) text(txt, size=3.4, font="Noto Sans", halign="left", valign="center");
+    linear_extrude(0.75) text(txt, size=3.2, font="Noto Sans", halign="left", valign="center");
 }
 
 module knuckles(side) {
@@ -45,22 +45,16 @@ difference() {
   }
   pin_hole("left");
   pin_hole("right");
-  mark("M8", 4.500, 8.750);
-  pocket(17.500, 8.750, 8.50, 94.00);
-  pocket(17.500, 18.950, 8.50, 94.00);
-  pocket(17.500, 29.150, 8.50, 94.00);
-  pocket(17.500, 39.350, 8.50, 94.00);
-  mark("M9", 4.500, 50.050);
-  pocket(17.500, 50.050, 9.50, 94.00);
-  pocket(17.500, 61.250, 9.50, 94.00);
-  pocket(17.500, 72.450, 9.50, 94.00);
-  pocket(17.500, 83.650, 9.50, 94.00);
-  mark("M10", 4.500, 95.350);
-  pocket(17.500, 95.350, 10.50, 104.00);
-  pocket(17.500, 107.550, 10.50, 104.00);
-  pocket(17.500, 119.750, 10.50, 104.00);
-  pocket(17.500, 131.950, 10.50, 104.00);
-  mark("M11", 4.500, 144.650);
-  pocket(17.500, 144.650, 11.50, 104.00);
-  pocket(17.500, 157.850, 11.50, 104.00);
+  mark("ДОП", 1.2, panel_l - 3.2);
+  mark("M14", 4.500, 11.750);
+  pocket(16.500, 11.750, 14.50, 114.00);
+  pocket(16.500, 27.950, 14.50, 114.00);
+  pocket(16.500, 44.150, 14.50, 114.00);
+  mark("M15", 4.500, 60.850);
+  pocket(16.500, 60.850, 15.50, 114.00);
+  pocket(16.500, 78.050, 15.50, 114.00);
+  mark("M16", 4.500, 95.750);
+  pocket(16.500, 95.750, 16.50, 114.00);
+  pocket(16.500, 113.950, 16.50, 114.00);
+  pocket(16.500, 132.150, 16.50, 114.00);
 }
