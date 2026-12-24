@@ -1,0 +1,835 @@
+// Анимация одного перехода токаря: зажим, торец, центр, проход, контроль.
+import { solve } from './model.js';
+import { centerClearMm } from './shop.js';
+
+function clamp01(v) {
+  if (v < 0) return 0;
+  if (v > 1) return 1;
+  return v;
+}
+
+function mix(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function ease(t) {
+  const u = clamp01(t);
+  return u * u * (3 - 2 * u);
+}
+
+function chuckHoldsFirst(part, steps) {
+  if (!steps.length) return true;
+  const d0 = steps[0].d || 0;
+  const d1 = steps[steps.length - 1].d || 0;
+  return d0 + 0.05 >= d1;
+}
+
+export function runGeom(part) {
+  const solved = solve(part);
+  const steps = ((part && part.steps) || []).map((s, i) => {
+    const st = solved.steps && solved.steps[i];
+    const len = st && st.len > 0 ? st.len : s && s.len > 0 ? s.len : 0;
+    return { d: s && s.d > 0 ? s.d : 0, len };
+  });
+  let L = solved.overall && solved.overall.hold > 0 ? solved.overall.hold : 0;
+  if (!(L > 0)) L = steps.reduce((sum, s) => sum + s.len, 0);
+  const stockD = solved.stockD > 0 ? solved.stockD : Math.max(0, ...steps.map((s) => s.d));
+  const collar = part && part.settings && part.settings.backCenter ? centerClearMm(part) : 0;
+  return {
+    steps,
+    L,
+    collar,
+    work: L + (collar > 0 ? collar : 0),
+    stockD,
+    grip: 28,
+    hang: 6,
+    faceT: 1,
+    chuckFirst: chuckHoldsFirst(part, steps),
+    chuckRight: !!(part && part.settings && part.settings.chuck === 'right'),
+    backCenter: !!(part && part.settings && part.settings.backCenter),
+  };
+}
+
+function blankScene(geom) {
+  return {
+    stockD: geom.stockD || 22,
+    L: geom.work || geom.L || 40,
+    shown: geom.hang || 6,
+    faceCut: 0,
+    jaws: 0,
+    center: 0,
+    hole: 0,
+    hole2: 0,
+    drill: 0,
+    lunet: 0,
+    gauge: 0,
+    flip: 0,
+    reversed: false,
+    out: 0,
+    profile: geom.steps.map(() => geom.stockD || 22),
+    cut: null,
+    chamfer: 0,
+    groove: null,
+    tool: null,
+    spin: 0,
+    caption: '',
+  };
+}
+
+function runStepOrder(geom, reversed) {
+  const order = geom.steps.map((_, i) => i);
+  if (!geom.chuckFirst) order.reverse();
+  if (reversed) order.reverse();
+  return order;
+}
+
+function layoutStations(scene, geom) {
+  const work = geom.work || geom.L || 40;
+  const zChuck = -work;
+  const order = runStepOrder(geom, scene.reversed);
+  const stations = [];
+  let along = 0;
+  for (const i of order) {
+    const len = geom.steps[i] && geom.steps[i].len > 0 ? geom.steps[i].len : 0;
+    stations.push({
+      i,
+      z0: zChuck + along,
+      z1: zChuck + along + len,
+      d: scene.profile[i] || scene.stockD,
+    });
+    along += len;
+  }
+  if (geom.collar > 0.05) {
+    const free = order[order.length - 1];
+    stations.push({
+      i: free,
+      collar: true,
+      z0: zChuck + along,
+      z1: zChuck + along + geom.collar,
+      d: scene.profile[free] || scene.stockD,
+    });
+  }
+  return stations;
+}
+
+function turnRange(card, geom) {
+  const last = Math.max(0, geom.steps.length - 1);
+  const a = card && card.x && card.x.a != null ? card.x.a : card && card.stepIndex != null ? card.stepIndex : 0;
+  const b = card && card.x && card.x.b != null ? card.x.b : a;
+  return { a: Math.max(0, Math.min(last, a)), b: Math.max(0, Math.min(last, b)) };
+}
+
+function inRange(i, range) {
+  const lo = Math.min(range.a, range.b);
+  const hi = Math.max(range.a, range.b);
+  return i >= lo && i <= hi;
+}
+
+function spanOfRange(scene, geom, range) {
+  const stations = layoutStations(scene, geom).filter((st) => inRange(st.i, range));
+  if (!stations.length) return { zFree: 0, zChuck: -(geom.work || 40), len: geom.work || 40 };
+  let z0 = stations[0].z0;
+  let z1 = stations[0].z1;
+  for (const st of stations) {
+    z0 = Math.min(z0, st.z0, st.z1);
+    z1 = Math.max(z1, st.z0, st.z1);
+  }
+  return { zChuck: z0, zFree: z1, len: z1 - z0 };
+}
+
+function faceNow(scene, geom) {
+  const work = geom.work || geom.L || 40;
+  const shown = Math.max(12, Math.min(work, scene.shown || work));
+  return -work + shown - (scene.faceCut || 0);
+}
+
+function setTool(scene, x, z, kind) {
+  scene.tool = { x, z, kind: kind || 'cut' };
+}
+
+function cutProfile(scene, range, d) {
+  if (!(d > 0)) return;
+  for (let i = 0; i < scene.profile.length; i++) {
+    if (inRange(i, range) && d < scene.profile[i]) scene.profile[i] = d;
+  }
+}
+
+function feedPass(u, passes) {
+  const n = Math.max(1, passes);
+  const slot = clamp01(u) * n;
+  const pass = Math.min(n - 1, Math.floor(slot));
+  const local = slot - pass;
+  return { pass, local };
+}
+
+function faceTake(card, geom, kind) {
+  const passes = Math.max(1, (card && card.passes) || 1);
+  const each = card && card.t > 0 ? card.t : kind === 'face' ? geom.faceT || 1 : 1;
+  return each * passes;
+}
+
+export function applyRunCard(scene, card, u, geom) {
+  if (!card) return scene;
+  const t = ease(u);
+  const kind = card.kind || '';
+  scene.caption = card.title || '';
+  scene.gauge = 0;
+  scene.drill = 0;
+  scene.cut = null;
+  if (kind === 'stock' || kind === 'heat' || kind === 'bench' || kind === 'inspect') {
+    scene.out = 1;
+    setTool(scene, scene.stockD + 8, 8, 'idle');
+    scene.spin = 0;
+    return scene;
+  }
+  if (kind === 'clamp') {
+    scene.out = 0;
+    scene.reversed = false;
+    scene.shown = (card.x && card.x.hang) || geom.hang || 6;
+    if (card.x && card.x.hang > 0) geom.hang = card.x.hang;
+    if (card.x && card.x.grip > 0) geom.grip = card.x.grip;
+    scene.jaws = t;
+    scene.center = 0;
+    scene.faceCut = 0;
+    setTool(scene, scene.stockD + 8, 8, 'idle');
+    return scene;
+  }
+  if (kind === 'remount') {
+    scene.out = 0;
+    scene.reversed = false;
+    scene.half = 0;
+    scene.shown = geom.work || scene.shown;
+    scene.jaws = t;
+    scene.center = t;
+    setTool(scene, scene.stockD + 8, 8, 'idle');
+    return scene;
+  }
+  if (kind === 'face' || kind === 'length') {
+    scene.out = 0;
+    scene.jaws = 1;
+    if (!scene.half) scene.center = 0;
+    const hang = geom.hang || 6;
+    const reseat = !scene.half && scene.shown > hang + 0.4;
+    if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
+    const cutU = !reseat ? u : u < 0.28 ? 0 : (u - 0.28) / 0.72;
+    const passes = Math.max(1, card.passes || 1);
+    const { pass, local } = feedPass(cutU, passes);
+    const radial = cutU <= 0 ? 0 : local < 0.82 ? ease(local / 0.82) : 1;
+    const take = faceTake(card, geom, kind);
+    const base = scene.faceCut || 0;
+    const done = cutU >= 1 ? 1 : cutU <= 0 ? 0 : (pass + (local > 0.82 ? 1 : radial)) / passes;
+    scene.faceCut = base + take * done;
+    const faceZ = faceNow(scene, geom);
+    const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
+    const reach = scene.shown < (geom.work || 0) - 1 ? scene.profile[free] || scene.stockD : scene.profile[free] || scene.stockD;
+    setTool(scene, mix(reach + 1.2, 0.6, radial), faceZ, 'face');
+    scene.spin = 0.4 + t * 8;
+    return scene;
+  }
+  if (kind === 'center') {
+    scene.out = 0;
+    scene.jaws = 1;
+    scene.shown = geom.hang || 6;
+    if (card.x && card.x.second) scene.hole2 = t;
+    else scene.hole = t;
+    const approach = t < 0.35 ? t / 0.35 : 1;
+    const feed = t < 0.35 ? 0 : (t - 0.35) / 0.65;
+    const faceZ = faceNow(scene, geom);
+    setTool(scene, mix(4, 0.3, feed), faceZ + mix(14, -2.2, approach) - feed * 1.2, 'drill');
+    scene.spin = 0.3 + t * 7;
+    return scene;
+  }
+  if (kind === 'drill') {
+    scene.out = 0;
+    scene.jaws = 1;
+    scene.shown = geom.hang || 6;
+    const peck = t < 0.42 ? t / 0.42 : t < 0.58 ? 1 - (t - 0.42) / 0.16 : (t - 0.58) / 0.42;
+    scene.drill = clamp01(peck);
+    const faceZ = faceNow(scene, geom);
+    const depth = Math.min(28, (geom.L || 40) * 0.28);
+    setTool(scene, Math.max(1, (card.x && card.x.d) || 6), faceZ + mix(12, -depth, scene.drill), 'drill');
+    scene.spin = 0.3 + t * 7;
+    return scene;
+  }
+  if (kind === 'pull') {
+    scene.out = 0;
+    const hang = geom.hang || 6;
+    scene.jaws = t < 0.28 ? 1 - t / 0.28 : t < 0.72 ? 0.15 : (t - 0.72) / 0.28;
+    scene.faceCut = 0;
+    scene.shown = mix(hang, geom.work || hang, ease(clamp01((t - 0.22) / 0.5)));
+    if (u >= 1) scene.shown = geom.work || scene.shown;
+    scene.center = clamp01((t - 0.7) / 0.3);
+    setTool(scene, scene.stockD + 10, 10, 'idle');
+    return scene;
+  }
+  if (kind === 'align') {
+    scene.out = 0;
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    scene.center = 1;
+    scene.gauge = t;
+    const faceZ = faceNow(scene, geom);
+    setTool(scene, (scene.profile[runStepOrder(geom, scene.reversed)[0]] || scene.stockD) + 0.2, mix(faceZ - 8, faceZ - (geom.work || 40) * 0.62, t), 'gauge');
+    return scene;
+  }
+  if (kind === 'jaws') {
+    scene.jaws = 1;
+    scene.shown = Math.min(scene.shown, 36);
+    const { local } = feedPass(u, 2);
+    setTool(scene, mix(scene.stockD * 0.72, scene.stockD * 0.5, ease(local)), mix(2, -8, ease(local)), 'bore');
+    scene.spin = 0.3 + t * 6;
+    return scene;
+  }
+  if (kind === 'turn') {
+    scene.out = 0;
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    if (geom.backCenter) scene.center = 1;
+    const range = turnRange(card, geom);
+    const span = spanOfRange(scene, geom, range);
+    const shoulder = card.phase === 'rough' && card.x && card.x.atChuck === false ? 0.5 : 0;
+    const zStop = span.zChuck + shoulder;
+    const cuts = card.cuts && card.cuts.length ? card.cuts : [{ from: scene.stockD, to: geom.steps[range.a] ? geom.steps[range.a].d : scene.stockD }];
+    const { pass, local } = feedPass(u, cuts.length);
+    const cut = cuts[pass] || cuts[cuts.length - 1];
+    const fromD = cut.from > 0 ? cut.from : scene.stockD;
+    const toD = cut.to > 0 ? cut.to : fromD;
+    let z = span.zFree;
+    let dia = fromD;
+    if (local < 0.12) {
+      z = mix(span.zFree + 2.4, span.zFree, ease(local / 0.12));
+      dia = mix(fromD + 2.2, toD, ease(local / 0.12));
+    } else if (local < 0.86) {
+      const f = ease((local - 0.12) / 0.74);
+      z = mix(span.zFree, zStop, f);
+      dia = toD;
+      scene.cut = { a: range.a, b: range.b, fromD, toD, z };
+    } else {
+      z = mix(zStop, zStop - 1.6, ease((local - 0.86) / 0.14));
+      dia = mix(toD, toD + 3.2, ease((local - 0.86) / 0.14));
+      scene.cut = { a: range.a, b: range.b, fromD, toD, z: zStop };
+    }
+    if (u >= 1) cutProfile(scene, range, toD);
+    else if (pass > 0) cutProfile(scene, range, cuts[pass - 1].to);
+    setTool(scene, dia, z, 'cut');
+    scene.spin = 0.4 + u * 10;
+    return scene;
+  }
+  if (kind === 'chamfer') {
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    const faceZ = faceNow(scene, geom);
+    const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
+    const d = scene.profile[free] || scene.stockD;
+    scene.chamfer = t;
+    setTool(scene, mix(d + 1.2, Math.max(1.2, d - 3), t), mix(faceZ + 1.1, faceZ - 1.4, t), 'cut');
+    scene.spin = 0.3 + t * 6;
+    return scene;
+  }
+  if (kind === 'groove') {
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    const range = turnRange(card, geom);
+    const span = spanOfRange(scene, geom, range);
+    const from = scene.profile[range.a] || scene.stockD;
+    const to = Math.max(1, from - 2.2);
+    const z = (span.zFree + span.zChuck) / 2;
+    scene.groove = { index: range.a, z, d: mix(from, to, t), w: 3 };
+    setTool(scene, mix(from + 1.6, to, t), z, 'cut');
+    scene.spin = 0.3 + t * 5;
+    return scene;
+  }
+  if (kind === 'thread') {
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    const range = turnRange(card, geom);
+    const span = spanOfRange(scene, geom, range);
+    const passes = Math.max(3, Math.min(6, card.passes || 4));
+    const { pass, local } = feedPass(u, passes);
+    const d = (scene.profile[range.a] || scene.stockD) - (pass + ease(local)) * 0.18;
+    const z = local < 0.12 ? mix(span.zFree + 2, span.zFree, local / 0.12) : mix(span.zFree, span.zChuck + 1, (local - 0.12) / 0.88);
+    setTool(scene, d, z, 'cut');
+    scene.spin = 0.3 + u * 8;
+    return scene;
+  }
+  if (kind === 'flip') {
+    scene.out = 0;
+    scene.shown = geom.work || scene.shown;
+    scene.jaws = t < 0.42 ? 1 - t / 0.42 : t < 0.58 ? 0.08 : (t - 0.58) / 0.42;
+    scene.center = t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
+    scene.flip = t;
+    scene.half = 0;
+    if (u >= 0.5) scene.reversed = !scene.reversed;
+    if (u >= 1) scene.flip = 0;
+    setTool(scene, scene.stockD + 10, 12, 'idle');
+    return scene;
+  }
+  if (kind === 'halfcenter') {
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    scene.center = t;
+    scene.half = 1;
+    setTool(scene, 1.2, mix(faceNow(scene, geom) + 12, faceNow(scene, geom) - 0.3, t), 'drill');
+    return scene;
+  }
+  if (kind === 'self') {
+    scene.jaws = 1;
+    scene.shown = geom.work || scene.shown;
+    scene.gauge = t;
+    const faceZ = faceNow(scene, geom);
+    setTool(scene, scene.profile[0] || scene.stockD, mix(faceZ - 6, faceZ - (geom.work || 40) * 0.4, t), 'gauge');
+    return scene;
+  }
+  if (kind === 'pass') {
+    scene.jaws = 1 - t;
+    scene.center = Math.max(0, 1 - t * 1.4);
+    scene.out = t;
+    scene.shown = geom.work || scene.shown;
+    setTool(scene, scene.stockD + 10, 12, 'idle');
+    return scene;
+  }
+  scene.jaws = Math.max(scene.jaws, 1);
+  setTool(scene, mix(scene.stockD + 6, scene.stockD, t), mix(8, -6, t), 'cut');
+  scene.spin = t * 4;
+  return scene;
+}
+
+export function sceneAtStep(part, cards, index, u) {
+  const geom = runGeom(part);
+  const scene = blankScene(geom);
+  const list = cards || [];
+  const last = Math.max(0, Math.min(list.length - 1, index || 0));
+  for (let i = 0; i < last; i++) applyRunCard(scene, list[i], 1, geom);
+  if (list[last]) applyRunCard(scene, list[last], clamp01(u), geom);
+  scene.geom = geom;
+  scene.faceZ = faceNow(scene, geom);
+  return scene;
+}
+
+export function actionDuration(card) {
+  if (!card) return 2400;
+  if (card.kind === 'turn' || card.kind === 'thread') return 4600;
+  if (card.kind === 'face' || card.kind === 'length' || card.kind === 'drill' || card.kind === 'center' || card.kind === 'pull') return 3400;
+  return 2800;
+}
+
+function metalFill(ctx, cy, rPx, machined) {
+  const g = ctx.createLinearGradient(0, cy - rPx, 0, cy + rPx);
+  if (machined) {
+    g.addColorStop(0, '#f7f4ee');
+    g.addColorStop(0.22, '#e7e1d4');
+    g.addColorStop(0.5, '#cfc6b4');
+    g.addColorStop(0.78, '#b3a890');
+    g.addColorStop(1, '#8f846e');
+  } else {
+    g.addColorStop(0, '#efe6d2');
+    g.addColorStop(0.24, '#d9ccb0');
+    g.addColorStop(0.52, '#c2b392');
+    g.addColorStop(0.78, '#a89474');
+    g.addColorStop(1, '#8a785c');
+  }
+  return g;
+}
+
+function drawChuck(ctx, xFace, cy, rPx, jaws, right) {
+  const open = (1 - clamp01(jaws)) * 9;
+  const bodyW = 46;
+  const bodyH = Math.max(38, rPx + 26);
+  const dir = right ? 1 : -1;
+  const x0 = right ? xFace : xFace - bodyW;
+  const grad = ctx.createLinearGradient(x0, cy - bodyH, x0 + bodyW, cy + bodyH);
+  grad.addColorStop(0, '#9a958c');
+  grad.addColorStop(0.35, '#6a655e');
+  grad.addColorStop(0.7, '#4a4640');
+  grad.addColorStop(1, '#2f2c28');
+  ctx.fillStyle = grad;
+  ctx.fillRect(x0, cy - bodyH, bodyW, bodyH * 2);
+  ctx.strokeStyle = '#1e1c1a';
+  ctx.lineWidth = 1.2;
+  ctx.strokeRect(x0 + 0.5, cy - bodyH + 0.5, bodyW - 1, bodyH * 2 - 1);
+  ctx.fillStyle = '#3a3733';
+  ctx.fillRect(right ? x0 : x0 + bodyW - 8, cy - bodyH + 3, 8, bodyH * 2 - 6);
+  const ringX = right ? x0 + 16 : x0 + bodyW - 16;
+  ctx.strokeStyle = 'rgba(230,224,210,0.35)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(ringX, cy, Math.max(10, rPx * 0.55), 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#242220';
+  ctx.beginPath();
+  ctx.arc(ringX, cy, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+  for (let k = 0; k < 3; k++) {
+    const a = -Math.PI / 2 + k * ((Math.PI * 2) / 3);
+    ctx.fillStyle = '#cfc8ba';
+    ctx.beginPath();
+    ctx.arc(ringX + Math.cos(a) * Math.max(12, rPx * 0.72), cy + Math.sin(a) * Math.max(12, rPx * 0.72), 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const jawW = 18;
+  const jawH = 9;
+  const jx = right ? xFace - 2 : xFace - jawW + 2;
+  const drawJaw = (y, down) => {
+    ctx.fillStyle = '#b0aaa0';
+    ctx.fillRect(jx, y, jawW, jawH);
+    ctx.fillStyle = '#8d877c';
+    ctx.fillRect(jx, y, 4, jawH);
+    ctx.strokeStyle = '#2a2824';
+    ctx.strokeRect(jx + 0.5, y + 0.5, jawW - 1, jawH - 1);
+    ctx.strokeStyle = '#5c574e';
+    for (let k = 0; k < 4; k++) {
+      const yy = down ? y + 1.6 + k * 1.7 : y + jawH - 2.2 - k * 1.7;
+      ctx.beginPath();
+      ctx.moveTo(jx + 5, yy);
+      ctx.lineTo(jx + jawW - 2, yy);
+      ctx.stroke();
+    }
+  };
+  drawJaw(cy - rPx - jawH - open + 1, false);
+  drawJaw(cy + rPx + open - 1, true);
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '600 11px Arial, sans-serif';
+  ctx.textAlign = right ? 'right' : 'left';
+  ctx.textBaseline = 'bottom';
+  ctx.fillText('патрон', right ? xFace + 4 : xFace - 4, cy - bodyH - 3);
+  return dir;
+}
+
+function drawCenter(ctx, xFace, cy, outward, amount, half) {
+  if (amount <= 0.02) return;
+  const tip = xFace + outward * mix(18, half ? 1.2 : -0.6, amount);
+  const base = tip + outward * (half ? 11 : 14);
+  ctx.beginPath();
+  ctx.moveTo(tip, cy);
+  ctx.lineTo(base, cy - (half ? 4.2 : 6.2));
+  ctx.lineTo(base, cy + (half ? 4.2 : 6.2));
+  ctx.closePath();
+  const cone = ctx.createLinearGradient(tip, cy - 6, base, cy + 6);
+  cone.addColorStop(0, '#f7f3ea');
+  cone.addColorStop(0.55, '#d5cfc2');
+  cone.addColorStop(1, '#9e978a');
+  ctx.fillStyle = cone;
+  ctx.fill();
+  ctx.strokeStyle = '#2a2824';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  const qx = outward > 0 ? base : base - 26;
+  const quill = ctx.createLinearGradient(0, cy - 6, 0, cy + 6);
+  quill.addColorStop(0, '#ece7dc');
+  quill.addColorStop(0.5, '#c4beb2');
+  quill.addColorStop(1, '#8f897e');
+  ctx.fillStyle = quill;
+  ctx.fillRect(qx, cy - 6, 26, 12);
+  ctx.strokeRect(qx + 0.5, cy - 5.5, 25, 11);
+  ctx.strokeStyle = 'rgba(60,56,50,0.45)';
+  for (let k = 1; k < 5; k++) {
+    ctx.beginPath();
+    ctx.moveTo(qx + k * 5, cy - 5);
+    ctx.lineTo(qx + k * 5, cy - 2);
+    ctx.stroke();
+  }
+  const bodyX = outward > 0 ? qx + 24 : qx - 18;
+  ctx.fillStyle = '#6f6a62';
+  ctx.fillRect(bodyX, cy - 16, 18, 32);
+  ctx.strokeStyle = '#2a2824';
+  ctx.strokeRect(bodyX + 0.5, cy - 15.5, 17, 31);
+  ctx.fillStyle = '#3f3c38';
+  ctx.fillRect(bodyX + 4, cy - 3, 10, 6);
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '600 11px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(half ? 'полуцентр' : 'центр', bodyX + 9, cy + 18);
+}
+
+function drawTool(ctx, tx, ty, kind, right, holdY) {
+  const dir = right ? 1 : -1;
+  const top = Math.min(ty - 10, holdY == null ? ty - 18 : holdY);
+  if (kind === 'drill') {
+    ctx.fillStyle = '#8b97a4';
+    ctx.strokeStyle = '#24303a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - dir * 6, ty - 2.2);
+    ctx.lineTo(tx - dir * 11, ty - 3.6);
+    ctx.lineTo(tx - dir * 28, ty - 3.6);
+    ctx.lineTo(tx - dir * 28, ty + 3.6);
+    ctx.lineTo(tx - dir * 11, ty + 3.6);
+    ctx.lineTo(tx - dir * 6, ty + 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#e7edf2';
+    ctx.beginPath();
+    ctx.moveTo(tx - dir * 12, ty - 2.4);
+    ctx.lineTo(tx - dir * 24, ty + 1.6);
+    ctx.moveTo(tx - dir * 12, ty + 2.4);
+    ctx.lineTo(tx - dir * 24, ty - 1.6);
+    ctx.stroke();
+    return;
+  }
+  const shank = 34;
+  const sx = kind === 'face' ? (right ? tx - shank - 4 : tx + 4) : right ? tx + 10 : tx - 10 - shank;
+  ctx.fillStyle = '#4e5964';
+  ctx.fillRect(sx, top - 12, shank, 12);
+  ctx.fillStyle = '#2f3842';
+  ctx.fillRect(sx + 3, top - 9, shank - 6, 3);
+  ctx.strokeStyle = '#15181c';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(sx + 0.5, top - 11.5, shank - 1, 11);
+  ctx.fillStyle = '#c4b49a';
+  ctx.beginPath();
+  ctx.arc(sx + shank / 2, top - 6, 2.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#6d7782';
+  ctx.lineWidth = 3.2;
+  ctx.beginPath();
+  ctx.moveTo(kind === 'face' ? tx - dir * 8 : tx - dir * 10, top);
+  ctx.lineTo(tx - dir * 3, ty - 3);
+  ctx.stroke();
+  ctx.fillStyle = '#f0a020';
+  ctx.strokeStyle = '#3a2404';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (kind === 'face') {
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - dir * 2, ty - 9);
+    ctx.lineTo(tx - dir * 12, ty - 7);
+    ctx.lineTo(tx - dir * 11, ty + 1.5);
+  } else {
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx - dir * 8, top + 1);
+    ctx.lineTo(tx - dir * 13, ty - 1);
+    ctx.lineTo(tx - dir * 4, ty + 3);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#ffe0a0';
+  ctx.beginPath();
+  ctx.arc(tx - dir * 1.2, ty - 1.2, 1.1, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function outlineStations(stations, zFace) {
+  const clipped = [];
+  for (const st of stations) {
+    const z0 = Math.min(st.z0, st.z1);
+    const z1 = Math.max(st.z0, st.z1);
+    if (z0 >= zFace - 0.05) continue;
+    clipped.push({ z0, z1: Math.min(z1, zFace), d: st.d, i: st.i });
+  }
+  return clipped;
+}
+
+export function drawRunScene(canvas, scene) {
+  const dpr = window.devicePixelRatio || 1;
+  const wrap = canvas.parentElement;
+  const w = Math.max(240, wrap.clientWidth || 320);
+  const h = Math.max(160, wrap.clientHeight || 200);
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  canvas.style.width = w + 'px';
+  canvas.style.height = h + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#f4efe4';
+  ctx.fillRect(0, 0, w, h);
+  if (!scene) return;
+
+  const geom = scene.geom || { steps: [], work: scene.L || 40, L: scene.L || 40, collar: 0, chuckFirst: true, chuckRight: false };
+  const work = Math.max(geom.work || scene.L || 40, 24);
+  const hang = geom.hang || 6;
+  const shown = Math.max(4, Math.min(work, scene.shown || work));
+  const closeView = 52;
+  const pulled = shown >= work - 0.8 ? 1 : clamp01((shown - hang) / Math.max(1, work - hang));
+  const view = mix(closeView, work, pulled);
+  const rMax = Math.max(scene.stockD / 2, 6);
+  const chuckRight = !!geom.chuckRight;
+  const left = chuckRight ? 84 : 54;
+  const right = chuckRight ? 54 : 84;
+  const scaleZ = (w - left - right) / view;
+  const scaleR = Math.min((h - 64) / (rMax * 2.7), 3.8);
+  const cy = h * 0.56;
+  const Xz = (z) => (chuckRight ? left + (view - work - z) * scaleZ : left + (work + z) * scaleZ);
+  const Yr = (r) => cy - r * scaleR;
+  const zChuck = -work;
+  const zFace = scene.faceZ != null ? scene.faceZ : -work + shown - (scene.faceCut || 0);
+
+  ctx.fillStyle = '#ddd4c2';
+  ctx.fillRect(0, cy + rMax * scaleR + 30, w, 10);
+  ctx.fillStyle = '#cfc4b0';
+  ctx.fillRect(0, cy + rMax * scaleR + 34, w, 3);
+
+  if (scene.out > 0.92) {
+    ctx.fillStyle = '#3e3a34';
+    ctx.font = '600 13px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(scene.caption || 'деталь снята', w / 2, cy);
+    return;
+  }
+
+  drawChuck(ctx, Xz(zChuck), cy, rMax * scaleR, scene.jaws || 0, chuckRight);
+
+  let stations;
+  if (shown >= work - 0.8) stations = outlineStations(layoutStations(scene, geom), zFace);
+  else {
+    const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
+    const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;
+    stations = [{ z0: zChuck, z1: zFace, d, i: free }];
+  }
+
+  if (scene.cut) {
+    const next = [];
+    for (const st of stations) {
+      if (!inRange(st.i, scene.cut)) {
+        next.push(st);
+        continue;
+      }
+      const zCut = Math.max(st.z0, Math.min(st.z1, scene.cut.z));
+      if (zCut > st.z0 + 0.05) next.push({ ...st, z1: zCut, d: scene.cut.fromD });
+      if (st.z1 > zCut + 0.05) next.push({ ...st, z0: zCut, d: scene.cut.toD });
+    }
+    stations = next;
+  }
+
+  if (stations.length) {
+    const machined = stations.some((st) => st.d < scene.stockD - 0.15);
+    ctx.beginPath();
+    ctx.moveTo(Xz(stations[0].z0), Yr(stations[0].d / 2));
+    for (const st of stations) {
+      ctx.lineTo(Xz(st.z0), Yr(st.d / 2));
+      ctx.lineTo(Xz(st.z1), Yr(st.d / 2));
+    }
+    for (let i = stations.length - 1; i >= 0; i--) {
+      const st = stations[i];
+      ctx.lineTo(Xz(st.z1), cy + (st.d / 2) * scaleR);
+      ctx.lineTo(Xz(st.z0), cy + (st.d / 2) * scaleR);
+    }
+    ctx.closePath();
+    ctx.fillStyle = metalFill(ctx, cy, rMax * scaleR, machined);
+    ctx.fill();
+    ctx.strokeStyle = '#2a261f';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Xz(stations[0].z0) + 1, Yr(stations[0].d / 2) + 1.5);
+    for (const st of stations) ctx.lineTo(Xz(st.z1) - 1, Yr(st.d / 2) + 1.5);
+    ctx.stroke();
+    const faceD = stations[stations.length - 1].d;
+    ctx.beginPath();
+    ctx.ellipse(Xz(zFace), cy, Math.max(1.6, 2.4), (faceD / 2) * scaleR, 0, 0, Math.PI * 2);
+    ctx.fillStyle = machined ? '#ddd6c8' : '#d2c4a6';
+    ctx.fill();
+    ctx.strokeStyle = '#2a261f';
+    ctx.stroke();
+  }
+
+  if (scene.chamfer > 0.05 && stations.length) {
+    const r = (stations[stations.length - 1].d / 2) * scaleR;
+    const x = Xz(zFace);
+    const dir = chuckRight ? -1 : 1;
+    ctx.fillStyle = '#f4efe4';
+    ctx.beginPath();
+    ctx.moveTo(x, cy - r);
+    ctx.lineTo(x - dir * 7 * scene.chamfer, cy - r);
+    ctx.lineTo(x, cy - r + 7 * scene.chamfer);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, cy + r);
+    ctx.lineTo(x - dir * 7 * scene.chamfer, cy + r);
+    ctx.lineTo(x, cy + r - 7 * scene.chamfer);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const holeHere = scene.reversed ? scene.hole2 || 0 : scene.hole || 0;
+  if (holeHere > 0.05 || scene.drill > 0.05) {
+    const depth = scene.drill > 0 ? scene.drill * 22 : holeHere * 7;
+    ctx.fillStyle = '#efe6d4';
+    ctx.beginPath();
+    ctx.moveTo(Xz(zFace), cy - 3.2);
+    ctx.lineTo(Xz(zFace - depth), cy);
+    ctx.lineTo(Xz(zFace), cy + 3.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#4d6274';
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.setLineDash([8, 4, 2, 4]);
+  ctx.strokeStyle = '#8a8478';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(Xz(zChuck) - 6, cy);
+  ctx.lineTo(Xz(zFace) + 8, cy);
+  ctx.stroke();
+  ctx.restore();
+
+  drawCenter(ctx, Xz(zFace), cy, chuckRight ? -1 : 1, scene.center || 0, scene.half);
+
+  if (scene.gauge > 0.02 && scene.tool) {
+    const x = Xz(scene.tool.z);
+    const r = Math.max(6, (scene.tool.x || scene.stockD) / 2) * scaleR;
+    ctx.strokeStyle = '#1d4e89';
+    ctx.fillStyle = '#f7f4ee';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, cy - r - 18);
+    ctx.lineTo(x, cy - r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, cy - r - 24, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, cy - r - 24);
+    ctx.lineTo(x + 4, cy - r - 27);
+    ctx.stroke();
+  }
+
+  const tool = scene.tool;
+  if (tool && tool.kind !== 'idle' && tool.kind !== 'gauge' && scene.out < 0.2) {
+    const tx = Xz(tool.z || 0);
+    let dia = tool.x || scene.stockD;
+    if (tool.kind === 'cut') {
+      for (const st of stations) {
+        if ((tool.z || 0) >= st.z0 - 0.3 && (tool.z || 0) <= st.z1 + 0.3) dia = st.d;
+      }
+    }
+    const ty = tool.kind === 'drill' ? cy : Yr(Math.max(0.3, dia / 2));
+    drawTool(ctx, tx, ty, tool.kind, chuckRight, Yr(rMax) - 6);
+  }
+
+  if (scene.spin > 0 && scene.out < 0.2) {
+    ctx.strokeStyle = 'rgba(70,62,50,0.4)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(Xz(zFace) - (chuckRight ? -2 : 2), cy, 2, Math.max(4, rMax * scaleR * 0.7), 0, -1.05, 1.05);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = '#3e3a34';
+  ctx.font = '600 11px Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText('Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка', 8, 6);
+  ctx.textAlign = 'right';
+  const caption = scene.caption || '';
+  ctx.fillText(caption.length > 28 ? caption.slice(0, 27) + '…' : caption, w - 8, 6);
+
+  if (scene.out > 0.02) {
+    ctx.globalAlpha = Math.min(1, scene.out);
+    ctx.fillStyle = '#3e3a34';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('деталь снята', w / 2, h - 12);
+    ctx.globalAlpha = 1;
+  }
+}
