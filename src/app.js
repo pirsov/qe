@@ -990,16 +990,98 @@ function renderChrome(solved) {
   badge.textContent = String(bad);
 }
 
+function blockHeight(id) {
+  const el = document.getElementById(id);
+  if (!el || el.hidden) return 0;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none') return 0;
+  return el.offsetHeight;
+}
+
+function fitPartPaper() {
+  if (tab !== 'part' || (sub !== 'step' && sub !== 'common')) return;
+  const scroll = document.getElementById('partScroll');
+  const paper = document.getElementById('paper');
+  if (!scroll || !paper || !scroll.clientHeight) return;
+  scroll.style.marginBottom = '0px';
+
+  const minH = 148;
+  const maxH = 220;
+  let h = maxH;
+  paper.style.height = h + 'px';
+
+  const mustBottom = () => {
+    const fields = document.getElementById('fields');
+    const toggles = document.getElementById('toggles');
+    let bottom = fields ? fields.getBoundingClientRect().bottom : 0;
+    if (toggles && toggles.offsetHeight) {
+      const buttons = [...toggles.querySelectorAll('button')];
+      if (buttons.length) {
+        const top = buttons[0].getBoundingClientRect().top;
+        for (const b of buttons) {
+          const r = b.getBoundingClientRect();
+          if (r.top <= top + 6) bottom = Math.max(bottom, r.bottom);
+        }
+        if (toggles.offsetHeight <= 84) bottom = Math.max(bottom, toggles.getBoundingClientRect().bottom);
+      }
+    }
+    const nom = document.getElementById('threadNom');
+    const pitch = document.getElementById('threadPitch');
+    if (nom && !nom.hidden && nom.offsetHeight) bottom = Math.max(bottom, nom.getBoundingClientRect().bottom);
+    if (pitch && !pitch.hidden && pitch.offsetHeight) bottom = Math.max(bottom, pitch.getBoundingClientRect().bottom);
+    return bottom;
+  };
+
+  for (let pass = 0; pass < 24 && h > minH; pass++) {
+    const room = scroll.getBoundingClientRect().bottom - 6;
+    const need = mustBottom();
+    if (need <= room) break;
+    h = Math.max(minH, Math.round(h - Math.max(4, need - room)));
+    paper.style.height = h + 'px';
+  }
+
+  const partialSliver = () => {
+    const sb = scroll.getBoundingClientRect();
+    let sliver = 0;
+    let reveal = 0;
+    for (const b of scroll.querySelectorAll('button')) {
+      const r = b.getBoundingClientRect();
+      if (r.height < 8 || r.top >= sb.bottom - 1) continue;
+      const vis = Math.min(r.bottom, sb.bottom) - Math.max(r.top, sb.top);
+      if (vis > 0.5 && vis < r.height - 0.5) {
+        sliver = Math.max(sliver, sb.bottom - r.top);
+        const must = b.closest('#fields') || (b.closest('#toggles') && b.parentElement.offsetHeight <= 84);
+        if (must) reveal = Math.max(reveal, r.bottom - sb.bottom);
+      }
+    }
+    return { sliver, reveal };
+  };
+
+  for (let pass = 0; pass < 6; pass++) {
+    const cut = partialSliver();
+    if (cut.sliver <= 1) break;
+    if (cut.reveal > 0 && cut.reveal < 36 && h - cut.reveal - 4 >= minH) {
+      h = Math.max(minH, Math.round(h - cut.reveal - 4));
+      paper.style.height = h + 'px';
+      continue;
+    }
+    scroll.style.marginBottom = Math.ceil(cut.sliver + 2) + 'px';
+    break;
+  }
+}
+
 function render() {
   syncBackCenter(part);
   last = solve(part);
   renderChrome(last);
   const canvas = document.getElementById('sketch');
   if (tab === 'part') paintSub();
+  if (tab === 'part' && (sub === 'step' || sub === 'common')) fitPartPaper();
   if (tab === 'part' && (sub === 'step' || sub === 'common') && canvas && canvas.clientWidth) {
     canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
     requestAnimationFrame(() => {
       if (tab !== 'part' || (sub !== 'step' && sub !== 'common')) return;
+      fitPartPaper();
       const again = document.getElementById('sketch');
       if (again && again.clientWidth) {
         again._hits = drawPart(again, part, last, entry, spanUi.on ? spanUi : null);
@@ -3661,17 +3743,18 @@ function init() {
     else if (e.key === 'Enter') onPad('ok');
     else if (e.key === '+' || e.key === '-') onPad('sign');
   });
-  window.addEventListener('resize', () => {
+  const refitPart = () => {
     if (!last) return;
+    if (tab === 'part' && (sub === 'step' || sub === 'common')) fitPartPaper();
     const canvas = document.getElementById('sketch');
-    canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
-    if (sheet === 'gcode' || sheet === 'run') paintSim();
-    if (sheet === 'gost') paintGost();
-    if (tab === 'part' && (sub === 'step' || sub === 'common')) {
-      const canvas = document.getElementById('sketch');
+    if (canvas && tab === 'part' && (sub === 'step' || sub === 'common')) {
       canvas._hits = drawPart(canvas, part, last, entry, spanUi.on ? spanUi : null);
     }
-  });
+    if (sheet === 'gcode' || sheet === 'run') paintSim();
+    if (sheet === 'gost') paintGost();
+  };
+  window.addEventListener('resize', refitPart);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', refitPart);
   render();
 }
 
