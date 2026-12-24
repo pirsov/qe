@@ -143,6 +143,7 @@ def pocket_for_tap(size: str) -> dict:
     envelope = max(thread, shank)
     return {
         "size": name,
+        "envelope": envelope,
         "pocket_d": round(envelope + CLEARANCE, 2),
         "pocket_len": round(machine_len + END_CLEAR, 1),
     }
@@ -174,7 +175,7 @@ def counted_groups() -> tuple[list[dict], list[dict], list[dict]]:
     uchet = []
     for size, count in accounted.items():
         spec = pocket_for_tap(size)
-        uchet.append({**spec, "zone": "uchet", "have": count, "slots": count + 1})
+        uchet.append({**spec, "zone": "uchet", "have": count, "slots": count + 1, "tool_d": spec["envelope"]})
 
     additional = []
     seen = set()
@@ -185,7 +186,8 @@ def counted_groups() -> tuple[list[dict], list[dict], list[dict]]:
         slots = have + (2 if have else 2)
         if size in {"M1.1", "M1.7", "M2.3", "M2.6", "M13", "M15"} and have == 0:
             slots = 2
-        additional.append({**pocket_for_tap(size), "zone": "extra", "have": have, "slots": slots})
+        spec = pocket_for_tap(size)
+        additional.append({**spec, "zone": "extra", "have": have, "slots": slots, "tool_d": spec["envelope"]})
         seen.add(size)
 
     drills = []
@@ -199,6 +201,7 @@ def counted_groups() -> tuple[list[dict], list[dict], list[dict]]:
                 "slots": slots,
                 "pocket_d": round(diameter + 0.40, 2),
                 "pocket_len": round(drill_length(diameter) + 4.0, 1),
+                "tool_d": diameter,
             }
         )
     return classified, uchet, additional, drills
@@ -258,6 +261,7 @@ def pack(groups: list[dict], prefix: str) -> list[dict]:
                     "x": round(col_x + LABEL_W, 3),
                     "cy": round(y + item["pocket_d"] / 2, 3),
                     "d": item["pocket_d"],
+                    "tool_d": item["tool_d"],
                     "length": item["pocket_len"],
                     "label_x": round(col_x, 3),
                     "label": index == 1,
@@ -303,9 +307,11 @@ def scad_for(panel: dict) -> str:
         "hinge_d = 3.3;",
         "knuckle = 7.5;",
         "",
-        "module pocket(x, cy, d, length) {",
-        "  ch = d + 0.20;",
-        "  opening = max(1.15, d - 0.40);",
+        "module pocket(x, cy, tool, length) {",
+        "  // Channel is wider than the tool. The top lips are narrower, so the tool snaps in.",
+        "  bite = min(0.55, max(0.24, tool * 0.07));",
+        "  ch = tool + 0.70;",
+        "  opening = max(0.85, tool - bite);",
         "  cz = panel_h - ch/2 - 0.45;",
         "  translate([x, cy, cz]) rotate([0, 90, 0]) cylinder(h=length, d=ch);",
         "  translate([x, cy - opening/2, cz]) cube([length, opening, panel_h - cz + 0.15]);",
@@ -351,7 +357,7 @@ def scad_for(panel: dict) -> str:
         if slot["label"]:
             lines.append(f'  mark("{slot["size"]}", {slot["label_x"]:.3f}, {slot["cy"]:.3f});')
         lines.append(
-            f"  pocket({slot['x']:.3f}, {slot['cy']:.3f}, {slot['d']:.2f}, {slot['length']:.2f});"
+            f"  pocket({slot['x']:.3f}, {slot['cy']:.3f}, {slot['tool_d']:.2f}, {slot['length']:.2f});"
         )
     lines.append("}")
     lines.append("")

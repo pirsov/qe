@@ -7,9 +7,11 @@ hinge_r = 4.0;
 hinge_d = 3.3;
 knuckle = 7.5;
 
-module pocket(x, cy, d, length) {
-  ch = d + 0.20;
-  opening = max(1.15, d - 0.40);
+module pocket(x, cy, tool, length) {
+  // Channel is wider than the tool. The top lips are narrower, so the tool snaps in.
+  bite = min(0.55, max(0.24, tool * 0.07));
+  ch = tool + 0.70;
+  opening = max(0.85, tool - bite);
   cz = panel_h - ch/2 - 0.45;
   translate([x, cy, cz]) rotate([0, 90, 0]) cylinder(h=length, d=ch);
   translate([x, cy - opening/2, cz]) cube([length, opening, panel_h - cz + 0.15]);
@@ -47,14 +49,14 @@ difference() {
   pin_hole("right");
   mark("ДОП", 1.2, panel_l - 3.2);
   mark("M14", 4.500, 11.750);
-  pocket(16.500, 11.750, 14.50, 114.00);
-  pocket(16.500, 27.950, 14.50, 114.00);
-  pocket(16.500, 44.150, 14.50, 114.00);
+  pocket(16.500, 11.750, 14.00, 114.00);
+  pocket(16.500, 27.950, 14.00, 114.00);
+  pocket(16.500, 44.150, 14.00, 114.00);
   mark("M15", 4.500, 60.850);
-  pocket(16.500, 60.850, 15.50, 114.00);
-  pocket(16.500, 78.050, 15.50, 114.00);
+  pocket(16.500, 60.850, 15.00, 114.00);
+  pocket(16.500, 78.050, 15.00, 114.00);
   mark("M16", 4.500, 95.750);
-  pocket(16.500, 95.750, 16.50, 114.00);
-  pocket(16.500, 113.950, 16.50, 114.00);
-  pocket(16.500, 132.150, 16.50, 114.00);
+  pocket(16.500, 95.750, 16.00, 114.00);
+  pocket(16.500, 113.950, 16.00, 114.00);
+  pocket(16.500, 132.150, 16.00, 114.00);
 }
