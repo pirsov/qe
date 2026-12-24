@@ -2255,7 +2255,7 @@ function paintRunReadout() {
   const tool = scene && scene.tool ? scene.tool : null;
   const idle = !tool || tool.kind === 'idle';
   const x = tool && tool.x != null ? tool.x : 0;
-  const z = tool && tool.z != null ? tool.z : 0;
+  const z = scene && scene.zRead != null ? scene.zRead : tool && tool.z != null ? tool.z : 0;
   xEl.textContent = idle ? '—' : x.toFixed(3).replace('.', ',');
   document.getElementById('runZ').textContent = idle ? '—' : z.toFixed(3).replace('.', ',');
   const state = document.getElementById('runState');

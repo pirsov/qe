@@ -1078,14 +1078,17 @@ function faceStubCards(ctx, stock, finishLen) {
   }
 }
 
-function faceSpindleEnd(ctx, finish) {
+function faceSpindleEnd(ctx, finish, endNo) {
   const left = finish ? 0.4 : Math.max(0.5, ctx.bar.faceT || 1);
-  const d = ctx.turnSide === 'chuck' ? maxStepD(ctx) : ctx.bar.d;
+  const faceI = endNo === 2 ? (ctx.free ? 0 : ctx.steps.length - 1) : ctx.free ? ctx.steps.length - 1 : 0;
+  const d = ctx.cur[faceI] > 0 ? ctx.cur[faceI] : ctx.steps[faceI].d || ctx.bar.d;
   const fm = modeOf(ctx, d, finish ? 'face' : 'faceRough');
   addCard(ctx, {
     kind: 'length',
     phase: finish ? 'finish' : 'rough',
-    title: finish ? 'Подрезать торец в размер ' + smartFmt(ctx.bar.partL) : 'Подрезать торец',
+    title: finish
+      ? 'Подрезать торец ' + (endNo || 1) + ' в размер ' + smartFmt(ctx.bar.partL)
+      : 'Подрезать торец',
     size: dia(d),
     line:
       'Подрезать торец, снять ' +
@@ -1140,36 +1143,23 @@ function spindleClose(ctx, finishFree) {
   if (ctx.endDone) return;
   ctx.endDone = true;
   if (ctx.spindle && !ctx.clampSmall) {
-    if (neckNeedsCenter(ctx)) {
-      addCard(ctx, {
-        kind: 'halfcenter',
-        phase: 'setup',
-        title: 'Поджать полуцентром',
-        size: dia(smallEndDiameter(ctx)),
-        line: 'Сменить вращающийся центр на полуцентр. Торец тонкой ступени остаётся доступен резцу.',
-        tool: 'полуцентр или центр с выточкой',
-        check: 'центр без осевого зазора',
-        x: { half: true, out: r2((ctx.bar.partL || 0) + 1) },
-        aux: 0.6,
-      });
-    }
-    faceSpindleEnd(ctx, true);
+    faceSpindleEnd(ctx, true, 1);
     const big = Math.max(...ctx.cur);
     addCard(ctx, {
       kind: 'flip',
       phase: 'setup',
-      title: 'Развернуть деталь для подрезки второго торца',
-      size: 'торец ' + dia(big),
+      title: 'Переустановить за больший диаметр',
+      size: 'база ' + dia(big),
       line:
-        'Отвести центр, раскрепить ступенчатую деталь и развернуть. Больший диаметр ' +
+        'Отвести центр, раскрепить ступенчатую деталь и развернуть. Тонкий хвостовик пропустить в отверстие шпинделя. Зажать мягкими губками за больший диаметр ' +
         dia(big) +
-        ' выходит наружу. Малый диаметр зажать только для подрезки торца, продольно его в этом установе не точить.',
+        '. Тонкую ступень за кулачки не зажимать. Торец большего диаметра остаётся снаружи.',
       tool: machinedClampTool(),
       check: 'биение готовой поверхности не более 0,05 мм, индикатор ИЧ-10',
-      x: { spindle: true, out: r2((ctx.bar.partL || 0) + 1) },
+      x: { spindle: true, gripBig: true, out: r2(sideLen(ctx, false) + 1) },
       aux: 1,
     });
-    faceSpindleEnd(ctx, true);
+    faceSpindleEnd(ctx, true, 2);
     const endCh = ctx.free ? ctx.part.chamferLeft : ctx.part.chamferRight;
     const endI = ctx.free ? 0 : ctx.steps.length - 1;
     if (endCh && endCh.c > 0) chamferCard(ctx, endCh, endI, 'на втором торце, ' + dia(ctx.steps[endI].d));

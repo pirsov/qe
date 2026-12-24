@@ -115,7 +115,7 @@ test('тонкую шейку не зажимают: сначала больши
       assert.match(fin[1].title, /Ø10/);
       assert.ok(cards.findIndex((c) => c.kind === 'center') < cards.findIndex((c) => c.kind === 'turn'));
       assert.ok(!cards.some((c) => /малый диаметр/.test(c.title)));
-      assert.match(cards.find((c) => c.kind === 'flip').title, /втор/);
+      assert.match(cards.find((c) => c.kind === 'flip').title, /больший диаметр/);
     }
   }
 });
@@ -329,7 +329,9 @@ test('вал Ø18,5×120: пруток в шпинделе, без центра,
   assert.doesNotMatch(cards.map((c) => c.line + c.tool).join(' '), /сырых кулачках или/);
   assert.ok(!cards.find((c) => c.kind === 'align'));
   assert.ok(!cards.find((c) => c.kind === 'lunet'));
-  assert.ok(cards.find((c) => c.kind === 'halfcenter'));
+  assert.ok(!cards.find((c) => c.kind === 'halfcenter'));
+  assert.ok(cards.some((c) => c.title === 'Подрезать торец 1 в размер 120'));
+  assert.ok(cards.some((c) => c.title === 'Подрезать торец 2 в размер 120'));
   const clamp = cards.find((c) => c.kind === 'clamp');
   assert.match(clamp.line, /внутрь патрона/);
   const all = shopJob(p, 'all').mine;

@@ -47,7 +47,26 @@ test('тонкая шейка Ø6,5 не зажимается, а силуэт �
   assert.ok(before.profile.every((d) => d < 23.5));
   assert.deepEqual(after.profile, before.profile);
   assert.equal(after.reversed, true);
-  assert.match(cards[flip].title, /втор/);
+  assert.match(cards[flip].title, /больший диаметр/);
+  assert.equal(after.gripBig, true);
+  const face1 = cards.findIndex((c) => c.title === 'Подрезать торец 1 в размер 130');
+  const face2 = cards.findIndex((c) => c.title === 'Подрезать торец 2 в размер 130');
+  assert.ok(face1 > 0 && face2 > face1);
+  assert.ok(flip > face1 && flip < face2);
+  const faced1 = sceneAtStep(part, cards, face1, 1);
+  const faced2 = sceneAtStep(part, cards, face2, 0.45);
+  const faced2end = sceneAtStep(part, cards, face2, 1);
+  assert.equal(faced1.center, 0);
+  assert.equal(faced1.half, 0);
+  assert.equal(faced1.zRead, 0);
+  assert.ok(faced1.tool.x < 1);
+  assert.equal(faced2.gripBig, true);
+  assert.equal(faced2.center, 0);
+  assert.equal(faced2.half, 0);
+  assert.ok(faced2.tool.x > 8);
+  assert.ok(faced2.zRead > 0);
+  assert.equal(faced2end.zRead, 0);
+  assert.ok(faced2end.tool.x < 1);
   const center2 = cards.findIndex((c) => c.kind === 'center' && c.x && c.x.second);
   if (center2 >= 0) {
     const scene = sceneAtStep(part, cards, center2, 1);

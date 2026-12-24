@@ -69,6 +69,7 @@ function blankScene(geom) {
     gauge: 0,
     flip: 0,
     reversed: false,
+    gripBig: false,
     stick: 0,
     out: 0,
     profile: geom.steps.map(() => geom.stockD || 22),
@@ -94,6 +95,25 @@ function layoutStations(scene, geom) {
   const order = runStepOrder(geom, scene.reversed);
   const stations = [];
   let along = 0;
+  if (scene.gripBig && order.length > 1) {
+    const thin = order[0];
+    const thinLen = geom.steps[thin] && geom.steps[thin].len > 0 ? geom.steps[thin].len : 0;
+    stations.push({
+      i: thin,
+      inside: true,
+      z0: zChuck - thinLen,
+      z1: zChuck,
+      d: scene.profile[thin] || scene.stockD,
+    });
+    along = 0;
+    for (let n = 1; n < order.length; n++) {
+      const i = order[n];
+      const len = geom.steps[i] && geom.steps[i].len > 0 ? geom.steps[i].len : 0;
+      stations.push({ i, z0: zChuck + along, z1: zChuck + along + len, d: scene.profile[i] || scene.stockD });
+      along += len;
+    }
+    return stations;
+  }
   for (const i of order) {
     const len = geom.steps[i] && geom.steps[i].len > 0 ? geom.steps[i].len : 0;
     stations.push({
@@ -144,6 +164,11 @@ function spanOfRange(scene, geom, range) {
 
 function faceNow(scene, geom) {
   const work = geom.work || geom.L || 40;
+  if (scene.gripBig) {
+    const stations = layoutStations(scene, geom).filter((st) => !st.inside);
+    const zFree = stations.length ? stations[stations.length - 1].z1 : -work + (scene.shown || 40);
+    return zFree - (scene.faceCut || 0);
+  }
   const shown = Math.max(12, Math.min(work, scene.shown || work));
   return -work + shown - (scene.faceCut || 0);
 }
@@ -214,7 +239,9 @@ export function applyRunCard(scene, card, u, geom) {
     scene.out = 0;
     scene.jaws = 1;
     if (scene.stick > 0) scene.shown = scene.stick;
-    if (!scene.half) scene.center = 0;
+    scene.half = 0;
+    scene.center = 0;
+    scene.zRead = Math.max(0, (card.t || 0) * Math.max(1, card.passes || 1) * (1 - (u >= 1 ? 1 : u)));
     const hang = geom.hang || 6;
     const reseat = !geom.inSpindle && !scene.half && !(scene.stick > hang + 0.4) && scene.shown > hang + 0.4;
     if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
@@ -375,7 +402,10 @@ export function applyRunCard(scene, card, u, geom) {
     scene.center = spindle ? 0 : t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
     scene.flip = t;
     scene.half = 0;
-    if (u >= 0.5) scene.reversed = !scene.reversed;
+    if (u >= 0.5) {
+      scene.reversed = card.x && card.x.gripBig ? true : !scene.reversed;
+      scene.gripBig = !!(card.x && card.x.gripBig);
+    }
     if (u >= 1) scene.flip = 0;
     setTool(scene, scene.stockD + 10, 12, 'idle');
     return scene;
@@ -669,7 +699,7 @@ export function drawRunScene(canvas, scene) {
   const shown = Math.max(4, Math.min(work, scene.shown || work));
   const closeView = 52;
   const pulled = shown >= work - 0.8 ? 1 : clamp01((shown - hang) / Math.max(1, work - hang));
-  const view = mix(closeView, work, pulled);
+  const view = scene.gripBig ? Math.max(shown + 28, 78) : mix(closeView, work, pulled);
   const rMax = Math.max(scene.stockD / 2, 6);
   const chuckRight = !!geom.chuckRight;
   const left = chuckRight ? 84 : 54;
@@ -677,9 +707,16 @@ export function drawRunScene(canvas, scene) {
   const scaleZ = (w - left - right) / view;
   const scaleR = Math.min((h - 64) / (rMax * 2.7), 3.8);
   const cy = h * 0.56;
-  const Xz = (z) => (chuckRight ? left + (view - work - z) * scaleZ : left + (work + z) * scaleZ);
-  const Yr = (r) => cy - r * scaleR;
   const zChuck = -work;
+  const Xz = (z) =>
+    scene.gripBig
+      ? chuckRight
+        ? left + (view - 28 - (z - zChuck)) * scaleZ
+        : left + (z - zChuck + 28) * scaleZ
+      : chuckRight
+        ? left + (view - work - z) * scaleZ
+        : left + (work + z) * scaleZ;
+  const Yr = (r) => cy - r * scaleR;
   const zFace = scene.faceZ != null ? scene.faceZ : -work + shown - (scene.faceCut || 0);
 
   ctx.fillStyle = '#ddd4c2';
@@ -696,9 +733,12 @@ export function drawRunScene(canvas, scene) {
     return;
   }
 
-  drawChuck(ctx, Xz(zChuck), cy, rMax * scaleR, scene.jaws || 0, chuckRight);
+  const jawR = (scene.gripBig ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
+  drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
   if (geom.inSpindle) {
-    const gripD = (scene.reversed ? scene.profile[runStepOrder(geom, true)[0]] : scene.stockD) || scene.stockD;
+    const gripD = scene.gripBig
+      ? Math.max(...scene.profile)
+      : (scene.reversed ? scene.profile[runStepOrder(geom, true)[0]] : scene.stockD) || scene.stockD;
     const inside = Math.min(34, Math.max(16, (gripD / 2) * scaleR));
     const xFace = Xz(zChuck);
     const dirIn = chuckRight ? 1 : -1;
@@ -716,7 +756,7 @@ export function drawRunScene(canvas, scene) {
 
   let stations;
   const machinedNow = scene.profile.some((d) => d < scene.stockD - 0.15);
-  if (shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
+  if (scene.gripBig || shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
   else {
     const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
     const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;
@@ -735,6 +775,13 @@ export function drawRunScene(canvas, scene) {
       if (st.z1 > zCut + 0.05) next.push({ ...st, z0: zCut, d: scene.cut.toD });
     }
     stations = next;
+  }
+
+  if (scene.gripBig) {
+    const bodyMm = 46 / scaleZ;
+    const stubMm = 14 / scaleZ;
+    const zIn = zChuck - bodyMm - stubMm;
+    stations = stations.map((st) => (st.z0 < zChuck - 0.05 ? { ...st, z0: Math.max(st.z0, zIn), z1: Math.min(st.z1, zChuck) } : st));
   }
 
   if (stations.length) {
@@ -762,6 +809,7 @@ export function drawRunScene(canvas, scene) {
     ctx.moveTo(Xz(stations[0].z0) + 1, Yr(stations[0].d / 2) + 1.5);
     for (const st of stations) ctx.lineTo(Xz(st.z1) - 1, Yr(st.d / 2) + 1.5);
     ctx.stroke();
+    if (scene.gripBig) drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
     const faceD = stations[stations.length - 1].d;
     ctx.beginPath();
     ctx.ellipse(Xz(zFace), cy, Math.max(1.6, 2.4), (faceD / 2) * scaleR, 0, 0, Math.PI * 2);
@@ -863,10 +911,13 @@ export function drawRunScene(canvas, scene) {
 
   const live = scene.profile.filter((d) => d > 0);
   const liveMin = live.length ? Math.min(...live) : scene.stockD;
+  const faceDia = scene.tool && scene.tool.kind === 'face' && stations.length ? stations[stations.length - 1].d : 0;
   const head =
-    liveMin < scene.stockD - 0.15
-      ? 'Ø' + String(Math.round(liveMin * 10) / 10).replace('.', ',') + '…Ø' + String(Math.round(Math.max(...live) * 10) / 10).replace('.', ',')
-      : 'Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка';
+    faceDia > 0.8
+      ? 'Ø' + String(Math.round(faceDia * 10) / 10).replace('.', ',') + ' торец'
+      : liveMin < scene.stockD - 0.15
+        ? 'Ø' + String(Math.round(Math.max(...live) * 10) / 10).replace('.', ',') + ' чистовая'
+        : 'Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка';
   ctx.fillStyle = '#3e3a34';
   ctx.font = '600 11px Arial, sans-serif';
   ctx.textAlign = 'left';
