@@ -60,7 +60,12 @@ test('тонкая шейка Ø6,5 не зажимается, а силуэт �
   assert.equal(faced1.half, 0);
   assert.equal(faced1.zRead, 0);
   assert.ok(faced1.tool.x < 1);
+  assert.equal(faced1.faceSeat, true);
+  assert.ok(faced1.shown < 90);
+  assert.ok(faced1.shown > 50);
   assert.equal(faced2.gripBig, true);
+  assert.equal(faced2.faceSeat, true);
+  assert.ok(faced2.shown < 16);
   assert.equal(faced2.center, 0);
   assert.equal(faced2.half, 0);
   assert.ok(faced2.tool.x > 8);
@@ -70,7 +75,8 @@ test('тонкая шейка Ø6,5 не зажимается, а силуэт �
   const center2 = cards.findIndex((c) => c.kind === 'center' && c.x && c.x.second);
   if (center2 >= 0) {
     const scene = sceneAtStep(part, cards, center2, 1);
-    assert.ok(scene.shown > 20);
+    assert.ok(scene.shown > 4);
+    assert.ok(scene.shown < 16);
     assert.ok(scene.profile.every((d) => d < 23.5));
     assert.equal(scene.reversed, true);
   }

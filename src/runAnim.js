@@ -70,6 +70,8 @@ function blankScene(geom) {
     flip: 0,
     reversed: false,
     gripBig: false,
+    faceSeat: false,
+    seat: 0,
     stick: 0,
     out: 0,
     profile: geom.steps.map(() => geom.stockD || 22),
@@ -89,12 +91,102 @@ function runStepOrder(geom, reversed) {
   return order;
 }
 
+function faceStub(geom) {
+  return (geom.hang || 6) + 2;
+}
+
+function stepLen(geom, i) {
+  return geom.steps[i] && geom.steps[i].len > 0 ? geom.steps[i].len : 0;
+}
+
+function seatedOutside(scene, geom) {
+  const order = runStepOrder(geom, scene.reversed);
+  const seat = scene.seat == null ? 1 : clamp01(scene.seat);
+  const stub = faceStub(geom);
+  if (scene.gripBig && order.length > 1) {
+    const big = order[order.length - 1];
+    const len = stepLen(geom, big);
+    return mix(len, Math.min(len, stub), seat);
+  }
+  let out = 0;
+  for (let n = 0; n < order.length; n++) {
+    const i = order[n];
+    const len = stepLen(geom, i);
+    const d = scene.profile[i] || (geom.steps[i] && geom.steps[i].d) || 0;
+    if (n === 0 && d >= 12) out += mix(len, Math.min(len, stub), seat);
+    else out += len;
+  }
+  return out;
+}
+
 function layoutStations(scene, geom) {
   const work = geom.work || geom.L || 40;
   const zChuck = -work;
   const order = runStepOrder(geom, scene.reversed);
   const stations = [];
   let along = 0;
+  if (scene.faceSeat && scene.gripBig && order.length > 1) {
+    const thin = order[0];
+    const thinLen = stepLen(geom, thin);
+    const big = order[order.length - 1];
+    const bigLen = stepLen(geom, big);
+    const outside = seatedOutside(scene, geom);
+    const insideBig = Math.max(0, bigLen - outside);
+    stations.push({
+      i: thin,
+      inside: true,
+      z0: zChuck - insideBig - thinLen,
+      z1: zChuck - insideBig,
+      d: scene.profile[thin] || scene.stockD,
+    });
+    if (insideBig > 0.05) {
+      stations.push({
+        i: big,
+        inside: true,
+        z0: zChuck - insideBig,
+        z1: zChuck,
+        d: scene.profile[big] || scene.stockD,
+      });
+    }
+    stations.push({
+      i: big,
+      z0: zChuck,
+      z1: zChuck + outside,
+      d: scene.profile[big] || scene.stockD,
+    });
+    return stations;
+  }
+  if (scene.faceSeat && !scene.gripBig && order.length) {
+    const seat = scene.seat == null ? 1 : clamp01(scene.seat);
+    const first = order[0];
+    const firstLen = stepLen(geom, first);
+    const firstD = scene.profile[first] || (geom.steps[first] && geom.steps[first].d) || 0;
+    const outside = firstD >= 12 ? mix(firstLen, Math.min(firstLen, faceStub(geom)), seat) : firstLen;
+    const inside = Math.max(0, firstLen - outside);
+    if (inside > 0.05) {
+      stations.push({
+        i: first,
+        inside: true,
+        z0: zChuck - inside,
+        z1: zChuck,
+        d: scene.profile[first] || scene.stockD,
+      });
+    }
+    stations.push({
+      i: first,
+      z0: zChuck,
+      z1: zChuck + outside,
+      d: scene.profile[first] || scene.stockD,
+    });
+    along = outside;
+    for (let n = 1; n < order.length; n++) {
+      const i = order[n];
+      const len = stepLen(geom, i);
+      stations.push({ i, z0: zChuck + along, z1: zChuck + along + len, d: scene.profile[i] || scene.stockD });
+      along += len;
+    }
+    return stations;
+  }
   if (scene.gripBig && order.length > 1) {
     const thin = order[0];
     const thinLen = geom.steps[thin] && geom.steps[thin].len > 0 ? geom.steps[thin].len : 0;
@@ -164,7 +256,7 @@ function spanOfRange(scene, geom, range) {
 
 function faceNow(scene, geom) {
   const work = geom.work || geom.L || 40;
-  if (scene.gripBig) {
+  if (scene.gripBig || scene.faceSeat) {
     const stations = layoutStations(scene, geom).filter((st) => !st.inside);
     const zFree = stations.length ? stations[stations.length - 1].z1 : -work + (scene.shown || 40);
     return zFree - (scene.faceCut || 0);
@@ -243,8 +335,15 @@ export function applyRunCard(scene, card, u, geom) {
     scene.center = 0;
     scene.zRead = Math.max(0, (card.t || 0) * Math.max(1, card.passes || 1) * (1 - (u >= 1 ? 1 : u)));
     const hang = geom.hang || 6;
-    const reseat = !geom.inSpindle && !scene.half && !(scene.stick > hang + 0.4) && scene.shown > hang + 0.4;
-    if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
+    const seatIn = geom.inSpindle && !scene.gripBig && scene.stick > hang + 8;
+    if (seatIn || scene.faceSeat) {
+      scene.faceSeat = true;
+      scene.seat = scene.gripBig || !seatIn ? 1 : ease(Math.min(1, u / 0.28));
+      scene.shown = seatedOutside(scene, geom);
+      scene.stick = scene.shown;
+    }
+    const reseat = seatIn || (!geom.inSpindle && !scene.half && !(scene.stick > hang + 0.4) && scene.shown > hang + 0.4);
+    if (reseat && !seatIn) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
     const cutU = !reseat ? u : u < 0.28 ? 0 : (u - 0.28) / 0.72;
     const passes = Math.max(1, card.passes || 1);
     const { pass, local } = feedPass(cutU, passes);
@@ -405,6 +504,12 @@ export function applyRunCard(scene, card, u, geom) {
     if (u >= 0.5) {
       scene.reversed = card.x && card.x.gripBig ? true : !scene.reversed;
       scene.gripBig = !!(card.x && card.x.gripBig);
+      if (scene.gripBig) {
+        scene.faceSeat = true;
+        scene.seat = 1;
+        scene.shown = seatedOutside(scene, geom);
+        scene.stick = scene.shown;
+      }
     }
     if (u >= 1) scene.flip = 0;
     setTool(scene, scene.stockD + 10, 12, 'idle');
@@ -699,7 +804,7 @@ export function drawRunScene(canvas, scene) {
   const shown = Math.max(4, Math.min(work, scene.shown || work));
   const closeView = 52;
   const pulled = shown >= work - 0.8 ? 1 : clamp01((shown - hang) / Math.max(1, work - hang));
-  const view = scene.gripBig ? Math.max(shown + 28, 78) : mix(closeView, work, pulled);
+  const view = scene.gripBig || scene.faceSeat ? Math.max(shown + 28, 78) : mix(closeView, work, pulled);
   const rMax = Math.max(scene.stockD / 2, 6);
   const chuckRight = !!geom.chuckRight;
   const left = chuckRight ? 84 : 54;
@@ -709,7 +814,7 @@ export function drawRunScene(canvas, scene) {
   const cy = h * 0.56;
   const zChuck = -work;
   const Xz = (z) =>
-    scene.gripBig
+    scene.gripBig || scene.faceSeat
       ? chuckRight
         ? left + (view - 28 - (z - zChuck)) * scaleZ
         : left + (z - zChuck + 28) * scaleZ
@@ -733,7 +838,7 @@ export function drawRunScene(canvas, scene) {
     return;
   }
 
-  const jawR = (scene.gripBig ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
+  const jawR = (scene.gripBig || scene.faceSeat ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
   drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
   if (geom.inSpindle) {
     const gripD = scene.gripBig
@@ -756,7 +861,7 @@ export function drawRunScene(canvas, scene) {
 
   let stations;
   const machinedNow = scene.profile.some((d) => d < scene.stockD - 0.15);
-  if (scene.gripBig || shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
+  if (scene.faceSeat || scene.gripBig || shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
   else {
     const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
     const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;
@@ -777,11 +882,16 @@ export function drawRunScene(canvas, scene) {
     stations = next;
   }
 
-  if (scene.gripBig) {
+  if (scene.gripBig || scene.faceSeat) {
     const bodyMm = 46 / scaleZ;
     const stubMm = 14 / scaleZ;
     const zIn = zChuck - bodyMm - stubMm;
-    stations = stations.map((st) => (st.z0 < zChuck - 0.05 ? { ...st, z0: Math.max(st.z0, zIn), z1: Math.min(st.z1, zChuck) } : st));
+    stations = stations.flatMap((st) => {
+      if (!(st.z0 < zChuck - 0.05)) return [st];
+      const z0 = Math.max(st.z0, zIn);
+      const z1 = Math.min(st.z1, zChuck);
+      return z1 > z0 + 0.05 ? [{ ...st, z0, z1 }] : [];
+    });
   }
 
   if (stations.length) {
@@ -809,7 +919,7 @@ export function drawRunScene(canvas, scene) {
     ctx.moveTo(Xz(stations[0].z0) + 1, Yr(stations[0].d / 2) + 1.5);
     for (const st of stations) ctx.lineTo(Xz(st.z1) - 1, Yr(st.d / 2) + 1.5);
     ctx.stroke();
-    if (scene.gripBig) drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
+    if (scene.gripBig || scene.faceSeat) drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
     const faceD = stations[stations.length - 1].d;
     ctx.beginPath();
     ctx.ellipse(Xz(zFace), cy, Math.max(1.6, 2.4), (faceD / 2) * scaleR, 0, 0, Math.PI * 2);
