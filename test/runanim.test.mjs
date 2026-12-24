@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { exampleShaft130 } from '../src/model.js';
 import { shopTurnPlan, shopCardsFor } from '../src/shop.js';
-import { sceneAtStep, actionDuration } from '../src/runAnim.js';
+import { sceneAtStep, actionDuration, chuckGripD, runGeom } from '../src/runAnim.js';
 
 test('каждый переход токаря даёт кадр анимации со своим действием', () => {
   const part = exampleShaft130();
@@ -61,11 +61,13 @@ test('тонкая шейка Ø6,5 не зажимается, а силуэт �
   assert.equal(faced1.zRead, 0);
   assert.ok(faced1.tool.x < 1);
   assert.equal(faced1.faceSeat, true);
-  assert.ok(faced1.shown < 90);
-  assert.ok(faced1.shown > 50);
+  assert.ok(faced1.shown < 16);
+  assert.ok(faced1.shown > 4);
+  assert.ok(chuckGripD(faced1, runGeom(part)) < 12);
   assert.equal(faced2.gripBig, true);
   assert.equal(faced2.faceSeat, true);
   assert.ok(faced2.shown < 16);
+  assert.ok(chuckGripD(faced2, runGeom(part)) > 16);
   assert.equal(faced2.center, 0);
   assert.equal(faced2.half, 0);
   assert.ok(faced2.tool.x > 8);
@@ -83,6 +85,39 @@ test('тонкая шейка Ø6,5 не зажимается, а силуэт �
   const last = sceneAtStep(part, cards, cards.length - 1, 1);
   assert.ok(last.out > 0.9);
   assert.equal(last.center, 0);
+});
+
+test('на Ø21 / Ø6,5 торец подрезают с коротким вылетом и зажимом малого диаметра', () => {
+  const part = {
+    steps: [
+      { id: 's1', d: 21, dDec: 0, lenMode: 'draw', len: 70, lenDec: 0 },
+      { id: 's2', d: 6.5, dDec: 1, lenMode: 'rest' },
+    ],
+    overall: { len: 130, lenDec: 0 },
+    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2, cutMode: 'auto', metal: 'st45', sigma: 600 },
+    tech: { ops: [], auto: true },
+  };
+  const cards = shopCardsFor(shopTurnPlan(part), 'turner');
+  assert.equal(cards.length, 16);
+  const face1 = cards.findIndex((c) => c.title === 'Подрезать торец 1 в размер 130');
+  const flip = cards.findIndex((c) => c.title === 'Переустановить за больший диаметр');
+  const face2 = cards.findIndex((c) => c.title === 'Подрезать торец 2 в размер 130');
+  assert.equal(flip, face1 + 1);
+  assert.match(cards[face1].line, /Зажать малый диаметр/);
+  const geom = runGeom(part);
+  const faced1 = sceneAtStep(part, cards, face1, 1);
+  assert.ok(faced1.shown < 16);
+  assert.ok(chuckGripD(faced1, geom) < 12);
+  const turning = sceneAtStep(part, cards, flip, 0.25);
+  assert.ok(turning.shown < 16);
+  assert.ok(chuckGripD(turning, geom) < 12);
+  const turned = sceneAtStep(part, cards, flip, 1);
+  assert.equal(turned.gripBig, true);
+  assert.ok(turned.shown < 16);
+  assert.ok(chuckGripD(turned, geom) > 16);
+  const faced2 = sceneAtStep(part, cards, face2, 1);
+  assert.ok(faced2.shown < 16);
+  assert.ok(chuckGripD(faced2, geom) > 16);
 });
 
 test('черновая Ø19,7 проходит обе ступени, а подача снимает диаметр со свободного торца', () => {

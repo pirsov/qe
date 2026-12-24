@@ -7665,9 +7665,13 @@ function faceSpindleEnd(ctx, finish, endNo) {
       ' мм.' +
       (finish ? ' Выдержать общую длину ' + smartFmt(ctx.bar.partL) + ' мм.' : ' Оставить припуск на чистовую подрезку.') +
       (finish && endNo === 1
-        ? ' Задвинуть деталь в шпиндель и зажать больший диаметр. Снаружи оставить тонкую ступень и короткий поясок. За тонкую ступень не зажимать.'
+        ? ' Задвинуть деталь дальше в шпиндель: больший диаметр ' +
+          dia(Math.max(...ctx.cur)) +
+          ' проходит в отверстие. Снаружи короткий вылет для подрезки. Зажать малый диаметр ' +
+          dia(d) +
+          '.'
         : finish && endNo === 2
-          ? ' Больший диаметр зажат, снаружи короткий вылет для подрезки торца.'
+          ? ' Тонкий хвостовик в шпинделе, больший диаметр зажат, снаружи короткий вылет для подрезки торца.'
           : ' Заготовка зажата в патроне, задний центр не стоит.') +
       BACKLASH,
     tool: 'резец подрезной отогнутый, ' + (finish ? toolGrade(ctx.metal) : toolGradeRough(ctx.metal)),
@@ -10638,24 +10642,68 @@ function stepLen(geom, i) {
   return geom.steps[i] && geom.steps[i].len > 0 ? geom.steps[i].len : 0;
 }
 
+function partLength(geom, order) {
+  let len = 0;
+  for (const i of order) len += stepLen(geom, i);
+  return len;
+}
+
 function seatedOutside(scene, geom) {
   const order = runStepOrder(geom, scene.reversed);
+  const full = partLength(geom, order);
   const seat = scene.seat == null ? 1 : clamp01(scene.seat);
-  const stub = faceStub(geom);
-  if (scene.gripBig && order.length > 1) {
-    const big = order[order.length - 1];
-    const len = stepLen(geom, big);
-    return mix(len, Math.min(len, stub), seat);
+  const stub = Math.min(full || faceStub(geom), faceStub(geom));
+  return mix(full, stub, seat);
+}
+
+function stationD(scene, geom, i) {
+  return scene.profile[i] || (geom.steps[i] && geom.steps[i].d) || scene.stockD;
+}
+
+function seatedStations(scene, geom) {
+  const work = geom.work || geom.L || 40;
+  const zChuck = -work;
+  const order = runStepOrder(geom, scene.reversed);
+  const outside = seatedOutside(scene, geom);
+  const chunks = order.map((i) => ({ i, len: stepLen(geom, i), d: stationD(scene, geom, i), outLen: 0 }));
+  let freeLeft = outside;
+  for (let n = chunks.length - 1; n >= 0; n--) {
+    const take = Math.min(chunks[n].len, freeLeft);
+    chunks[n].outLen = take;
+    freeLeft -= take;
   }
-  let out = 0;
-  for (let n = 0; n < order.length; n++) {
-    const i = order[n];
-    const len = stepLen(geom, i);
-    const d = scene.profile[i] || (geom.steps[i] && geom.steps[i].d) || 0;
-    if (n === 0 && d >= 12) out += mix(len, Math.min(len, stub), seat);
-    else out += len;
+  const stations = [];
+  let inside = 0;
+  for (const chunk of chunks) inside += Math.max(0, chunk.len - chunk.outLen);
+  let z = zChuck - inside;
+  for (const chunk of chunks) {
+    const inLen = Math.max(0, chunk.len - chunk.outLen);
+    if (inLen > 0.05) {
+      stations.push({ i: chunk.i, inside: true, z0: z, z1: z + inLen, d: chunk.d });
+      z += inLen;
+    }
   }
-  return out;
+  z = zChuck;
+  for (const chunk of chunks) {
+    if (chunk.outLen > 0.05) {
+      stations.push({ i: chunk.i, z0: z, z1: z + chunk.outLen, d: chunk.d });
+      z += chunk.outLen;
+    }
+  }
+  return stations;
+}
+
+function chuckGripD(scene, geom) {
+  const stations = scene.faceSeat || scene.gripBig ? layoutStations(scene, geom) : [];
+  const zChuck = -(geom.work || geom.L || 40);
+  let grip = 0;
+  for (const st of stations) {
+    if (st.z0 < zChuck + 0.2 && st.z1 > zChuck - 0.2) grip = st.d;
+  }
+  if (grip > 0) return grip;
+  const outside = stations.filter((st) => !st.inside);
+  if (outside.length) return outside[0].d;
+  return scene.stockD;
 }
 
 function layoutStations(scene, geom) {
@@ -10664,68 +10712,7 @@ function layoutStations(scene, geom) {
   const order = runStepOrder(geom, scene.reversed);
   const stations = [];
   let along = 0;
-  if (scene.faceSeat && scene.gripBig && order.length > 1) {
-    const thin = order[0];
-    const thinLen = stepLen(geom, thin);
-    const big = order[order.length - 1];
-    const bigLen = stepLen(geom, big);
-    const outside = seatedOutside(scene, geom);
-    const insideBig = Math.max(0, bigLen - outside);
-    stations.push({
-      i: thin,
-      inside: true,
-      z0: zChuck - insideBig - thinLen,
-      z1: zChuck - insideBig,
-      d: scene.profile[thin] || scene.stockD,
-    });
-    if (insideBig > 0.05) {
-      stations.push({
-        i: big,
-        inside: true,
-        z0: zChuck - insideBig,
-        z1: zChuck,
-        d: scene.profile[big] || scene.stockD,
-      });
-    }
-    stations.push({
-      i: big,
-      z0: zChuck,
-      z1: zChuck + outside,
-      d: scene.profile[big] || scene.stockD,
-    });
-    return stations;
-  }
-  if (scene.faceSeat && !scene.gripBig && order.length) {
-    const seat = scene.seat == null ? 1 : clamp01(scene.seat);
-    const first = order[0];
-    const firstLen = stepLen(geom, first);
-    const firstD = scene.profile[first] || (geom.steps[first] && geom.steps[first].d) || 0;
-    const outside = firstD >= 12 ? mix(firstLen, Math.min(firstLen, faceStub(geom)), seat) : firstLen;
-    const inside = Math.max(0, firstLen - outside);
-    if (inside > 0.05) {
-      stations.push({
-        i: first,
-        inside: true,
-        z0: zChuck - inside,
-        z1: zChuck,
-        d: scene.profile[first] || scene.stockD,
-      });
-    }
-    stations.push({
-      i: first,
-      z0: zChuck,
-      z1: zChuck + outside,
-      d: scene.profile[first] || scene.stockD,
-    });
-    along = outside;
-    for (let n = 1; n < order.length; n++) {
-      const i = order[n];
-      const len = stepLen(geom, i);
-      stations.push({ i, z0: zChuck + along, z1: zChuck + along + len, d: scene.profile[i] || scene.stockD });
-      along += len;
-    }
-    return stations;
-  }
+  if (scene.faceSeat && order.length) return seatedStations(scene, geom);
   if (scene.gripBig && order.length > 1) {
     const thin = order[0];
     const thinLen = geom.steps[thin] && geom.steps[thin].len > 0 ? geom.steps[thin].len : 0;
@@ -11034,8 +11021,9 @@ function applyRunCard(scene, card, u, geom) {
   if (kind === 'flip') {
     scene.out = 0;
     const spindle = !!(card.x && card.x.spindle);
-    if (spindle && card.x.out > 0) scene.stick = card.x.out;
-    scene.shown = scene.stick > 0 ? scene.stick : spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
+    const keepSeat = !!(scene.faceSeat && geom.inSpindle);
+    if (!keepSeat && spindle && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = keepSeat ? seatedOutside(scene, geom) : scene.stick > 0 ? scene.stick : spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t < 0.42 ? 1 - t / 0.42 : t < 0.58 ? 0.08 : (t - 0.58) / 0.42;
     scene.center = spindle ? 0 : t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
     scene.flip = t;
@@ -11190,7 +11178,8 @@ function drawChuckJaws(ctx, xFace, cy, rPx, jaws, right) {
   const jawW = 24;
   const jawH = 13;
   const jx = right ? xFace - 6 : xFace - jawW + 6;
-  const upperY = cy - rPx - jawH - open + 4;
+  const bite = rPx < 16 ? 7 : 4;
+  const upperY = cy - rPx - jawH - open + bite;
   if (!drawLatheSprite(ctx, 'jaw', jx, upperY, jawW, jawH, 0, 0, false)) {
     ctx.fillStyle = '#b7b1a6';
     ctx.fillRect(jx, upperY, jawW, jawH);
@@ -11198,7 +11187,7 @@ function drawChuckJaws(ctx, xFace, cy, rPx, jaws, right) {
     ctx.strokeRect(jx + 0.5, upperY + 0.5, jawW - 1, jawH - 1);
   }
   ctx.save();
-  ctx.translate(jx, cy + rPx + open + jawH - 4);
+  ctx.translate(jx, cy + rPx + open + jawH - bite);
   ctx.scale(1, -1);
   if (!drawLatheSprite(ctx, 'jaw', 0, 0, jawW, jawH, 0, 0, false)) {
     ctx.fillStyle = '#b7b1a6';
@@ -11400,7 +11389,7 @@ function drawRunScene(canvas, scene) {
   ctx.fillStyle = '#cfc4b0';
   ctx.fillRect(0, cy + rMax * scaleR + 34, w, 3);
 
-  const jawR = (scene.gripBig || scene.faceSeat ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
+  const jawR = (scene.gripBig || scene.faceSeat ? Math.max(3.2, chuckGripD(scene, geom) / 2) : rMax) * scaleR;
   drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
   if (scene.out > 0.98) {
     drawChuckJaws(ctx, Xz(zChuck), cy, jawR, 0, chuckRight);
