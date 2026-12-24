@@ -14,10 +14,17 @@ for (const file of files) {
 const wasmGz = zlib.gzipSync(fs.readFileSync('vendor/ort-wasm-simd-threaded.wasm'));
 const mjs = fs.readFileSync('vendor/ort-wasm-simd-threaded.mjs');
 const model = fs.readFileSync('models/rec.onnx');
+const latheDir = 'assets/lathe';
+const lathe = {};
+for (const name of fs.readdirSync(latheDir)) {
+  if (!name.endsWith('.svg')) continue;
+  lathe[name.replace(/\.svg$/, '')] = 'data:image/svg+xml;base64,' + fs.readFileSync(latheDir + '/' + name).toString('base64');
+}
 const prelude =
   'var TOKAR_WASM_GZ=' + JSON.stringify(wasmGz.toString('base64')) + ';\n' +
   'var TOKAR_ORT_MJS=' + JSON.stringify(mjs.toString('base64')) + ';\n' +
-  'var TOKAR_MODEL=' + JSON.stringify(model.toString('base64')) + ';\n';
+  'var TOKAR_MODEL=' + JSON.stringify(model.toString('base64')) + ';\n' +
+  'var TOKAR_LATHE=' + JSON.stringify(lathe) + ';\n';
 js = prelude + js;
 
 const ort = fs.readFileSync('vendor/ort.wasm.min.js', 'utf8');

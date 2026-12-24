@@ -535,10 +535,18 @@ export function applyRunCard(scene, card, u, geom) {
     setTool(scene, gaugeD, mix(faceZ - 4, faceZ - Math.min(18, (scene.shown || 40) * 0.35), t), 'gauge');
     return scene;
   }
+  if (kind === 'lunet') {
+    scene.jaws = 1;
+    scene.lunet = t;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
+    setTool(scene, scene.stockD + 8, 8, 'idle');
+    return scene;
+  }
   if (kind === 'pass') {
     scene.jaws = 1 - t;
     scene.center = scene.center > 0.02 ? Math.max(0, scene.center * (1 - t)) : 0;
     scene.half = 0;
+    scene.lunet = 0;
     scene.out = t;
     scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     setTool(scene, scene.stockD + 10, 12, 'idle');
@@ -569,81 +577,68 @@ export function actionDuration(card) {
   return 2800;
 }
 
+const latheImages = {};
+let latheCanvas = null;
+let latheScene = null;
+
+function latheSprite(name) {
+  if (typeof Image === 'undefined' || typeof TOKAR_LATHE === 'undefined' || !TOKAR_LATHE[name]) return null;
+  if (latheImages[name]) return latheImages[name];
+  const img = new Image();
+  img.onload = () => {
+    if (latheCanvas && latheScene) drawRunScene(latheCanvas, latheScene);
+  };
+  img.src = TOKAR_LATHE[name];
+  latheImages[name] = img;
+  return img;
+}
+
+function drawLatheSprite(ctx, name, x, y, w, h, ax, ay, flip) {
+  const img = latheSprite(name);
+  if (!img || !img.complete || !img.naturalWidth) return false;
+  ctx.save();
+  ctx.translate(x, y);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(img, -ax * w, -ay * h, w, h);
+  ctx.restore();
+  return true;
+}
+
 function metalFill(ctx, cy, rPx, machined) {
   const g = ctx.createLinearGradient(0, cy - rPx, 0, cy + rPx);
   if (machined) {
-    g.addColorStop(0, '#f7f4ee');
-    g.addColorStop(0.22, '#e7e1d4');
-    g.addColorStop(0.5, '#cfc6b4');
-    g.addColorStop(0.78, '#b3a890');
-    g.addColorStop(1, '#8f846e');
+    g.addColorStop(0, '#f4f7f8');
+    g.addColorStop(0.16, '#d5dde2');
+    g.addColorStop(0.38, '#9aa7b0');
+    g.addColorStop(0.52, '#e7eef2');
+    g.addColorStop(0.7, '#7d8b94');
+    g.addColorStop(1, '#4e5b64');
   } else {
-    g.addColorStop(0, '#efe6d2');
-    g.addColorStop(0.24, '#d9ccb0');
-    g.addColorStop(0.52, '#c2b392');
-    g.addColorStop(0.78, '#a89474');
-    g.addColorStop(1, '#8a785c');
+    g.addColorStop(0, '#efe6d4');
+    g.addColorStop(0.22, '#cbb892');
+    g.addColorStop(0.48, '#a89068');
+    g.addColorStop(0.62, '#d9c7a4');
+    g.addColorStop(1, '#6f5c40');
   }
   return g;
 }
 
 function drawChuck(ctx, xFace, cy, rPx, jaws, right) {
-  const open = (1 - clamp01(jaws)) * 9;
-  const bodyW = 46;
-  const bodyH = Math.max(38, rPx + 26);
+  const bodyW = 58;
+  const bodyH = Math.max(46, rPx + 32);
   const dir = right ? 1 : -1;
   const x0 = right ? xFace : xFace - bodyW;
-  const grad = ctx.createLinearGradient(x0, cy - bodyH, x0 + bodyW, cy + bodyH);
-  grad.addColorStop(0, '#9a958c');
-  grad.addColorStop(0.35, '#6a655e');
-  grad.addColorStop(0.7, '#4a4640');
-  grad.addColorStop(1, '#2f2c28');
-  ctx.fillStyle = grad;
-  ctx.fillRect(x0, cy - bodyH, bodyW, bodyH * 2);
-  ctx.strokeStyle = '#1e1c1a';
-  ctx.lineWidth = 1.2;
-  ctx.strokeRect(x0 + 0.5, cy - bodyH + 0.5, bodyW - 1, bodyH * 2 - 1);
-  ctx.fillStyle = '#3a3733';
-  ctx.fillRect(right ? x0 : x0 + bodyW - 8, cy - bodyH + 3, 8, bodyH * 2 - 6);
-  const ringX = right ? x0 + 16 : x0 + bodyW - 16;
-  ctx.strokeStyle = 'rgba(230,224,210,0.35)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(ringX, cy, Math.max(10, rPx * 0.55), 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#242220';
-  ctx.beginPath();
-  ctx.arc(ringX, cy, 4.2, 0, Math.PI * 2);
-  ctx.fill();
-  for (let k = 0; k < 3; k++) {
-    const a = -Math.PI / 2 + k * ((Math.PI * 2) / 3);
-    ctx.fillStyle = '#cfc8ba';
-    ctx.beginPath();
-    ctx.arc(ringX + Math.cos(a) * Math.max(12, rPx * 0.72), cy + Math.sin(a) * Math.max(12, rPx * 0.72), 1.6, 0, Math.PI * 2);
-    ctx.fill();
+  if (!drawLatheSprite(ctx, 'chuck', right ? xFace + bodyW : xFace, cy, bodyW + 8, bodyH * 2, right ? 1 : 0.84, 0.5, right)) {
+    const grad = ctx.createLinearGradient(x0, cy - bodyH, x0 + bodyW, cy + bodyH);
+    grad.addColorStop(0, '#8d8880');
+    grad.addColorStop(0.45, '#4a4640');
+    grad.addColorStop(1, '#242220');
+    ctx.fillStyle = grad;
+    ctx.fillRect(x0, cy - bodyH, bodyW, bodyH * 2);
+    ctx.strokeStyle = '#1a1816';
+    ctx.strokeRect(x0 + 0.5, cy - bodyH + 0.5, bodyW - 1, bodyH * 2 - 1);
   }
-  const jawW = 18;
-  const jawH = 9;
-  const jx = right ? xFace - 2 : xFace - jawW + 2;
-  const drawJaw = (y, down) => {
-    ctx.fillStyle = '#b0aaa0';
-    ctx.fillRect(jx, y, jawW, jawH);
-    ctx.fillStyle = '#8d877c';
-    ctx.fillRect(jx, y, 4, jawH);
-    ctx.strokeStyle = '#2a2824';
-    ctx.strokeRect(jx + 0.5, y + 0.5, jawW - 1, jawH - 1);
-    ctx.strokeStyle = '#5c574e';
-    for (let k = 0; k < 4; k++) {
-      const yy = down ? y + 1.6 + k * 1.7 : y + jawH - 2.2 - k * 1.7;
-      ctx.beginPath();
-      ctx.moveTo(jx + 5, yy);
-      ctx.lineTo(jx + jawW - 2, yy);
-      ctx.stroke();
-    }
-  };
-  drawJaw(cy - rPx - jawH - open + 1, false);
-  drawJaw(cy + rPx + open - 1, true);
-  ctx.fillStyle = '#3e3a34';
+  ctx.fillStyle = '#2c3136';
   ctx.font = '600 11px Arial, sans-serif';
   ctx.textAlign = right ? 'right' : 'left';
   ctx.textBaseline = 'bottom';
@@ -651,9 +646,40 @@ function drawChuck(ctx, xFace, cy, rPx, jaws, right) {
   return dir;
 }
 
+function drawChuckJaws(ctx, xFace, cy, rPx, jaws, right) {
+  const open = (1 - clamp01(jaws)) * 11;
+  const jawW = 24;
+  const jawH = 13;
+  const jx = right ? xFace - 6 : xFace - jawW + 6;
+  const upperY = cy - rPx - jawH - open + 4;
+  if (!drawLatheSprite(ctx, 'jaw', jx, upperY, jawW, jawH, 0, 0, false)) {
+    ctx.fillStyle = '#b7b1a6';
+    ctx.fillRect(jx, upperY, jawW, jawH);
+    ctx.strokeStyle = '#2a2824';
+    ctx.strokeRect(jx + 0.5, upperY + 0.5, jawW - 1, jawH - 1);
+  }
+  ctx.save();
+  ctx.translate(jx, cy + rPx + open + jawH - 4);
+  ctx.scale(1, -1);
+  if (!drawLatheSprite(ctx, 'jaw', 0, 0, jawW, jawH, 0, 0, false)) {
+    ctx.fillStyle = '#b7b1a6';
+    ctx.fillRect(0, 0, jawW, jawH);
+  }
+  ctx.restore();
+}
+
 function drawCenter(ctx, xFace, cy, outward, amount, half) {
   if (amount <= 0.02) return;
   const tip = xFace + outward * mix(18, half ? 1.2 : -0.6, amount);
+  const sprite = half ? 'halfcenter' : 'center';
+  if (drawLatheSprite(ctx, sprite, tip, cy, 118, 38, 0.02, 0.5, outward < 0)) {
+    ctx.fillStyle = '#2c3136';
+    ctx.font = '600 11px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(half ? 'полуцентр' : 'центр', tip + outward * 62, cy + 24);
+    return;
+  }
   const base = tip + outward * (half ? 11 : 14);
   ctx.beginPath();
   ctx.moveTo(tip, cy);
@@ -701,6 +727,10 @@ function drawCenter(ctx, xFace, cy, outward, amount, half) {
 function drawTool(ctx, tx, ty, kind, right, holdY) {
   const dir = right ? 1 : -1;
   const top = Math.min(ty - 10, holdY == null ? ty - 18 : holdY);
+  if (kind === 'drill' && drawLatheSprite(ctx, 'drill', tx, ty, 78, 20, 0.02, 0.5, right)) return;
+  if (kind === 'face' && drawLatheSprite(ctx, 'tool-face', tx, ty, 78, 44, 0.07, 0.9, right)) return;
+  if (kind === 'bore' && drawLatheSprite(ctx, 'tool-bore', tx, ty, 84, 30, 0.05, 0.5, right)) return;
+  if (kind !== 'drill' && kind !== 'face' && kind !== 'bore' && drawLatheSprite(ctx, 'tool-turn', tx, ty, 78, 44, 0.06, 0.9, right)) return;
   if (kind === 'drill') {
     ctx.fillStyle = '#8b97a4';
     ctx.strokeStyle = '#24303a';
@@ -784,6 +814,8 @@ function outlineStations(stations, zFace) {
 }
 
 export function drawRunScene(canvas, scene) {
+  latheCanvas = canvas;
+  latheScene = scene;
   const dpr = window.devicePixelRatio || 1;
   const wrap = canvas.parentElement;
   const w = Math.max(240, wrap.clientWidth || 320);
@@ -794,7 +826,7 @@ export function drawRunScene(canvas, scene) {
   canvas.style.height = h + 'px';
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#f4efe4';
+  ctx.fillStyle = '#e4e0d6';
   ctx.fillRect(0, 0, w, h);
   if (!scene) return;
 
@@ -829,17 +861,22 @@ export function drawRunScene(canvas, scene) {
   ctx.fillStyle = '#cfc4b0';
   ctx.fillRect(0, cy + rMax * scaleR + 34, w, 3);
 
-  if (scene.out > 0.92) {
-    ctx.fillStyle = '#3e3a34';
+  const jawR = (scene.gripBig || scene.faceSeat ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
+  drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
+  if (scene.out > 0.98) {
+    drawChuckJaws(ctx, Xz(zChuck), cy, jawR, 0, chuckRight);
+    ctx.fillStyle = '#2c3136';
     ctx.font = '600 13px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(scene.caption || 'деталь снята', w / 2, cy);
     return;
   }
-
-  const jawR = (scene.gripBig || scene.faceSeat ? Math.max(8, ...scene.profile) / 2 : rMax) * scaleR;
-  drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
+  if (scene.out > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.15, 1 - scene.out);
+    ctx.translate((chuckRight ? -1 : 1) * scene.out * 46, 0);
+  }
   if (geom.inSpindle) {
     const gripD = scene.gripBig
       ? Math.max(...scene.profile)
@@ -847,10 +884,8 @@ export function drawRunScene(canvas, scene) {
     const inside = Math.min(34, Math.max(16, (gripD / 2) * scaleR));
     const xFace = Xz(zChuck);
     const dirIn = chuckRight ? 1 : -1;
-    ctx.fillStyle = '#cbbfa8';
-    ctx.fillRect(chuckRight ? xFace : xFace - 40, cy - inside, 40, inside * 2);
-    ctx.strokeStyle = '#2a261f';
-    ctx.strokeRect((chuckRight ? xFace : xFace - 40) + 0.5, cy - inside + 0.5, 39, inside * 2 - 1);
+    ctx.fillStyle = '#3a3834';
+    ctx.fillRect(chuckRight ? xFace : xFace - 46, cy - inside, 46, inside * 2);
     ctx.fillStyle = '#3e3a34';
     ctx.font = '600 10px Arial, sans-serif';
     ctx.textAlign = 'center';
@@ -910,23 +945,33 @@ export function drawRunScene(canvas, scene) {
     ctx.closePath();
     ctx.fillStyle = metalFill(ctx, cy, rMax * scaleR, machined);
     ctx.fill();
-    ctx.strokeStyle = '#2a261f';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = '#243038';
+    ctx.lineWidth = 1.15;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = machined ? 'rgba(255,255,255,0.72)' : 'rgba(255,248,230,0.4)';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(Xz(stations[0].z0) + 1, Yr(stations[0].d / 2) + 1.5);
-    for (const st of stations) ctx.lineTo(Xz(st.z1) - 1, Yr(st.d / 2) + 1.5);
+    ctx.moveTo(Xz(stations[0].z0) + 1, Yr(stations[0].d / 2) + Math.max(2, stations[0].d * scaleR * 0.16));
+    for (const st of stations) ctx.lineTo(Xz(st.z1) - 1, Yr(st.d / 2) + Math.max(2, st.d * scaleR * 0.16));
     ctx.stroke();
-    if (scene.gripBig || scene.faceSeat) drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
+    if ((scene.gripBig || scene.faceSeat) && !(scene.out > 0.02)) drawChuck(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
     const faceD = stations[stations.length - 1].d;
+    const faceGrad = ctx.createRadialGradient(Xz(zFace) - 1, cy - faceD * scaleR * 0.15, 1, Xz(zFace), cy, (faceD / 2) * scaleR);
+    faceGrad.addColorStop(0, machined ? '#f7fafb' : '#f0e2c4');
+    faceGrad.addColorStop(1, machined ? '#8b99a2' : '#8a7350');
     ctx.beginPath();
     ctx.ellipse(Xz(zFace), cy, Math.max(1.6, 2.4), (faceD / 2) * scaleR, 0, 0, Math.PI * 2);
-    ctx.fillStyle = machined ? '#ddd6c8' : '#d2c4a6';
+    ctx.fillStyle = faceGrad;
     ctx.fill();
-    ctx.strokeStyle = '#2a261f';
+    ctx.strokeStyle = '#243038';
     ctx.stroke();
+  }
+  drawChuckJaws(ctx, Xz(zChuck), cy, jawR, scene.jaws || 0, chuckRight);
+  if (scene.lunet > 0.05) {
+    const lx = Xz(zFace) - (chuckRight ? -28 : 28);
+    ctx.globalAlpha = Math.min(1, scene.lunet);
+    drawLatheSprite(ctx, 'lunet', lx, cy, 54, 68, 0.5, 0.5, false);
+    ctx.globalAlpha = 1;
   }
 
   if (scene.chamfer > 0.05 && stations.length) {
@@ -981,21 +1026,14 @@ export function drawRunScene(canvas, scene) {
       if ((scene.tool.z || 0) >= st.z0 - 0.4 && (scene.tool.z || 0) <= st.z1 + 0.4) gaugeD = st.d;
     }
     const r = Math.max(6, gaugeD / 2) * scaleR;
-    ctx.strokeStyle = '#1d4e89';
-    ctx.fillStyle = '#f7f4ee';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x, cy - r - 18);
-    ctx.lineTo(x, cy - r);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(x, cy - r - 24, 7, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x, cy - r - 24);
-    ctx.lineTo(x + 4, cy - r - 27);
-    ctx.stroke();
+    const contact = cy - r;
+    if (!drawLatheSprite(ctx, 'indicator', x, contact, 42, 70, 0.49, 0.99, false)) {
+      ctx.strokeStyle = '#1d4e89';
+      ctx.beginPath();
+      ctx.moveTo(x, contact - 18);
+      ctx.lineTo(x, contact);
+      ctx.stroke();
+    }
   }
 
   const tool = scene.tool;
@@ -1034,9 +1072,10 @@ export function drawRunScene(canvas, scene) {
   ctx.textBaseline = 'top';
   ctx.fillText(head, 8, 6);
 
+  if (scene.out > 0.02) ctx.restore();
   if (scene.out > 0.85) {
     ctx.globalAlpha = Math.min(1, (scene.out - 0.85) / 0.15);
-    ctx.fillStyle = '#3e3a34';
+    ctx.fillStyle = '#2c3136';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.fillText('деталь снята', w / 2, h - 12);
