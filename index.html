@@ -6654,6 +6654,24 @@ function usesSpindle(part) {
   return blankFitsSpindle(part) && !wantsCenter(part);
 }
 
+const MIN_CLAMP_D = 12;
+
+function smallEndDiameter(ctx) {
+  const i = ctx.free ? ctx.steps.length - 1 : 0;
+  return (ctx.steps[i] && ctx.steps[i].d) || 0;
+}
+
+function canClampSmall(ctx) {
+  return ctx.spindle && smallEndDiameter(ctx) + 1e-9 >= MIN_CLAMP_D;
+}
+
+function neckNeedsCenter(ctx) {
+  const i = ctx.free ? ctx.steps.length - 1 : 0;
+  const d = smallEndDiameter(ctx);
+  const len = ctx.len(i) || 0;
+  return d > 0 && len / d > 4;
+}
+
 function shopBar(part, analysis) {
   const geom = analysis.geom || {};
   const raw = resolveBar(part, geom, analysis.allow);
@@ -7054,7 +7072,7 @@ function mountFirst(ctx) {
       aux: 0.8,
     });
   }
-  if (spindle) {
+  if (spindle && ctx.clampSmall) {
     const out = r2(Math.max(hang, sideLen(ctx, true) + Math.max(1, bar.faceT)));
     addCard(ctx, {
       kind: 'pull',
@@ -7071,6 +7089,33 @@ function mountFirst(ctx) {
       check: 'вылет ' + smartFmt(out) + ' мм, биение у торца не более 0,1 мм',
       x: { spindle: true, out, hang },
       aux: 0.6,
+    });
+    return;
+  }
+  if (spindle) {
+    centerCard(ctx, false);
+    const out = r2(Math.max(hang, (ctx.bar.partL || 0) + 1));
+    const hold = neckNeedsCenter(ctx);
+    addCard(ctx, {
+      kind: 'pull',
+      phase: 'setup',
+      title: hold ? 'Выдвинуть заготовку и поджать центром' : 'Выдвинуть заготовку из шпинделя',
+      size: 'вылет ' + smartFmt(out) + ' мм',
+      line:
+        'Ослабить патрон и выдвинуть заготовку на ' +
+        smartFmt(out) +
+        ' мм. Остаток оставить в отверстии шпинделя. Зажать пруток ' +
+        dia(bar.d) +
+        '. Малый диаметр ' +
+        dia(smallEndDiameter(ctx)) +
+        ' меньше ' +
+        smartFmt(MIN_CLAMP_D) +
+        ' мм: за него деталь не зажимать.' +
+        (hold ? ' Поджать вращающимся центром: тонкая ступень длинная, без опоры её отожмёт.' : ''),
+      tool: hold ? 'центр вращающийся, задняя бабка' : 'патрон трёхкулачковый, ключ',
+      check: 'вылет ' + smartFmt(out) + ' мм, биение у торца не более 0,1 мм',
+      x: { spindle: true, out, hang, center: hold },
+      aux: 0.8,
     });
     return;
   }
@@ -7121,6 +7166,26 @@ function boreJaws(ctx, d) {
 }
 
 function mountAgain(ctx, after, finished) {
+  if (ctx.spindle && !ctx.clampSmall) {
+    const big = Math.max(...ctx.cur);
+    addCard(ctx, {
+      kind: 'remount',
+      phase: 'setup',
+      title: 'Установить деталь после оп. ' + after,
+      size: 'база ' + dia(big),
+      line:
+        machinedClampText(big, 0) +
+        ' Малый диаметр ' +
+        dia(smallEndDiameter(ctx)) +
+        ' за кулачки не зажимать.' +
+        (neckNeedsCenter(ctx) ? ' Поджать вращающимся центром.' : ''),
+      tool: machinedClampTool() + (neckNeedsCenter(ctx) ? ', центр вращающийся' : ''),
+      check: 'радиальное биение у торца не более 0,05 мм, индикатор ИЧ-10',
+      x: { spindle: true, thick: true, finished, center: neckNeedsCenter(ctx), out: r2((ctx.bar.partL || 0) + 1) },
+      aux: 1.2,
+    });
+    return;
+  }
   if (ctx.spindle) {
     const g = smallGrip(ctx);
     ctx.turnSide = 'chuck';
@@ -7234,7 +7299,7 @@ function turnCards(ctx, finish, allow) {
     const s = steps[i];
     const st = solved.steps[i];
     if (!(s.d > 0) || !st) continue;
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const isRef = !st.machined;
     const hold = st.dHold != null ? st.dHold : s.d;
     if (isRef && !(cur[i] > s.d + 0.1)) continue;
@@ -7331,7 +7396,7 @@ function turnCards(ctx, finish, allow) {
           dia(s.d) +
           ' с L/D ' +
           smartFmt(Math.round(neckLd * 10) / 10) +
-          (wantsCenter(ctx.part)
+          (wantsCenter(ctx.part) || (ctx.spindle && !ctx.clampSmall && neckNeedsCenter(ctx))
             ? ': точить при поджатом центре, глубина прохода не более 0,2 мм.'
             : ': пруток в шпинделе, задний центр не ставить, глубина прохода не более 0,2 мм.') +
           (fm.n >= 1600 ? ' ' + smartFmt(fm.n) + ' об/мин — ступень коробки; держать её только если шпиндель работает спокойно.' : '');
@@ -7382,10 +7447,12 @@ function turnCards(ctx, finish, allow) {
       cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, fm.n, c.s) + 0.1, 0),
       aux: 0.3,
       len,
-      x: {
+        x: {
         a,
         b,
         atChuck,
+        center: !!(ctx.spindle && !ctx.clampSmall && neckNeedsCenter(ctx)),
+        out: ctx.spindle && !ctx.clampSmall ? r2((ctx.bar.partL || 0) + 1) : 0,
         allow: r2((target - hold) / 2),
         heatNext: !finish && ctx.heatAfterRough,
         toGrind,
@@ -7432,7 +7499,7 @@ function extraCards(ctx) {
   const { part, steps } = ctx;
   const order = shopTurnOrder(part);
   for (const i of order) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const g = steps[i].groove;
     if (!g || !(g.d > 0)) continue;
     const m = modeOf(ctx, ctx.cur[i], 'groove');
@@ -7455,7 +7522,7 @@ function extraCards(ctx) {
     });
   }
   for (const i of order) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const c = steps[i].chamfer;
     if (c && c.c > 0) chamferCard(ctx, c, i, 'на поверхности ' + dia(steps[i].d));
   }
@@ -7474,7 +7541,7 @@ function threadCards(ctx) {
     ctx.threadSideDone[side] = true;
   } else ctx.threadsDone = true;
   for (const i of shopTurnOrder(ctx.part)) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const th = ctx.steps[i].thread;
     if (!th || !(th.d > 0)) continue;
     const m = modeOf(ctx, th.d, 'thread', th.pitch);
@@ -7631,7 +7698,7 @@ function spindleFlipSmall(ctx) {
 }
 
 function spindleRoughOtherSide(ctx) {
-  if (!ctx.spindle || ctx.turnSide === 'chuck') return;
+  if (!ctx.spindle || !ctx.clampSmall || ctx.turnSide === 'chuck') return;
   spindleFlipSmall(ctx);
   const allow = ctx.heatAfterRough ? ctx.analysis.allow.rough : ctx.analysis.allow.finish;
   turnCards(ctx, false, allow);
@@ -7640,6 +7707,46 @@ function spindleRoughOtherSide(ctx) {
 function spindleClose(ctx, finishFree) {
   if (ctx.endDone) return;
   ctx.endDone = true;
+  if (ctx.spindle && !ctx.clampSmall) {
+    if (neckNeedsCenter(ctx)) {
+      addCard(ctx, {
+        kind: 'halfcenter',
+        phase: 'setup',
+        title: 'Поджать полуцентром',
+        size: dia(smallEndDiameter(ctx)),
+        line: 'Сменить вращающийся центр на полуцентр. Торец тонкой ступени остаётся доступен резцу.',
+        tool: 'полуцентр или центр с выточкой',
+        check: 'центр без осевого зазора',
+        x: { half: true, out: r2((ctx.bar.partL || 0) + 1) },
+        aux: 0.6,
+      });
+    }
+    faceSpindleEnd(ctx, true);
+    const big = Math.max(...ctx.cur);
+    addCard(ctx, {
+      kind: 'flip',
+      phase: 'setup',
+      title: 'Развернуть деталь для подрезки второго торца',
+      size: 'торец ' + dia(big),
+      line:
+        'Отвести центр, раскрепить ступенчатую деталь и развернуть. Больший диаметр ' +
+        dia(big) +
+        ' выходит наружу. Малый диаметр зажать только для подрезки торца, продольно его в этом установе не точить.',
+      tool: machinedClampTool(),
+      check: 'биение готовой поверхности не более 0,05 мм, индикатор ИЧ-10',
+      x: { spindle: true, out: r2((ctx.bar.partL || 0) + 1) },
+      aux: 1,
+    });
+    faceSpindleEnd(ctx, true);
+    const endCh = ctx.free ? ctx.part.chamferLeft : ctx.part.chamferRight;
+    const endI = ctx.free ? 0 : ctx.steps.length - 1;
+    if (endCh && endCh.c > 0) chamferCard(ctx, endCh, endI, 'на втором торце, ' + dia(ctx.steps[endI].d));
+    if (needSecondCenter(ctx)) {
+      centerCard(ctx, true);
+      ctx.secondCentered = true;
+    }
+    return;
+  }
   if (ctx.turnSide !== 'chuck') {
     spindleFlipSmall(ctx);
     turnCards(ctx, true, ctx.analysis.allow.finish);
@@ -8079,8 +8186,9 @@ function shopTurnPlan(part) {
     grind: ops.some((o) => o.kind === 'grind') ? analysis.allow.grind || 0.25 : 0,
     lunetOn: false, threadsDone: false, endDone: false,
     stubCut: false, faceLeft: 0, collarFaced: false, tailAligned: false,
-    spindle: usesSpindle(part), turnSide: 'free', threadSideDone: null,
+    spindle: usesSpindle(part), turnSide: 'free', threadSideDone: null, clampSmall: false,
   };
+  ctx.clampSmall = canClampSmall(ctx);
   const lastTurn = ops.map((o) => o.kind).lastIndexOf('turn');
   const threadOp = ops.findIndex((o, i) => o.kind === 'thread' && i > lastTurn);
   const hasThread = steps.some((s) => s.thread && s.thread.d > 0);
@@ -8123,8 +8231,25 @@ function shopTurnPlan(part) {
     if (op.kind === 'grind' && ctx.spindle && needSecondCenter(ctx) && !ctx.grindCentered) {
       ctx.grindCentered = true;
       ctx.op = { no: fmtOpNo(i), title: op.title || 'Шлифование', i };
-      centerCard(ctx, false);
-      centerCard(ctx, true);
+      if (!ctx.secondCentered) {
+        if (!ctx.clampSmall) {
+          centerCard(ctx, false);
+          addCard(ctx, {
+            kind: 'flip',
+            phase: 'setup',
+            title: 'Переустановить деталь вторым торцом к задней бабке',
+            line: 'Раскрепить деталь и развернуть. Зажать за больший диаметр. Центровать второй торец.',
+            tool: machinedClampTool(),
+            check: 'биение у торца не более 0,05 мм',
+            x: { spindle: true, out: r2((ctx.bar.partL || 0) + 1) },
+            aux: 0.8,
+          });
+          centerCard(ctx, true);
+        } else {
+          centerCard(ctx, false);
+          centerCard(ctx, true);
+        }
+      }
     }
     if (mounted && op.kind === 'heat') cutStubBeforeHeat(ctx);
     if (mounted) {
@@ -10488,6 +10613,7 @@ function blankScene(geom) {
     gauge: 0,
     flip: 0,
     reversed: false,
+    stick: 0,
     out: 0,
     profile: geom.steps.map(() => geom.stockD || 22),
     cut: null,
@@ -10619,20 +10745,22 @@ function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'remount') {
     scene.out = 0;
-    scene.reversed = !!(card.x && card.x.spindle);
+    scene.reversed = !!(card.x && card.x.spindle && !card.x.thick);
     scene.half = 0;
-    scene.shown = card.x && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : card.x && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t;
-    scene.center = card.x && card.x.spindle ? 0 : t;
+    scene.center = card.x && card.x.center ? t : card.x && card.x.spindle ? 0 : t;
     setTool(scene, scene.stockD + 8, 8, 'idle');
     return scene;
   }
   if (kind === 'face' || kind === 'length') {
     scene.out = 0;
     scene.jaws = 1;
+    if (scene.stick > 0) scene.shown = scene.stick;
     if (!scene.half) scene.center = 0;
     const hang = geom.hang || 6;
-    const reseat = !geom.inSpindle && !scene.half && scene.shown > hang + 0.4;
+    const reseat = !geom.inSpindle && !scene.half && !(scene.stick > hang + 0.4) && scene.shown > hang + 0.4;
     if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
     const cutU = !reseat ? u : u < 0.28 ? 0 : (u - 0.28) / 0.72;
     const passes = Math.max(1, card.passes || 1);
@@ -10652,8 +10780,11 @@ function applyRunCard(scene, card, u, geom) {
   if (kind === 'center') {
     scene.out = 0;
     scene.jaws = 1;
-    scene.shown = geom.hang || 6;
+    const machined = scene.profile.some((d) => d < scene.stockD - 0.2);
+    if (!machined && !(scene.stick > (geom.hang || 6) + 1)) scene.shown = geom.hang || 6;
+    else if (scene.stick > 0) scene.shown = scene.stick;
     if (card.x && card.x.second) scene.hole2 = t;
+    else if (scene.reversed) scene.hole2 = t;
     else scene.hole = t;
     const approach = t < 0.35 ? t / 0.35 : 1;
     const feed = t < 0.35 ? 0 : (t - 0.35) / 0.65;
@@ -10682,7 +10813,8 @@ function applyRunCard(scene, card, u, geom) {
     scene.faceCut = 0;
     scene.shown = mix(hang, out, ease(clamp01((t - 0.22) / 0.5)));
     if (u >= 1) scene.shown = out;
-    scene.center = card.x && card.x.spindle ? 0 : clamp01((t - 0.7) / 0.3);
+    scene.stick = out;
+    scene.center = card.x && card.x.center ? clamp01((t - 0.7) / 0.3) : card.x && card.x.spindle ? 0 : clamp01((t - 0.7) / 0.3);
     setTool(scene, scene.stockD + 10, 10, 'idle');
     return scene;
   }
@@ -10707,8 +10839,9 @@ function applyRunCard(scene, card, u, geom) {
   if (kind === 'turn') {
     scene.out = 0;
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
-    if (geom.backCenter) scene.center = 1;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
+    if (geom.backCenter || (card.x && card.x.center)) scene.center = 1;
     else scene.center = 0;
     const range = turnRange(card, geom);
     const span = spanOfRange(scene, geom, range);
@@ -10780,7 +10913,8 @@ function applyRunCard(scene, card, u, geom) {
   if (kind === 'flip') {
     scene.out = 0;
     const spindle = !!(card.x && card.x.spindle);
-    scene.shown = spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
+    if (spindle && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t < 0.42 ? 1 - t / 0.42 : t < 0.58 ? 0.08 : (t - 0.58) / 0.42;
     scene.center = spindle ? 0 : t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
     scene.flip = t;
@@ -10792,7 +10926,8 @@ function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'halfcenter') {
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     scene.center = t;
     scene.half = 1;
     setTool(scene, 1.2, mix(faceNow(scene, geom) + 12, faceNow(scene, geom) - 0.3, t), 'drill');
@@ -10800,17 +10935,21 @@ function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'self') {
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     scene.gauge = t;
     const faceZ = faceNow(scene, geom);
-    setTool(scene, scene.profile[0] || scene.stockD, mix(faceZ - 6, faceZ - (geom.work || 40) * 0.4, t), 'gauge');
+    const order = runStepOrder(geom, scene.reversed);
+    const free = order[order.length - 1];
+    const gaugeD = scene.profile[free] || scene.stockD;
+    setTool(scene, gaugeD, mix(faceZ - 4, faceZ - Math.min(18, (scene.shown || 40) * 0.35), t), 'gauge');
     return scene;
   }
   if (kind === 'pass') {
     scene.jaws = 1 - t;
-    scene.center = Math.max(0, 1 - t * 1.4);
+    scene.center = scene.center > 0.02 ? Math.max(0, scene.center * (1 - t)) : 0;
+    scene.half = 0;
     scene.out = t;
-    scene.shown = geom.work || scene.shown;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     setTool(scene, scene.stockD + 10, 12, 'idle');
     return scene;
   }
@@ -11025,9 +11164,9 @@ function drawTool(ctx, tx, ty, kind, right, holdY) {
     ctx.lineTo(tx - dir * 11, ty + 1.5);
   } else {
     ctx.moveTo(tx, ty);
-    ctx.lineTo(tx - dir * 8, top + 1);
-    ctx.lineTo(tx - dir * 13, ty - 1);
-    ctx.lineTo(tx - dir * 4, ty + 3);
+    ctx.lineTo(tx - dir * 7, ty - 5);
+    ctx.lineTo(tx - dir * 12, ty - 3);
+    ctx.lineTo(tx - dir * 5, ty + 1);
   }
   ctx.closePath();
   ctx.fill();
@@ -11036,6 +11175,10 @@ function drawTool(ctx, tx, ty, kind, right, holdY) {
   ctx.beginPath();
   ctx.arc(tx - dir * 1.2, ty - 1.2, 1.1, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function bodyGuess(rPx) {
+  return Math.max(38, rPx + 26);
 }
 
 function outlineStations(stations, zFace) {
@@ -11110,11 +11253,14 @@ function drawRunScene(canvas, scene) {
     ctx.fillStyle = '#3e3a34';
     ctx.font = '600 10px Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('в патроне', xFace + dirIn * 20, cy + inside + 12);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('в патроне', xFace + dirIn * 20, cy + bodyGuess(rMax * scaleR) + 4);
   }
 
   let stations;
-  if (shown >= work - 0.8 || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
+  const machinedNow = scene.profile.some((d) => d < scene.stockD - 0.15);
+  if (shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
   else {
     const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
     const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;
@@ -11216,7 +11362,11 @@ function drawRunScene(canvas, scene) {
 
   if (scene.gauge > 0.02 && scene.tool) {
     const x = Xz(scene.tool.z);
-    const r = Math.max(6, (scene.tool.x || scene.stockD) / 2) * scaleR;
+    let gaugeD = scene.tool.x || scene.stockD;
+    for (const st of stations) {
+      if ((scene.tool.z || 0) >= st.z0 - 0.4 && (scene.tool.z || 0) <= st.z1 + 0.4) gaugeD = st.d;
+    }
+    const r = Math.max(6, gaugeD / 2) * scaleR;
     ctx.strokeStyle = '#1d4e89';
     ctx.fillStyle = '#f7f4ee';
     ctx.lineWidth = 1.6;
@@ -11255,17 +11405,20 @@ function drawRunScene(canvas, scene) {
     ctx.stroke();
   }
 
+  const live = scene.profile.filter((d) => d > 0);
+  const liveMin = live.length ? Math.min(...live) : scene.stockD;
+  const head =
+    liveMin < scene.stockD - 0.15
+      ? 'Ø' + String(Math.round(liveMin * 10) / 10).replace('.', ',') + '…Ø' + String(Math.round(Math.max(...live) * 10) / 10).replace('.', ',')
+      : 'Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка';
   ctx.fillStyle = '#3e3a34';
   ctx.font = '600 11px Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка', 8, 6);
-  ctx.textAlign = 'right';
-  const caption = scene.caption || '';
-  ctx.fillText(caption.length > 28 ? caption.slice(0, 27) + '…' : caption, w - 8, 6);
+  ctx.fillText(head, 8, 6);
 
-  if (scene.out > 0.02) {
-    ctx.globalAlpha = Math.min(1, scene.out);
+  if (scene.out > 0.85) {
+    ctx.globalAlpha = Math.min(1, (scene.out - 0.85) / 0.15);
     ctx.fillStyle = '#3e3a34';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
@@ -16423,14 +16576,16 @@ function paintRunReadout() {
   if (!xEl) return;
   const scene = currentRunScene();
   const tool = scene && scene.tool ? scene.tool : null;
+  const idle = !tool || tool.kind === 'idle';
   const x = tool && tool.x != null ? tool.x : 0;
   const z = tool && tool.z != null ? tool.z : 0;
-  xEl.textContent = x.toFixed(3).replace('.', ',');
-  document.getElementById('runZ').textContent = z.toFixed(3).replace('.', ',');
+  xEl.textContent = idle ? '—' : x.toFixed(3).replace('.', ',');
+  document.getElementById('runZ').textContent = idle ? '—' : z.toFixed(3).replace('.', ',');
   const state = document.getElementById('runState');
   const ready = runCards().length > 0;
   if (state) {
-    state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done ? 'ГОТОВО' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
+    const last = runCards().length > 0 && runUi.i >= runCards().length - 1;
+    state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done && last ? 'ГОТОВО' : runUi.done ? 'ГОТОВ' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
     state.style.color = !ready ? '' : runUi.playing ? '#ff9f0a' : runUi.done ? '#7ddea0' : runUi.u > 0 ? '#ffd60a' : '#7ddea0';
   }
   const replay = document.getElementById('runReplay');
@@ -16470,7 +16625,7 @@ function paintRun() {
   const fwd = document.getElementById('runFwd');
   if (back) back.disabled = !total || runUi.i <= 0;
   if (fwd) {
-    fwd.disabled = !total || runUi.i >= total - 1;
+    fwd.disabled = !total || (runUi.i >= total - 1 && !runUi.done);
     fwd.textContent = total && runUi.i >= total - 1 ? 'Готово' : 'Далее';
   }
   paintRunReadout();

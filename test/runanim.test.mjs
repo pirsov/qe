@@ -28,6 +28,38 @@ test('каждый переход токаря даёт кадр анимаци�
   assert.ok(kinds.has('turn'));
 });
 
+test('тонкая шейка Ø6,5 не зажимается, а силуэт детали не откатывается к прутку', () => {
+  const part = {
+    steps: [
+      { id: 's1', d: 20.5, dDec: 1, lenMode: 'draw', len: 70, lenDec: 0 },
+      { id: 's2', d: 6.5, dDec: 1, lenMode: 'rest' },
+    ],
+    overall: { len: 130, lenDec: 0 },
+    settings: { chuck: 'left', backCenter: false, noseR: 0.4, doc: 1.2, cutMode: 'auto', metal: 'st45', sigma: 600 },
+    tech: { ops: [], auto: true },
+  };
+  const cards = shopCardsFor(shopTurnPlan(part), 'turner');
+  assert.ok(cards.findIndex((c) => c.kind === 'center') < cards.findIndex((c) => c.kind === 'turn'));
+  assert.ok(!cards.some((c) => /малый диаметр/.test(c.title)));
+  const flip = cards.findIndex((c) => c.kind === 'flip');
+  const before = sceneAtStep(part, cards, flip, 0);
+  const after = sceneAtStep(part, cards, flip, 1);
+  assert.ok(before.profile.every((d) => d < 23.5));
+  assert.deepEqual(after.profile, before.profile);
+  assert.equal(after.reversed, true);
+  assert.match(cards[flip].title, /втор/);
+  const center2 = cards.findIndex((c) => c.kind === 'center' && c.x && c.x.second);
+  if (center2 >= 0) {
+    const scene = sceneAtStep(part, cards, center2, 1);
+    assert.ok(scene.shown > 20);
+    assert.ok(scene.profile.every((d) => d < 23.5));
+    assert.equal(scene.reversed, true);
+  }
+  const last = sceneAtStep(part, cards, cards.length - 1, 1);
+  assert.ok(last.out > 0.9);
+  assert.equal(last.center, 0);
+});
+
 test('черновая Ø19,7 проходит обе ступени, а подача снимает диаметр со свободного торца', () => {
   const part = {
     steps: [
@@ -39,18 +71,19 @@ test('черновая Ø19,7 проходит обе ступени, а под�
     tech: { ops: [], auto: true },
   };
   const cards = shopCardsFor(shopTurnPlan(part), 'turner');
-  const rough = cards.findIndex((c) => c.kind === 'turn' && c.stepIndex === 1 && c.phase === 'rough');
+  const rough = cards.findIndex((c) => c.kind === 'turn' && c.stepIndex === 0 && c.phase === 'rough');
   assert.ok(rough > 0);
-  assert.equal(cards[rough].x.a, 1);
+  assert.equal(cards[rough].x.a, 0);
   assert.equal(cards[rough].x.b, 1);
   const mid = sceneAtStep(part, cards, rough, 0.45);
   assert.ok(mid.cut);
   assert.ok(mid.cut.z < 0);
-  assert.ok(mid.cut.toD <= 19.71);
-  assert.equal(mid.center, 0);
-  const end = sceneAtStep(part, cards, rough, 1);
+  assert.equal(mid.cut.toD, 19.7);
+  assert.equal(mid.center, 1);
+  const neck = cards.findIndex((c) => c.kind === 'turn' && c.stepIndex === 1 && c.phase === 'rough');
+  const end = sceneAtStep(part, cards, neck, 1);
   assert.ok(end.profile[1] <= 11.71);
-  assert.ok(end.profile[0] > 18);
+  assert.ok(end.profile[0] <= 19.71);
   const face = cards.findIndex((c) => c.kind === 'face');
   const faced = sceneAtStep(part, cards, face, 0.5);
   assert.ok(Math.abs(faced.tool.z - faced.faceZ) < 0.05);
@@ -59,7 +92,8 @@ test('черновая Ø19,7 проходит обе ступени, а под�
   const after = sceneAtStep(part, cards, flip, 1);
   assert.equal(before.reversed, false);
   assert.equal(after.reversed, true);
+  assert.ok(after.profile[0] < 22 && after.profile[1] < 22);
   const remount = cards.findIndex((c) => c.kind === 'remount');
-  assert.equal(sceneAtStep(part, cards, remount, 1).reversed, true);
-  assert.equal(sceneAtStep(part, cards, remount, 1).center, 0);
+  assert.equal(sceneAtStep(part, cards, remount, 1).reversed, false);
+  assert.equal(sceneAtStep(part, cards, remount, 1).center, 1);
 });

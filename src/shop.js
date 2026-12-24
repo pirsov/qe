@@ -86,6 +86,24 @@ function usesSpindle(part) {
   return blankFitsSpindle(part) && !wantsCenter(part);
 }
 
+const MIN_CLAMP_D = 12;
+
+function smallEndDiameter(ctx) {
+  const i = ctx.free ? ctx.steps.length - 1 : 0;
+  return (ctx.steps[i] && ctx.steps[i].d) || 0;
+}
+
+function canClampSmall(ctx) {
+  return ctx.spindle && smallEndDiameter(ctx) + 1e-9 >= MIN_CLAMP_D;
+}
+
+function neckNeedsCenter(ctx) {
+  const i = ctx.free ? ctx.steps.length - 1 : 0;
+  const d = smallEndDiameter(ctx);
+  const len = ctx.len(i) || 0;
+  return d > 0 && len / d > 4;
+}
+
 function shopBar(part, analysis) {
   const geom = analysis.geom || {};
   const raw = resolveBar(part, geom, analysis.allow);
@@ -486,7 +504,7 @@ function mountFirst(ctx) {
       aux: 0.8,
     });
   }
-  if (spindle) {
+  if (spindle && ctx.clampSmall) {
     const out = r2(Math.max(hang, sideLen(ctx, true) + Math.max(1, bar.faceT)));
     addCard(ctx, {
       kind: 'pull',
@@ -503,6 +521,33 @@ function mountFirst(ctx) {
       check: 'вылет ' + smartFmt(out) + ' мм, биение у торца не более 0,1 мм',
       x: { spindle: true, out, hang },
       aux: 0.6,
+    });
+    return;
+  }
+  if (spindle) {
+    centerCard(ctx, false);
+    const out = r2(Math.max(hang, (ctx.bar.partL || 0) + 1));
+    const hold = neckNeedsCenter(ctx);
+    addCard(ctx, {
+      kind: 'pull',
+      phase: 'setup',
+      title: hold ? 'Выдвинуть заготовку и поджать центром' : 'Выдвинуть заготовку из шпинделя',
+      size: 'вылет ' + smartFmt(out) + ' мм',
+      line:
+        'Ослабить патрон и выдвинуть заготовку на ' +
+        smartFmt(out) +
+        ' мм. Остаток оставить в отверстии шпинделя. Зажать пруток ' +
+        dia(bar.d) +
+        '. Малый диаметр ' +
+        dia(smallEndDiameter(ctx)) +
+        ' меньше ' +
+        smartFmt(MIN_CLAMP_D) +
+        ' мм: за него деталь не зажимать.' +
+        (hold ? ' Поджать вращающимся центром: тонкая ступень длинная, без опоры её отожмёт.' : ''),
+      tool: hold ? 'центр вращающийся, задняя бабка' : 'патрон трёхкулачковый, ключ',
+      check: 'вылет ' + smartFmt(out) + ' мм, биение у торца не более 0,1 мм',
+      x: { spindle: true, out, hang, center: hold },
+      aux: 0.8,
     });
     return;
   }
@@ -553,6 +598,26 @@ function boreJaws(ctx, d) {
 }
 
 function mountAgain(ctx, after, finished) {
+  if (ctx.spindle && !ctx.clampSmall) {
+    const big = Math.max(...ctx.cur);
+    addCard(ctx, {
+      kind: 'remount',
+      phase: 'setup',
+      title: 'Установить деталь после оп. ' + after,
+      size: 'база ' + dia(big),
+      line:
+        machinedClampText(big, 0) +
+        ' Малый диаметр ' +
+        dia(smallEndDiameter(ctx)) +
+        ' за кулачки не зажимать.' +
+        (neckNeedsCenter(ctx) ? ' Поджать вращающимся центром.' : ''),
+      tool: machinedClampTool() + (neckNeedsCenter(ctx) ? ', центр вращающийся' : ''),
+      check: 'радиальное биение у торца не более 0,05 мм, индикатор ИЧ-10',
+      x: { spindle: true, thick: true, finished, center: neckNeedsCenter(ctx), out: r2((ctx.bar.partL || 0) + 1) },
+      aux: 1.2,
+    });
+    return;
+  }
   if (ctx.spindle) {
     const g = smallGrip(ctx);
     ctx.turnSide = 'chuck';
@@ -666,7 +731,7 @@ function turnCards(ctx, finish, allow) {
     const s = steps[i];
     const st = solved.steps[i];
     if (!(s.d > 0) || !st) continue;
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const isRef = !st.machined;
     const hold = st.dHold != null ? st.dHold : s.d;
     if (isRef && !(cur[i] > s.d + 0.1)) continue;
@@ -763,7 +828,7 @@ function turnCards(ctx, finish, allow) {
           dia(s.d) +
           ' с L/D ' +
           smartFmt(Math.round(neckLd * 10) / 10) +
-          (wantsCenter(ctx.part)
+          (wantsCenter(ctx.part) || (ctx.spindle && !ctx.clampSmall && neckNeedsCenter(ctx))
             ? ': точить при поджатом центре, глубина прохода не более 0,2 мм.'
             : ': пруток в шпинделе, задний центр не ставить, глубина прохода не более 0,2 мм.') +
           (fm.n >= 1600 ? ' ' + smartFmt(fm.n) + ' об/мин — ступень коробки; держать её только если шпиндель работает спокойно.' : '');
@@ -814,10 +879,12 @@ function turnCards(ctx, finish, allow) {
       cutMin: cuts.reduce((sum, c) => sum + passMin(L + 2, fm.n, c.s) + 0.1, 0),
       aux: 0.3,
       len,
-      x: {
+        x: {
         a,
         b,
         atChuck,
+        center: !!(ctx.spindle && !ctx.clampSmall && neckNeedsCenter(ctx)),
+        out: ctx.spindle && !ctx.clampSmall ? r2((ctx.bar.partL || 0) + 1) : 0,
         allow: r2((target - hold) / 2),
         heatNext: !finish && ctx.heatAfterRough,
         toGrind,
@@ -864,7 +931,7 @@ function extraCards(ctx) {
   const { part, steps } = ctx;
   const order = shopTurnOrder(part);
   for (const i of order) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const g = steps[i].groove;
     if (!g || !(g.d > 0)) continue;
     const m = modeOf(ctx, ctx.cur[i], 'groove');
@@ -887,7 +954,7 @@ function extraCards(ctx) {
     });
   }
   for (const i of order) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const c = steps[i].chamfer;
     if (c && c.c > 0) chamferCard(ctx, c, i, 'на поверхности ' + dia(steps[i].d));
   }
@@ -906,7 +973,7 @@ function threadCards(ctx) {
     ctx.threadSideDone[side] = true;
   } else ctx.threadsDone = true;
   for (const i of shopTurnOrder(ctx.part)) {
-    if (ctx.spindle && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
+    if (ctx.spindle && ctx.clampSmall && freeSideStep(ctx, i) !== (ctx.turnSide !== 'chuck')) continue;
     const th = ctx.steps[i].thread;
     if (!th || !(th.d > 0)) continue;
     const m = modeOf(ctx, th.d, 'thread', th.pitch);
@@ -1063,7 +1130,7 @@ function spindleFlipSmall(ctx) {
 }
 
 function spindleRoughOtherSide(ctx) {
-  if (!ctx.spindle || ctx.turnSide === 'chuck') return;
+  if (!ctx.spindle || !ctx.clampSmall || ctx.turnSide === 'chuck') return;
   spindleFlipSmall(ctx);
   const allow = ctx.heatAfterRough ? ctx.analysis.allow.rough : ctx.analysis.allow.finish;
   turnCards(ctx, false, allow);
@@ -1072,6 +1139,46 @@ function spindleRoughOtherSide(ctx) {
 function spindleClose(ctx, finishFree) {
   if (ctx.endDone) return;
   ctx.endDone = true;
+  if (ctx.spindle && !ctx.clampSmall) {
+    if (neckNeedsCenter(ctx)) {
+      addCard(ctx, {
+        kind: 'halfcenter',
+        phase: 'setup',
+        title: 'Поджать полуцентром',
+        size: dia(smallEndDiameter(ctx)),
+        line: 'Сменить вращающийся центр на полуцентр. Торец тонкой ступени остаётся доступен резцу.',
+        tool: 'полуцентр или центр с выточкой',
+        check: 'центр без осевого зазора',
+        x: { half: true, out: r2((ctx.bar.partL || 0) + 1) },
+        aux: 0.6,
+      });
+    }
+    faceSpindleEnd(ctx, true);
+    const big = Math.max(...ctx.cur);
+    addCard(ctx, {
+      kind: 'flip',
+      phase: 'setup',
+      title: 'Развернуть деталь для подрезки второго торца',
+      size: 'торец ' + dia(big),
+      line:
+        'Отвести центр, раскрепить ступенчатую деталь и развернуть. Больший диаметр ' +
+        dia(big) +
+        ' выходит наружу. Малый диаметр зажать только для подрезки торца, продольно его в этом установе не точить.',
+      tool: machinedClampTool(),
+      check: 'биение готовой поверхности не более 0,05 мм, индикатор ИЧ-10',
+      x: { spindle: true, out: r2((ctx.bar.partL || 0) + 1) },
+      aux: 1,
+    });
+    faceSpindleEnd(ctx, true);
+    const endCh = ctx.free ? ctx.part.chamferLeft : ctx.part.chamferRight;
+    const endI = ctx.free ? 0 : ctx.steps.length - 1;
+    if (endCh && endCh.c > 0) chamferCard(ctx, endCh, endI, 'на втором торце, ' + dia(ctx.steps[endI].d));
+    if (needSecondCenter(ctx)) {
+      centerCard(ctx, true);
+      ctx.secondCentered = true;
+    }
+    return;
+  }
   if (ctx.turnSide !== 'chuck') {
     spindleFlipSmall(ctx);
     turnCards(ctx, true, ctx.analysis.allow.finish);
@@ -1511,8 +1618,9 @@ export function shopTurnPlan(part) {
     grind: ops.some((o) => o.kind === 'grind') ? analysis.allow.grind || 0.25 : 0,
     lunetOn: false, threadsDone: false, endDone: false,
     stubCut: false, faceLeft: 0, collarFaced: false, tailAligned: false,
-    spindle: usesSpindle(part), turnSide: 'free', threadSideDone: null,
+    spindle: usesSpindle(part), turnSide: 'free', threadSideDone: null, clampSmall: false,
   };
+  ctx.clampSmall = canClampSmall(ctx);
   const lastTurn = ops.map((o) => o.kind).lastIndexOf('turn');
   const threadOp = ops.findIndex((o, i) => o.kind === 'thread' && i > lastTurn);
   const hasThread = steps.some((s) => s.thread && s.thread.d > 0);
@@ -1555,8 +1663,25 @@ export function shopTurnPlan(part) {
     if (op.kind === 'grind' && ctx.spindle && needSecondCenter(ctx) && !ctx.grindCentered) {
       ctx.grindCentered = true;
       ctx.op = { no: fmtOpNo(i), title: op.title || 'Шлифование', i };
-      centerCard(ctx, false);
-      centerCard(ctx, true);
+      if (!ctx.secondCentered) {
+        if (!ctx.clampSmall) {
+          centerCard(ctx, false);
+          addCard(ctx, {
+            kind: 'flip',
+            phase: 'setup',
+            title: 'Переустановить деталь вторым торцом к задней бабке',
+            line: 'Раскрепить деталь и развернуть. Зажать за больший диаметр. Центровать второй торец.',
+            tool: machinedClampTool(),
+            check: 'биение у торца не более 0,05 мм',
+            x: { spindle: true, out: r2((ctx.bar.partL || 0) + 1) },
+            aux: 0.8,
+          });
+          centerCard(ctx, true);
+        } else {
+          centerCard(ctx, false);
+          centerCard(ctx, true);
+        }
+      }
     }
     if (mounted && op.kind === 'heat') cutStubBeforeHeat(ctx);
     if (mounted) {

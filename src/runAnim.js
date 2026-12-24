@@ -69,6 +69,7 @@ function blankScene(geom) {
     gauge: 0,
     flip: 0,
     reversed: false,
+    stick: 0,
     out: 0,
     profile: geom.steps.map(() => geom.stockD || 22),
     cut: null,
@@ -200,20 +201,22 @@ export function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'remount') {
     scene.out = 0;
-    scene.reversed = !!(card.x && card.x.spindle);
+    scene.reversed = !!(card.x && card.x.spindle && !card.x.thick);
     scene.half = 0;
-    scene.shown = card.x && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : card.x && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t;
-    scene.center = card.x && card.x.spindle ? 0 : t;
+    scene.center = card.x && card.x.center ? t : card.x && card.x.spindle ? 0 : t;
     setTool(scene, scene.stockD + 8, 8, 'idle');
     return scene;
   }
   if (kind === 'face' || kind === 'length') {
     scene.out = 0;
     scene.jaws = 1;
+    if (scene.stick > 0) scene.shown = scene.stick;
     if (!scene.half) scene.center = 0;
     const hang = geom.hang || 6;
-    const reseat = !geom.inSpindle && !scene.half && scene.shown > hang + 0.4;
+    const reseat = !geom.inSpindle && !scene.half && !(scene.stick > hang + 0.4) && scene.shown > hang + 0.4;
     if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
     const cutU = !reseat ? u : u < 0.28 ? 0 : (u - 0.28) / 0.72;
     const passes = Math.max(1, card.passes || 1);
@@ -233,8 +236,11 @@ export function applyRunCard(scene, card, u, geom) {
   if (kind === 'center') {
     scene.out = 0;
     scene.jaws = 1;
-    scene.shown = geom.hang || 6;
+    const machined = scene.profile.some((d) => d < scene.stockD - 0.2);
+    if (!machined && !(scene.stick > (geom.hang || 6) + 1)) scene.shown = geom.hang || 6;
+    else if (scene.stick > 0) scene.shown = scene.stick;
     if (card.x && card.x.second) scene.hole2 = t;
+    else if (scene.reversed) scene.hole2 = t;
     else scene.hole = t;
     const approach = t < 0.35 ? t / 0.35 : 1;
     const feed = t < 0.35 ? 0 : (t - 0.35) / 0.65;
@@ -263,7 +269,8 @@ export function applyRunCard(scene, card, u, geom) {
     scene.faceCut = 0;
     scene.shown = mix(hang, out, ease(clamp01((t - 0.22) / 0.5)));
     if (u >= 1) scene.shown = out;
-    scene.center = card.x && card.x.spindle ? 0 : clamp01((t - 0.7) / 0.3);
+    scene.stick = out;
+    scene.center = card.x && card.x.center ? clamp01((t - 0.7) / 0.3) : card.x && card.x.spindle ? 0 : clamp01((t - 0.7) / 0.3);
     setTool(scene, scene.stockD + 10, 10, 'idle');
     return scene;
   }
@@ -288,8 +295,9 @@ export function applyRunCard(scene, card, u, geom) {
   if (kind === 'turn') {
     scene.out = 0;
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
-    if (geom.backCenter) scene.center = 1;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
+    if (geom.backCenter || (card.x && card.x.center)) scene.center = 1;
     else scene.center = 0;
     const range = turnRange(card, geom);
     const span = spanOfRange(scene, geom, range);
@@ -361,7 +369,8 @@ export function applyRunCard(scene, card, u, geom) {
   if (kind === 'flip') {
     scene.out = 0;
     const spindle = !!(card.x && card.x.spindle);
-    scene.shown = spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
+    if (spindle && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t < 0.42 ? 1 - t / 0.42 : t < 0.58 ? 0.08 : (t - 0.58) / 0.42;
     scene.center = spindle ? 0 : t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
     scene.flip = t;
@@ -373,7 +382,8 @@ export function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'halfcenter') {
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
+    if (card.x && card.x.out > 0) scene.stick = card.x.out;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     scene.center = t;
     scene.half = 1;
     setTool(scene, 1.2, mix(faceNow(scene, geom) + 12, faceNow(scene, geom) - 0.3, t), 'drill');
@@ -381,17 +391,21 @@ export function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'self') {
     scene.jaws = 1;
-    scene.shown = geom.work || scene.shown;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     scene.gauge = t;
     const faceZ = faceNow(scene, geom);
-    setTool(scene, scene.profile[0] || scene.stockD, mix(faceZ - 6, faceZ - (geom.work || 40) * 0.4, t), 'gauge');
+    const order = runStepOrder(geom, scene.reversed);
+    const free = order[order.length - 1];
+    const gaugeD = scene.profile[free] || scene.stockD;
+    setTool(scene, gaugeD, mix(faceZ - 4, faceZ - Math.min(18, (scene.shown || 40) * 0.35), t), 'gauge');
     return scene;
   }
   if (kind === 'pass') {
     scene.jaws = 1 - t;
-    scene.center = Math.max(0, 1 - t * 1.4);
+    scene.center = scene.center > 0.02 ? Math.max(0, scene.center * (1 - t)) : 0;
+    scene.half = 0;
     scene.out = t;
-    scene.shown = geom.work || scene.shown;
+    scene.shown = scene.stick > 0 ? scene.stick : geom.work || scene.shown;
     setTool(scene, scene.stockD + 10, 12, 'idle');
     return scene;
   }
@@ -606,9 +620,9 @@ function drawTool(ctx, tx, ty, kind, right, holdY) {
     ctx.lineTo(tx - dir * 11, ty + 1.5);
   } else {
     ctx.moveTo(tx, ty);
-    ctx.lineTo(tx - dir * 8, top + 1);
-    ctx.lineTo(tx - dir * 13, ty - 1);
-    ctx.lineTo(tx - dir * 4, ty + 3);
+    ctx.lineTo(tx - dir * 7, ty - 5);
+    ctx.lineTo(tx - dir * 12, ty - 3);
+    ctx.lineTo(tx - dir * 5, ty + 1);
   }
   ctx.closePath();
   ctx.fill();
@@ -617,6 +631,10 @@ function drawTool(ctx, tx, ty, kind, right, holdY) {
   ctx.beginPath();
   ctx.arc(tx - dir * 1.2, ty - 1.2, 1.1, 0, Math.PI * 2);
   ctx.fill();
+}
+
+function bodyGuess(rPx) {
+  return Math.max(38, rPx + 26);
 }
 
 function outlineStations(stations, zFace) {
@@ -691,11 +709,14 @@ export function drawRunScene(canvas, scene) {
     ctx.fillStyle = '#3e3a34';
     ctx.font = '600 10px Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('в патроне', xFace + dirIn * 20, cy + inside + 12);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText('в патроне', xFace + dirIn * 20, cy + bodyGuess(rMax * scaleR) + 4);
   }
 
   let stations;
-  if (shown >= work - 0.8 || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
+  const machinedNow = scene.profile.some((d) => d < scene.stockD - 0.15);
+  if (shown >= work - 0.8 || machinedNow || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
   else {
     const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
     const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;
@@ -797,7 +818,11 @@ export function drawRunScene(canvas, scene) {
 
   if (scene.gauge > 0.02 && scene.tool) {
     const x = Xz(scene.tool.z);
-    const r = Math.max(6, (scene.tool.x || scene.stockD) / 2) * scaleR;
+    let gaugeD = scene.tool.x || scene.stockD;
+    for (const st of stations) {
+      if ((scene.tool.z || 0) >= st.z0 - 0.4 && (scene.tool.z || 0) <= st.z1 + 0.4) gaugeD = st.d;
+    }
+    const r = Math.max(6, gaugeD / 2) * scaleR;
     ctx.strokeStyle = '#1d4e89';
     ctx.fillStyle = '#f7f4ee';
     ctx.lineWidth = 1.6;
@@ -836,17 +861,20 @@ export function drawRunScene(canvas, scene) {
     ctx.stroke();
   }
 
+  const live = scene.profile.filter((d) => d > 0);
+  const liveMin = live.length ? Math.min(...live) : scene.stockD;
+  const head =
+    liveMin < scene.stockD - 0.15
+      ? 'Ø' + String(Math.round(liveMin * 10) / 10).replace('.', ',') + '…Ø' + String(Math.round(Math.max(...live) * 10) / 10).replace('.', ',')
+      : 'Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка';
   ctx.fillStyle = '#3e3a34';
   ctx.font = '600 11px Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('Ø' + String(Math.round(scene.stockD * 10) / 10).replace('.', ',') + ' заготовка', 8, 6);
-  ctx.textAlign = 'right';
-  const caption = scene.caption || '';
-  ctx.fillText(caption.length > 28 ? caption.slice(0, 27) + '…' : caption, w - 8, 6);
+  ctx.fillText(head, 8, 6);
 
-  if (scene.out > 0.02) {
-    ctx.globalAlpha = Math.min(1, scene.out);
+  if (scene.out > 0.85) {
+    ctx.globalAlpha = Math.min(1, (scene.out - 0.85) / 0.15);
     ctx.fillStyle = '#3e3a34';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
