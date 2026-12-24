@@ -24,8 +24,8 @@ DATA = ROOT / "data"
 
 FLOOR = 3.0
 WALL = 2.6
-MARGIN = 7.0
-GAP = 2.2
+MARGIN = 5.0
+GAP = 1.6
 BED = 206.0
 TAP_DEPTH = 32.0
 DRILL_DEPTH = 48.0
@@ -65,24 +65,52 @@ def expand(groups: list[dict]) -> list[dict]:
     return holes
 
 
-def pack_zone(holes: list[dict], x0: float, y0: float, max_w: float) -> tuple[list[dict], float, float]:
+LABEL_W = 9.0
+LABEL_SIZE = 3.4
+LABEL_FONT = "Noto Sans:style=Bold"
+
+
+def label_text(hole: dict) -> str:
+    if hole["zone"] == "drill":
+        return hole["size"]
+    return hole["size"]
+
+
+def pack_zone(holes: list[dict], x0: float, y0: float, max_w: float) -> tuple[list[dict], float, float, list[dict]]:
     x = x0
     y = y0
     row_h = 0.0
     placed = []
+    labels = []
     zone_w = 0.0
+    current_size = None
+
+    def wrap() -> None:
+        nonlocal x, y, row_h
+        x = x0
+        y += row_h
+        row_h = 0.0
+
     for hole in holes:
         pitch = hole["hole_d"] + GAP
-        if x + pitch > x0 + max_w and x > x0:
-            x = x0
-            y += row_h
-            row_h = 0.0
-        placed.append({**hole, "cx": round(x + hole["hole_d"] / 2, 2), "cy": round(y + hole["hole_d"] / 2, 2)})
+        new_group = hole["size"] != current_size
+        need = pitch + (LABEL_W if new_group else 0)
+        if x + need > x0 + max_w and x > x0:
+            wrap()
+            new_group = True
+        if new_group:
+            labels.append({"text": label_text(hole), "x": round(x, 2), "y": 0.0})
+            x += LABEL_W
+            current_size = hole["size"]
+        cy = round(y + hole["hole_d"] / 2, 2)
+        if labels and labels[-1]["y"] == 0.0 and labels[-1]["text"] == label_text(hole):
+            labels[-1]["y"] = cy
+        placed.append({**hole, "cx": round(x + hole["hole_d"] / 2, 2), "cy": cy})
         x += pitch
-        row_h = max(row_h, pitch)
+        row_h = max(row_h, pitch, 5.2)
         zone_w = max(zone_w, x - x0)
     height = (y + row_h) - y0
-    return placed, zone_w, height
+    return placed, zone_w, height, labels
 
 
 def layout() -> dict:
@@ -100,16 +128,24 @@ def layout() -> dict:
     max_w = BED - 2 * MARGIN
     zone_boxes = []
     for title, holes in zones:
-        holes_sorted = sorted(holes, key=lambda h: (-h["hole_d"], h["size"], h["n"]))
-        # Estimate width by packing into the remaining row, else wrap.
-        trial, zone_w, zone_h = pack_zone(holes_sorted, 0, 0, max_w)
+        holes_sorted = sorted(holes, key=lambda h: (h["hole_d"], h["size"], h["n"]))
+        trial, zone_w, zone_h, _labels = pack_zone(holes_sorted, 0, 0, max_w)
         if x > MARGIN and x + zone_w > BED - MARGIN:
             x = MARGIN
             y += row_h + 10
             row_h = 0.0
-        packed, zone_w, zone_h = pack_zone(holes_sorted, x, y, BED - MARGIN - x)
+        packed, zone_w, zone_h, group_labels = pack_zone(holes_sorted, x, y, BED - MARGIN - x)
         placed.extend(packed)
-        zone_boxes.append({"title": title, "x": x, "y": y - 6, "w": zone_w, "h": zone_h})
+        zone_boxes.append(
+            {
+                "title": title,
+                "x": x,
+                "y": y - 6,
+                "w": zone_w,
+                "h": zone_h,
+                "labels": group_labels,
+            }
+        )
         x += zone_w + 8
         row_h = max(row_h, zone_h + 8)
     width = max(h["cx"] + h["hole_d"] / 2 for h in placed) + MARGIN
@@ -188,6 +224,11 @@ def scad_base(case: dict) -> str:
             f'  translate([{zone["x"]}, {zone["y"]}, H - 0.6]) linear_extrude(0.8) '
             f'text("{zone["title"]}", size=4.2, font="Noto Sans");'
         )
+        for label in zone["labels"]:
+            lines.append(
+                f'  translate([{label["x"]}, {label["y"]}, H - 0.55]) linear_extrude(0.7) '
+                f'text("{label["text"]}", size={LABEL_SIZE}, font="{LABEL_FONT}", valign="center");'
+            )
     lines += ["}", ""]
     return "\n".join(lines)
 
@@ -198,8 +239,8 @@ def scad_lid(case: dict) -> str:
     return "\n".join(
         [
             "$fn = 24;",
-            f"W = {case['width'] + 1.2};",
-            f"L = {case['length'] + 1.2};",
+            f"W = {round(case['width'] + 1.2, 1)};",
+            f"L = {round(case['length'] + 1.2, 1)};",
             f"wall = {wall};",
             "roof = 6.0;",
             "hinge_r = 4.2;",
