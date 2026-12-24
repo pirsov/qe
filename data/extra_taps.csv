@@ -1,0 +1,17 @@
+size,marking,assumed_count
+M6,M6x0.75,2
+M8,M8x0.5,1
+M8,M8,2
+M10,M10x1.25,1
+M7,M7x1,2
+M6,M6 machine,1
+M3,M3x0.5,1
+M5.2,marked 5.2,1
+M8,M8 machine,1
+M4.5,M4.5 machine,1
+M5,M5x0.5,2
+M8,M8x1 set of 3,3
+M12,M12x1,1
+M14,M14x0.75,1
+M12,M12,1
+M16,M16x1.5 machine,1

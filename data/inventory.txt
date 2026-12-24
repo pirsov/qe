@@ -1,0 +1,12 @@
+Measured taps on inventory: 45
+Inventory pockets: 52
+Additional tap pockets: 80
+Drill pockets: 63
+Fold order, drills first so they close on top:
+drill_1: 134.0 x 205.7 x 10.25 mm, 34 pockets, 1, 1.1, 1.5, 1.75, 2, 2.05, 2.5, 2.9, 3, 3.3, 3.5, 3.7, 4, 4.2, 4.5, 5, 5.2, 5.5, 6, 6.5, 6.8
+drill_2: 167.0 x 205.7 x 14.45 mm, 17 pockets, 7, 7.5, 8, 8.5, 8.8, 9, 9.5, 10, 10.2, 10.5, 11
+drill_3: 194.0 x 205.7 x 17.95 mm, 12 pockets, 11.5, 12, 12.5, 13, 13.3, 13.5, 14, 14.5
+tap_extra_1: 203.4 x 205.7 x 11.55 mm, 57 pockets, M1, M1.1, M1.2, M1.4, M1.6, M1.7, M1.8, M2, M2.2, M2.3, M2.5, M2.6, M3, M3.5, M4, M4.5, M5, M5.2, M6, M7, M8
+tap_extra_2: 135.0 x 205.7 x 16.55 mm, 15 pockets, M8, M9, M10, M11, M12, M13
+tap_extra_3: 135.0 x 205.7 x 19.55 mm, 8 pockets, M14, M15, M16
+tap_uchet_1: 169.4 x 205.7 x 9.55 mm, 52 pockets, M1.4, M2.2, M2.5, M3, M3.5, M4, M5
