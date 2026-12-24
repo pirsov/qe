@@ -220,6 +220,8 @@ export function turnDown(part, index, spec, solved) {
   child.lenDec = spec.lenDec == null ? inferDec(len) : spec.lenDec;
   child.lenMode = 'draw';
   child.lenComputed = true;
+  if (spec.tol) child.tol = { es: spec.tol.es, ei: spec.tol.ei, dec: spec.tol.dec == null ? 1 : spec.tol.dec };
+  if (spec.lenTol) child.lenTol = { es: spec.lenTol.es, ei: spec.lenTol.ei, dec: spec.lenTol.dec == null ? 1 : spec.lenTol.dec };
   if (parent.lenMode === 'rest') {
     parent.len = null;
   } else if (parent.len != null && parent.len > 0) {
