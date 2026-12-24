@@ -20,7 +20,7 @@ test('для вала 130 мм масштаб 1:1, пруток больше д�
   assert.equal(set.format, 'A4');
   const st = stockSize(p, set.solved);
   assert.equal(st.d, 22);
-  assert.equal(st.L, 142);
+  assert.equal(st.L, 136);
 });
 
 test('масса стали 45 около 0,21 кг', () => {
@@ -63,7 +63,7 @@ test('эскизы операций 005 пруток, 010 черновая с п
   const stock = set.pages.find((pg) => pg.chip === '005');
   assert.equal(stock.op.kind, 'stock');
   assert.ok(stock.dims.some((d) => d.type === 'diam' && /Ø22/.test(d.text)));
-  assert.ok(stock.dims.some((d) => /142/.test(d.text)));
+  assert.ok(stock.dims.some((d) => /136/.test(d.text)));
   const rough = set.pages.find((pg) => pg.chip === '010');
   assert.match(rough.title, /чернов/);
   const allow = analyzeTech(p).allow.rough;

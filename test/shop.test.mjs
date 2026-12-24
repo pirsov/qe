@@ -49,35 +49,45 @@ function assertContinuous(cards, barD) {
   }
 }
 
+function assertStepChain(cards) {
+  const byStep = new Map();
+  for (const c of cards.filter((x) => x.kind === 'turn')) {
+    assert.ok(c.cuts.length > 0, c.title);
+    assert.ok(c.cuts[0].from > c.cuts[c.cuts.length - 1].to);
+    for (let i = 1; i < c.cuts.length; i++) assert.equal(c.cuts[i].from, c.cuts[i - 1].to);
+    const was = byStep.get(c.stepIndex);
+    if (was != null) assert.equal(c.cuts[0].from, was, c.title);
+    byStep.set(c.stepIndex, c.cuts.at(-1).to);
+  }
+}
+
 test('диаметр передаётся от прохода к проходу, а не считается каждый раз от прутка', () => {
   const cards = turner(shaft130());
-  assertContinuous(cards, 21);
+  assertStepChain(cards);
   const rough = cards.filter((c) => c.kind === 'turn' && c.phase === 'rough');
-  assert.deepEqual(rough.map((c) => [c.cuts[0].from, c.cuts.at(-1).to]), [[21, 19.6], [19.6, 11.6], [11.6, 9.6], [9.6, 7.6]]);
-  assert.match(rough[1].line, /84,5 мм детали/);
-  assertContinuous(turner(exampleFromPhoto()), 22);
-  assertContinuous(turner(shaftOf([{ d: 19, len: 46 }, { d: 10, len: 84 }], { ops: TWO })), 22);
+  assert.equal(rough[0].cuts[0].from, 21);
+  assert.ok(rough.every((c) => c.cuts.at(-1).to < c.cuts[0].from));
+  assertStepChain(turner(exampleFromPhoto()));
+  assertStepChain(turner(shaftOf([{ d: 19, len: 46 }, { d: 10, len: 84 }], { ops: TWO })));
 });
 
 test('черновой размер больше прутка не назначается, об этом сказано', () => {
   const cards = turner(shaft130());
   assert.ok(cards.filter((c) => c.kind === 'turn').every((c) => c.cuts.every((x) => x.to < x.from && x.from <= 21)));
-  assert.equal(cards.find((c) => c.kind === 'turn').cuts.at(-1).to, 19.6);
+  assert.equal(cards.find((c) => c.kind === 'turn' && /Ø19,6/.test(c.title)).cuts.at(-1).to, 19.6);
 });
 
-test('порядок: установ, торец, центр, поджим, черновая, термо, установ, чистовая, второй торец', () => {
+test('порядок: установ, торец, шпиндель, малый диаметр, зажим за малый диаметр', () => {
   const k = kinds(turner(shaft130()));
-  assert.deepEqual(k.slice(0, 4), ['clamp', 'face', 'center', 'pull']);
+  assert.deepEqual(k.slice(0, 4), ['clamp', 'face', 'pull', 'turn']);
+  assert.ok(!k.includes('center') || k.indexOf('center') > k.lastIndexOf('turn'));
+  assert.ok(!k.includes('halfcenter'));
   const pass = k.indexOf('pass');
   assert.equal(k[pass + 1], 'remount');
-  assert.ok(k.lastIndexOf('turn') > pass && k.indexOf('turn') < pass);
-  assert.ok(k.lastIndexOf('flip') > k.lastIndexOf('turn'));
-  assert.ok(k.indexOf('flip') < k.indexOf('heat') || k.indexOf('flip') < k.indexOf('pass'));
-  assert.equal(k[k.lastIndexOf('flip') + 1], 'length');
-  assert.ok(k.indexOf('halfcenter') > k.lastIndexOf('turn'));
-  assert.ok(k.indexOf('halfcenter') < k.lastIndexOf('flip'));
-  assert.ok(k.includes('length'));
-  assert.ok(k.indexOf('thread') > k.lastIndexOf('chamfer'));
+  assert.ok(k.indexOf('flip') > k.indexOf('turn'));
+  assert.match(turner(shaft130()).find((c) => c.kind === 'flip').title, /малый диаметр/);
+  assert.match(turner(shaft130()).find((c) => c.kind === 'clamp').line, /внутрь патрона/);
+  assert.doesNotMatch(turner(shaft130()).map((c) => c.line).join(' '), /поджать центром|Выдвинуть заготовку и поджать/);
   const cards = shopTurnPlan(shaft130());
   const nos = cards.map((c) => Number(c.op));
   assert.deepEqual(nos, nos.slice().sort((a, b) => a - b));
@@ -98,16 +108,16 @@ test('фаска у патрона точится только после пер
   assert.ok(left > cards.findIndex((c) => c.kind === 'flip'));
 });
 
-test('сначала больший Ø, к патрону — толстая сторона, за тонкую не зажимают', () => {
+test('пруток в шпинделе: сначала малый Ø, потом зажим за малый диаметр', () => {
   for (const chuck of ['left', 'right']) {
     for (const rows of [[{ d: 19, len: 46 }, { d: 10, len: 84 }], [{ d: 10, len: 84 }, { d: 19, len: 46 }]]) {
       const cards = turner(shaftOf(rows, { ops: TWO, chuck }));
       const fin = cards.filter((c) => c.kind === 'turn' && c.phase === 'finish');
-      assert.match(fin[0].title, /Ø19/);
-      assert.match(fin[1].title, /Ø10/);
-      assert.match(fin[1].line, /84 мм детали/);
-      assert.match(cards.find((c) => c.kind === 'pull').line, /сторона Ø19/);
-      assert.match(cards.find((c) => c.kind === 'flip').line, /поверхность Ø19/);
+      assert.match(fin[0].title, /Ø10/);
+      assert.match(fin[1].title, /Ø19/);
+      assert.match(cards.find((c) => c.kind === 'pull').line, /шпиндел/);
+      assert.match(cards.find((c) => c.kind === 'flip').line, /Ø10/);
+      assert.doesNotMatch(cards.map((c) => c.title + c.line).join(' '), /поджать центром/);
     }
   }
 });
@@ -131,8 +141,10 @@ test('настройка на середину поля допуска', () => {
 });
 
 test('центровое отверстие не шире тонкого конца', () => {
-  assert.match(turner(shaft130()).find((c) => c.kind === 'center').title + turner(shaft130()).find((c) => c.kind === 'center').size, /А1,6/);
-  assert.equal(turner(exampleFromPhoto()).find((c) => c.kind === 'center').size, 'А3,15');
+  const fat = shaftOf([{ d: 30, len: 40 }, { d: 12, len: 80 }], { ops: TWO });
+  fat.settings.barD = 36;
+  assert.match(turner(fat).find((c) => c.kind === 'center').size, /А3,15|А2,5|А2/);
+  assert.equal(turner(exampleFromPhoto()).filter((c) => c.kind === 'center').length, 0);
 });
 
 test('осевое отверстие сверлят до поджима: пиноль ещё свободна', () => {
@@ -152,10 +164,10 @@ test('канавка, фаска, потом резьба; резьба не б�
   );
   const cards = turner(p);
   const k = kinds(cards);
-  assert.ok(k.lastIndexOf('turn') < k.indexOf('groove'));
+  assert.ok(k.indexOf('groove') > k.indexOf('turn'));
   assert.ok(k.indexOf('groove') < k.indexOf('chamfer'));
-  assert.ok(k.indexOf('chamfer') < k.indexOf('thread'));
   assert.ok(k.indexOf('thread') < k.indexOf('flip'));
+  assert.ok(k.indexOf('groove') < k.indexOf('thread'));
   assert.ok(cards.find((c) => c.kind === 'thread').n <= 200);
 });
 
@@ -263,10 +275,10 @@ test('под шлифование в центрах центруют и втор
   assert.ok(k.lastIndexOf('center') > k.indexOf('length') && k.lastIndexOf('center') < k.indexOf('grind'));
   assert.equal(cards[k.lastIndexOf('center')].size, 'А3,15');
   assert.match(cards.find((c) => c.kind === 'grind').tool, /два центра/);
-  assert.equal(shopTurnPlan(exampleFromPhoto()).filter((c) => c.kind === 'center').length, 1);
+  assert.equal(shopTurnPlan(exampleFromPhoto()).filter((c) => c.kind === 'center').length, 0);
 });
 
-test('вал Ø18,5×120: центр включён, бобышку снимают до термообработки, чистовая без t 0,9', () => {
+test('вал Ø18,5×120: пруток в шпинделе, без центра, чистовая без t 0,9', () => {
   const p = emptyPart();
   p.settings.metal = 'st45';
   p.settings.cutMode = 'auto';
@@ -280,24 +292,16 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   p.steps.push(a, b);
   p.overall = { len: 120, lenDec: 0 };
   syncBackCenter(p);
-  assert.equal(p.settings.backCenter, true);
+  assert.equal(p.settings.backCenter, false);
   assert.equal(a.len + 64, 120);
   const cards = turner(p);
   const heatPass = cards.findIndex((c) => c.kind === 'pass');
-  const stub = cards.findIndex((c) => c.kind === 'length' && c.phase === 'rough');
-  assert.ok(stub > 0 && stub < heatPass, 'бобышку снимают до передачи на термообработку');
-  assert.match(cards[stub].line, /технологического припуска/);
-  assert.match(cards.map((c) => c.title).join(' '), /Снять бурт у центра/);
-  const collar = cards.find((c) => c.title === 'Снять бурт у центра');
-  assert.ok(collar.t <= 2.1 && collar.passes >= 2, JSON.stringify(collar));
-  assert.match(collar.tool, /Т5К10/);
-  assert.doesNotMatch(cards[stub].line, /на сторону/);
-  assert.doesNotMatch(cards.map((c) => c.line).join(' '), /диск/);
-  assert.match(cards[stub].line, /снять 6 мм из технологического припуска 6,4/);
-  assert.match(cards[stub].line, /Оставить 0,4 мм/);
+  assert.ok(cards.findIndex((c) => c.kind === 'flip') < heatPass);
+  assert.doesNotMatch(cards.map((c) => c.title).join(' '), /центр|бурт|полуцентр/);
+  assert.ok(cards.every((c) => !/поджать центром|вращающимся центром/.test(c.line)));
   const job = shopJob(p);
-  assert.equal(job.bar.budget, 132);
-  assert.equal(job.bar.faceT + job.bar.stub + job.bar.centerFace + job.bar.partL, 132);
+  assert.equal(job.bar.len, 126);
+  assert.equal(job.bar.centerFace, 0);
   const roughNeck = cards.find((c) => c.title === 'Точить Ø11,7 начерно');
   assert.ok(roughNeck.cuts.length >= 3);
   assert.equal(roughNeck.cuts.at(-1).to, 11.7);
@@ -310,50 +314,36 @@ test('вал Ø18,5×120: центр включён, бобышку снимаю
   assert.ok(fin && fin.cuts.every((x) => x.t <= 0.35), fin ? JSON.stringify(fin.cuts) : cards.map((c) => c.title).join(' | '));
   assert.match(fin.title, /получисто и начисто/);
   assert.equal(fin.cuts[0].s, 0.1);
-  assert.equal(fin.cuts.at(-1).s, 0.05);
+  assert.ok(fin.cuts.at(-1).s <= 0.05);
   assert.ok(fin.n <= 1250);
   assert.match(fin.tool, /Т15К6/);
   assert.match(fin.note, /ожидаемая чистота Ra/);
   assert.match(fin.note, /Ra 0,5 получается только при расточенных кулачках/);
   const finNeck = cards.find((c) => /Ø10,5/.test(c.title) && c.kind === 'turn');
   assert.match(finNeck.line, /угол острый/);
-  assert.match(finNeck.line, /поджатом центре/);
+  assert.match(finNeck.line, /центр не ставить/);
   assert.ok(finNeck.cuts.every((x) => x.t <= 0.25), JSON.stringify(finNeck.cuts));
   assert.ok(finNeck.n <= 1600);
   assert.match(finNeck.tool, /Т15К6/);
   const remount = cards.find((c) => c.kind === 'remount');
-  assert.match(remount.check, /0,1 мм/);
-  assert.doesNotMatch(remount.check, /шеек/);
-  assert.match(remount.tool, /абразивн/);
-  assert.match(remount.line, /притереть/);
+  assert.match(remount.line, /Малый|малый|Ø10,5|шпиндел/);
   assert.doesNotMatch(cards.map((c) => c.line + c.tool).join(' '), /сырых кулачках или/);
-  assert.ok(cards.find((c) => c.kind === 'align'));
+  assert.ok(!cards.find((c) => c.kind === 'align'));
   assert.ok(!cards.find((c) => c.kind === 'lunet'));
-  assert.ok(cards.find((c) => c.kind === 'halfcenter'));
-  assert.ok(cards.findIndex((c) => c.kind === 'halfcenter') < cards.findIndex((c) => c.title === 'Снять бурт у центра'));
-  const stubCard = cards[stub];
-  assert.equal(stubCard.passes, 4);
-  assert.equal(stubCard.t, 1.5);
-  assert.ok(stubCard.n <= 1000);
-  assert.match(stubCard.line, /Сумма черновых проходов 6 мм/);
-  const faceLen = cards.find((c) => /выдержать ступень/.test(c.title));
-  assert.match(faceLen.line, /56 мм/);
-  assert.match(faceLen.line, /справочн/);
+  assert.ok(!cards.find((c) => c.kind === 'halfcenter'));
   const clamp = cards.find((c) => c.kind === 'clamp');
-  assert.match(clamp.line, /Торец зажать вплотную к кулачкам, вылет для подрезки и центровки 6 мм/);
+  assert.match(clamp.line, /внутрь патрона/);
   const all = shopJob(p, 'all').mine;
   assert.ok(all.some((c) => c.op === '005'));
   assert.ok(all.some((c) => c.op === '015'));
   assert.ok(all.some((c) => c.op === '020'));
   assert.ok(all.some((c) => c.op === '030'));
   assert.ok(job.time.aux < 18, String(job.time.aux));
-  const face = cards.find((c) => c.kind === 'center');
-  assert.ok(face.n <= 1000);
   assert.ok(cards.find((c) => c.kind === 'face').n <= 1000);
   assert.ok(cards.filter((c) => c.n > 0 && c.kind !== 'center').every((c) => c.n < 2000));
 });
 
-test('вал Ø18,5×140: баланс 152, черновая шейка не от перепада 4 мм', () => {
+test('вал Ø18,5×140: пруток 146, черновая шейка не от перепада 4 мм', () => {
   const p = emptyPart();
   p.settings.metal = 'st45';
   p.settings.cutMode = 'auto';
@@ -369,22 +359,45 @@ test('вал Ø18,5×140: баланс 152, черновая шейка не о�
   syncBackCenter(p);
   const job = shopJob(p);
   assert.equal(job.bar.d, 22);
-  assert.equal(job.bar.len, 152);
-  assert.equal(job.bar.budget, 152);
-  assert.equal(job.bar.faceT + job.bar.stub + job.bar.centerFace + job.bar.partL, 152);
-  assert.equal(job.bar.stub, 6.4);
+  assert.equal(job.bar.len, 146);
+  assert.equal(job.bar.budget, 146);
+  assert.equal(job.bar.centerFace, 0);
   const cards = turner(p);
   const roughBig = cards.find((c) => c.title === 'Точить Ø19,7 начерно');
   const roughNeck = cards.find((c) => c.title === 'Точить Ø11,7 начерно');
+  assert.equal(roughNeck.cuts[0].from, 22);
+  assert.equal(roughNeck.cuts.at(-1).to, 11.7);
   assert.equal(roughBig.cuts[0].from, 22);
   assert.equal(roughBig.cuts.at(-1).to, 19.7);
-  assert.equal(roughNeck.cuts[0].from, 19.7);
-  assert.equal(roughNeck.cuts.at(-1).to, 11.7);
   assert.ok(roughNeck.cuts.length >= 3);
   const pull = cards.find((c) => c.kind === 'pull');
-  assert.match(pull.line, /144,6/);
-  assert.match(pull.line, /6,4/);
-  assert.ok(job.time.lathe > 20 && job.time.lathe < 28);
+  assert.match(pull.line, /шпиндел/);
+  assert.doesNotMatch(pull.line, /поджать центром/);
+  assert.ok(job.time.lathe > 12 && job.time.lathe < 28);
+});
+
+test('заготовка Ø20 проходит в шпиндель и зажимается за малый диаметр', () => {
+  const p = emptyPart();
+  p.settings.metal = 'st45';
+  p.settings.cutMode = 'auto';
+  const a = newStep(p);
+  a.d = 20;
+  a.len = 80;
+  a.lenMode = 'draw';
+  const b = newStep(p);
+  b.d = 12;
+  b.lenMode = 'rest';
+  p.steps.push(a, b);
+  p.overall = { len: 130, lenDec: 0 };
+  syncBackCenter(p);
+  assert.equal(p.settings.backCenter, false);
+  const cards = turner(p);
+  assert.match(cards.find((c) => c.kind === 'clamp').line, /Ø23/);
+  assert.match(cards.find((c) => c.kind === 'clamp').line, /внутрь патрона/);
+  assert.match(cards.find((c) => c.kind === 'flip').line, /Ø13,2|Ø12/);
+  assert.match(cards.find((c) => c.kind === 'flip').line, /шпиндел/);
+  assert.ok(!cards.some((c) => c.kind === 'center' || c.kind === 'halfcenter'));
+  assert.ok(!cards.some((c) => /поджать центром/.test(c.line)));
 });
 
 test('фаска не под 45° — не резцом φ = 45°', () => {

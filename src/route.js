@@ -1,6 +1,7 @@
 // Маршрут изготовления: операции 005, 010, 015… Термичку и прочее вставляют между.
 
 import { smartFmt, suggestBarDiameter } from './model.js';
+import { barFitsSpindle } from './izh.js';
 import { metalById } from './metals.js';
 import { threadLabel } from './threads.js';
 
@@ -427,7 +428,9 @@ function stockText(plan) {
   if (sd) t += ' Ø' + smartFmt(sd);
   if (sL) t += ' × ' + smartFmt(sL);
   t += '. Отрезать заготовку, торцы зачистить';
-  if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
+  if (barFitsSpindle(sd)) {
+    t += '. Пруток проходит в отверстие шпинделя: на токарной операции его пропускают в патрон и зажимают за малый диаметр';
+  } else if (geom.center || (warp && warp.level !== 'none' && warp.level !== 'low' && geom.slender >= 6)) {
     t += '. Центрование и обработка с поджимом — на токарной операции';
   }
   t += '.';
@@ -453,7 +456,8 @@ function roughText(plan) {
       ' мм на сторону.';
     t += ' Технологический припуск под зажим снять подрезкой торца до термообработки.';
   }
-  if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Обработка с поджимом задним центром.';
+  if (barFitsSpindle(sd)) t += ' Пруток в шпинделе, зажим за малый диаметр, без заднего центра.';
+  else if (geom.center || (warp && warp.level !== 'low' && warp.level !== 'none' && geom.slender >= 6)) t += ' Обработка с поджимом задним центром.';
   return t;
 }
 

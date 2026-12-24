@@ -6,6 +6,13 @@ export const IZH_NAME = 'Иж 1И611П';
 export const IZH_SMAX = 2000;
 export const IZH_XMAX = 240;
 export const IZH_JAW_MM = 28;
+// Паспорт 1И611П: отверстие шпинделя 25 мм, пруток не толще 24 мм.
+export const IZH_SPINDLE_MM = 25;
+export const IZH_BAR_MM = 24;
+
+export function barFitsSpindle(d) {
+  return d > 0 && d <= IZH_BAR_MM + 1e-9;
+}
 // Рабочие пределы изношенного универсала: паспортные 2000 об/мин оставляют подшипники и патрон.
 export const IZH_N_WORN_ROUGH = 1000;
 export const IZH_N_WORN_FINISH = 1250;

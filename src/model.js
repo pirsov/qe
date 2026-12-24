@@ -3,6 +3,7 @@
 
 import { threadGeom, threadSpan, threadLabel, parseThreadText, specToThread } from './threads.js';
 import { metalById } from './metals.js';
+import { barFitsSpindle } from './izh.js';
 
 const UM = 1000;
 
@@ -797,7 +798,23 @@ export function exampleFromPhoto() {
   return p;
 }
 
+export function partBlankD(part) {
+  const barD = part && part.settings && part.settings.barD > 0 ? Number(part.settings.barD) : 0;
+  if (barD > 0) return barD;
+  let dMax = 0;
+  for (const s of (part && part.steps) || []) {
+    if (s && s.d > dMax) dMax = s.d;
+  }
+  return dMax > 0 ? suggestBarDiameter(dMax, 1) : 0;
+}
+
+export function blankFitsSpindle(part) {
+  return barFitsSpindle(partBlankD(part));
+}
+
 export function shaftNeedsCenter(part) {
+  // Пруток до 24 мм проходит в шпиндель 1И611П: его держат в патроне, центр не нужен.
+  if (blankFitsSpindle(part)) return false;
   const steps = (part && part.steps) || [];
   let dMin = Infinity;
   let sum = 0;
@@ -810,11 +827,16 @@ export function shaftNeedsCenter(part) {
   return L / dMin > 4;
 }
 
-// Длинный вал без центра гнётся: включаем задний центр, пока токарь сам его не снял.
+// Пруток толще отверстия шпинделя на длинном валу держит задний центр, пока токарь сам его не снял.
+// Пруток, который проходит в шпиндель, центр сам не включает.
 export function syncBackCenter(part) {
   if (!part) return part;
   if (!part.settings) part.settings = emptyPart().settings;
   if (part.settings.backCenterLock) return part;
+  if (blankFitsSpindle(part)) {
+    part.settings.backCenter = false;
+    return part;
+  }
   if (shaftNeedsCenter(part)) part.settings.backCenter = true;
   return part;
 }
@@ -857,6 +879,7 @@ export function exampleShaft130() {
   p.steps.push(a, b, c, d);
   p.seq = 5;
   p.overall = { len: 130, lenDec: 0 };
+  syncBackCenter(p);
   p.chamferLeft = { c: 3, cDec: 0, ang: 45, angDec: 0 };
   p.holes = [
     { d: 5, through: true, n: 2, offset: 34 },
@@ -1400,16 +1423,26 @@ export function solve(part) {
   const L = solved.overall ? solved.overall.len : null;
   solved.ld = L && dMin ? L / dMin : null;
   const back = !!(part.settings && part.settings.backCenter);
+  const inSpindle = blankFitsSpindle(part) && !back;
   if (back) {
     issues.push({
       level: 'info',
       code: 'center',
       text: 'Задний центр на свободном торце. Сначала подрежь и зацентрируй, потом центр. В УП подрезки нет — иначе в центр.',
     });
+  } else if (inSpindle) {
+    issues.push({
+      level: 'info',
+      code: 'spindle',
+      text:
+        'Пруток Ø' +
+        smartFmt(partBlankD(part)) +
+        ' проходит в отверстие шпинделя 25 мм. Заготовку пропускают в патрон и зажимают за малый диаметр, без заднего центра.',
+    });
   }
   if (solved.ld && solved.ld > 4) {
     const ldTxt = (Math.round(solved.ld * 10) / 10).toFixed(1).replace('.', ',');
-    if (!back && solved.ld > 4) {
+    if (!back && !inSpindle && solved.ld > 4) {
       issues.push({
         level: 'warn',
         code: 'ld',

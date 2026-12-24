@@ -1,5 +1,5 @@
 // Анимация одного перехода токаря: зажим, торец, центр, проход, контроль.
-import { solve } from './model.js';
+import { solve, blankFitsSpindle } from './model.js';
 import { centerClearMm } from './shop.js';
 
 function clamp01(v) {
@@ -46,7 +46,11 @@ export function runGeom(part) {
     faceT: 1,
     chuckFirst: chuckHoldsFirst(part, steps),
     chuckRight: !!(part && part.settings && part.settings.chuck === 'right'),
-    backCenter: !!(part && part.settings && part.settings.backCenter),
+    backCenter:
+      !!(part && part.settings && part.settings.backCenterLock && part.settings.backCenter) ||
+      (!blankFitsSpindle(part) && !!(part && part.settings && part.settings.backCenter)),
+    inSpindle:
+      blankFitsSpindle(part) && !(part && part.settings && part.settings.backCenterLock && part.settings.backCenter),
   };
 }
 
@@ -196,11 +200,11 @@ export function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'remount') {
     scene.out = 0;
-    scene.reversed = false;
+    scene.reversed = !!(card.x && card.x.spindle);
     scene.half = 0;
-    scene.shown = geom.work || scene.shown;
+    scene.shown = card.x && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t;
-    scene.center = t;
+    scene.center = card.x && card.x.spindle ? 0 : t;
     setTool(scene, scene.stockD + 8, 8, 'idle');
     return scene;
   }
@@ -209,7 +213,7 @@ export function applyRunCard(scene, card, u, geom) {
     scene.jaws = 1;
     if (!scene.half) scene.center = 0;
     const hang = geom.hang || 6;
-    const reseat = !scene.half && scene.shown > hang + 0.4;
+    const reseat = !geom.inSpindle && !scene.half && scene.shown > hang + 0.4;
     if (reseat) scene.shown = mix(scene.shown, hang, ease(Math.min(1, u / 0.28)));
     const cutU = !reseat ? u : u < 0.28 ? 0 : (u - 0.28) / 0.72;
     const passes = Math.max(1, card.passes || 1);
@@ -254,11 +258,12 @@ export function applyRunCard(scene, card, u, geom) {
   if (kind === 'pull') {
     scene.out = 0;
     const hang = geom.hang || 6;
+    const out = card.x && card.x.out > 0 ? card.x.out : geom.work || hang;
     scene.jaws = t < 0.28 ? 1 - t / 0.28 : t < 0.72 ? 0.15 : (t - 0.72) / 0.28;
     scene.faceCut = 0;
-    scene.shown = mix(hang, geom.work || hang, ease(clamp01((t - 0.22) / 0.5)));
-    if (u >= 1) scene.shown = geom.work || scene.shown;
-    scene.center = clamp01((t - 0.7) / 0.3);
+    scene.shown = mix(hang, out, ease(clamp01((t - 0.22) / 0.5)));
+    if (u >= 1) scene.shown = out;
+    scene.center = card.x && card.x.spindle ? 0 : clamp01((t - 0.7) / 0.3);
     setTool(scene, scene.stockD + 10, 10, 'idle');
     return scene;
   }
@@ -285,6 +290,7 @@ export function applyRunCard(scene, card, u, geom) {
     scene.jaws = 1;
     scene.shown = geom.work || scene.shown;
     if (geom.backCenter) scene.center = 1;
+    else scene.center = 0;
     const range = turnRange(card, geom);
     const span = spanOfRange(scene, geom, range);
     const shoulder = card.phase === 'rough' && card.x && card.x.atChuck === false ? 0.5 : 0;
@@ -354,9 +360,10 @@ export function applyRunCard(scene, card, u, geom) {
   }
   if (kind === 'flip') {
     scene.out = 0;
-    scene.shown = geom.work || scene.shown;
+    const spindle = !!(card.x && card.x.spindle);
+    scene.shown = spindle && card.x.out > 0 ? card.x.out : geom.work || scene.shown;
     scene.jaws = t < 0.42 ? 1 - t / 0.42 : t < 0.58 ? 0.08 : (t - 0.58) / 0.42;
-    scene.center = t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
+    scene.center = spindle ? 0 : t < 0.35 ? 1 - t / 0.35 : t > 0.78 ? (t - 0.78) / 0.22 : 0;
     scene.flip = t;
     scene.half = 0;
     if (u >= 0.5) scene.reversed = !scene.reversed;
@@ -672,9 +679,23 @@ export function drawRunScene(canvas, scene) {
   }
 
   drawChuck(ctx, Xz(zChuck), cy, rMax * scaleR, scene.jaws || 0, chuckRight);
+  if (geom.inSpindle) {
+    const gripD = (scene.reversed ? scene.profile[runStepOrder(geom, true)[0]] : scene.stockD) || scene.stockD;
+    const inside = Math.min(34, Math.max(16, (gripD / 2) * scaleR));
+    const xFace = Xz(zChuck);
+    const dirIn = chuckRight ? 1 : -1;
+    ctx.fillStyle = '#cbbfa8';
+    ctx.fillRect(chuckRight ? xFace : xFace - 40, cy - inside, 40, inside * 2);
+    ctx.strokeStyle = '#2a261f';
+    ctx.strokeRect((chuckRight ? xFace : xFace - 40) + 0.5, cy - inside + 0.5, 39, inside * 2 - 1);
+    ctx.fillStyle = '#3e3a34';
+    ctx.font = '600 10px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('в патроне', xFace + dirIn * 20, cy + inside + 12);
+  }
 
   let stations;
-  if (shown >= work - 0.8) stations = outlineStations(layoutStations(scene, geom), zFace);
+  if (shown >= work - 0.8 || (geom.inSpindle && shown > hang + 0.8)) stations = outlineStations(layoutStations(scene, geom), zFace);
   else {
     const free = runStepOrder(geom, scene.reversed).slice(-1)[0];
     const d = shown > hang + 1 ? scene.stockD : scene.profile[free] || scene.stockD;

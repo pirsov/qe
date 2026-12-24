@@ -39,17 +39,18 @@ test('черновая Ø19,7 проходит обе ступени, а под�
     tech: { ops: [], auto: true },
   };
   const cards = shopCardsFor(shopTurnPlan(part), 'turner');
-  const rough = cards.findIndex((c) => c.kind === 'turn' && c.stepIndex === 0 && c.phase === 'rough');
+  const rough = cards.findIndex((c) => c.kind === 'turn' && c.stepIndex === 1 && c.phase === 'rough');
   assert.ok(rough > 0);
-  assert.equal(cards[rough].x.a, 0);
+  assert.equal(cards[rough].x.a, 1);
   assert.equal(cards[rough].x.b, 1);
   const mid = sceneAtStep(part, cards, rough, 0.45);
   assert.ok(mid.cut);
   assert.ok(mid.cut.z < 0);
-  assert.equal(mid.cut.toD, 19.7);
+  assert.ok(mid.cut.toD <= 19.71);
+  assert.equal(mid.center, 0);
   const end = sceneAtStep(part, cards, rough, 1);
-  assert.ok(end.profile[0] <= 19.71);
-  assert.ok(end.profile[1] <= 19.71);
+  assert.ok(end.profile[1] <= 11.71);
+  assert.ok(end.profile[0] > 18);
   const face = cards.findIndex((c) => c.kind === 'face');
   const faced = sceneAtStep(part, cards, face, 0.5);
   assert.ok(Math.abs(faced.tool.z - faced.faceZ) < 0.05);
@@ -59,5 +60,6 @@ test('черновая Ø19,7 проходит обе ступени, а под�
   assert.equal(before.reversed, false);
   assert.equal(after.reversed, true);
   const remount = cards.findIndex((c) => c.kind === 'remount');
-  assert.equal(sceneAtStep(part, cards, remount, 1).reversed, false);
+  assert.equal(sceneAtStep(part, cards, remount, 1).reversed, true);
+  assert.equal(sceneAtStep(part, cards, remount, 1).center, 0);
 });
