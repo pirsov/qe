@@ -1,0 +1,7 @@
+Case base: 204.0 x 195.1 x 51.0 mm
+Support height: 124.0 mm
+Tallest stick-out: 121.0 mm
+Holes: 195
+Zone УЧЁТ: x=5.0 w=194.4
+Zone ДОП: x=5.0 w=195.6
+Zone СВЕРЛО: x=5.0 w=193.9
