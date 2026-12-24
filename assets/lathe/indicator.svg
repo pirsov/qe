@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 150">
+  <defs>
+    <radialGradient id="dial" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#f7f4ee"/>
+      <stop offset="1" stop-color="#d5d0c4"/>
+    </radialGradient>
+  </defs>
+  <rect x="40" y="78" width="8" height="62" fill="#8a8478" stroke="#2a2824"/>
+  <path d="M44 140 L44 148" stroke="#1d4e89" stroke-width="2.4"/>
+  <circle cx="44" cy="148" r="2.2" fill="#c45c26"/>
+  <rect x="18" y="70" width="54" height="10" rx="2" fill="#4a5560" stroke="#1c1a18"/>
+  <circle cx="45" cy="40" r="32" fill="#1d4e89" stroke="#12283f" stroke-width="2"/>
+  <circle cx="45" cy="40" r="26" fill="url(#dial)" stroke="#8a8478"/>
+  <g stroke="#3a342c" stroke-width="1">
+    <path d="M45 16 v5 M45 59 v5 M21 40 h5 M64 40 h5"/>
+  </g>
+  <path d="M45 40 L58 28" stroke="#b42318" stroke-width="1.6"/>
+  <circle cx="45" cy="40" r="2.4" fill="#1d4e89"/>
+  <rect x="38" y="4" width="14" height="8" rx="1" fill="#2f3842"/>
+</svg>

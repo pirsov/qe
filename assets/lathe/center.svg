@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 56">
+  <defs>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f0e6"/>
+      <stop offset="0.5" stop-color="#c8c2b6"/>
+      <stop offset="1" stop-color="#8a8478"/>
+    </linearGradient>
+    <linearGradient id="quill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ece7dc"/>
+      <stop offset="0.5" stop-color="#b7b1a6"/>
+      <stop offset="1" stop-color="#7d786e"/>
+    </linearGradient>
+  </defs>
+  <path d="M4 28 L36 14 L36 42 Z" fill="url(#cone)" stroke="#2a2824" stroke-width="1.2"/>
+  <rect x="36" y="18" width="62" height="20" fill="url(#quill)" stroke="#2a2824" stroke-width="1.1"/>
+  <g stroke="#6a655c" stroke-width="1">
+    <path d="M46 20 v6 M56 20 v6 M66 20 v6 M76 20 v6 M86 20 v6"/>
+  </g>
+  <rect x="98" y="8" width="36" height="40" rx="2" fill="#6f6a62" stroke="#2a2824" stroke-width="1.2"/>
+  <rect x="108" y="22" width="16" height="12" fill="#3f3c38"/>
+  <rect x="134" y="14" width="40" height="28" rx="2" fill="#4a4640" stroke="#1e1c1a"/>
+</svg>

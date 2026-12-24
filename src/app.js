@@ -2253,14 +2253,16 @@ function paintRunReadout() {
   if (!xEl) return;
   const scene = currentRunScene();
   const tool = scene && scene.tool ? scene.tool : null;
+  const idle = !tool || tool.kind === 'idle';
   const x = tool && tool.x != null ? tool.x : 0;
-  const z = tool && tool.z != null ? tool.z : 0;
-  xEl.textContent = x.toFixed(3).replace('.', ',');
-  document.getElementById('runZ').textContent = z.toFixed(3).replace('.', ',');
+  const z = scene && scene.zRead != null ? scene.zRead : tool && tool.z != null ? tool.z : 0;
+  xEl.textContent = idle ? '—' : x.toFixed(3).replace('.', ',');
+  document.getElementById('runZ').textContent = idle ? '—' : z.toFixed(3).replace('.', ',');
   const state = document.getElementById('runState');
   const ready = runCards().length > 0;
   if (state) {
-    state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done ? 'ГОТОВО' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
+    const last = runCards().length > 0 && runUi.i >= runCards().length - 1;
+    state.textContent = !ready ? 'НЕТ КОНТУРА' : runUi.playing ? 'РАБОТА' : runUi.done && last ? 'ГОТОВО' : runUi.done ? 'ГОТОВ' : runUi.u > 0 ? 'ПАУЗА' : 'ГОТОВ';
     state.style.color = !ready ? '' : runUi.playing ? '#ff9f0a' : runUi.done ? '#7ddea0' : runUi.u > 0 ? '#ffd60a' : '#7ddea0';
   }
   const replay = document.getElementById('runReplay');
@@ -2300,7 +2302,7 @@ function paintRun() {
   const fwd = document.getElementById('runFwd');
   if (back) back.disabled = !total || runUi.i <= 0;
   if (fwd) {
-    fwd.disabled = !total || runUi.i >= total - 1;
+    fwd.disabled = !total || (runUi.i >= total - 1 && !runUi.done);
     fwd.textContent = total && runUi.i >= total - 1 ? 'Готово' : 'Далее';
   }
   paintRunReadout();
@@ -2392,7 +2394,7 @@ function mountRun(parent) {
     '<div class="runcard"><b>Чек-лист перед рабочим ходом</b>' +
     '<ul class="runcheck">' +
     '<li>Выбрать люфт винта подачей в рабочую сторону и поджать каретку.</li>' +
-    '<li>Проверить стопорение пиноли задней бабки.</li>' +
+    (part.settings && part.settings.backCenter ? '<li>Проверить стопорение пиноли задней бабки.</li>' : '') +
     '<li>Включить СОЖ. Сливную стружку ломать отводом резца.</li>' +
     '<li>Намотанную стружку снимать крючком при остановленном шпинделе.</li>' +
     '<li>Проверить биение и соосность индикатором ИЧ-10.</li>' +

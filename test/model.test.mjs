@@ -39,13 +39,14 @@ test('пример с фото: остаток 45, поле 44,6…45, держ�
   const codes = solved.issues.map((i) => i.code);
   assert.ok(codes.includes('rest'));
   assert.ok(codes.includes('finish-u'));
-  assert.ok(codes.includes('ld-long'));
+  assert.ok(codes.includes('spindle'));
+  assert.ok(!codes.includes('ld-long'));
+  assert.ok(!codes.includes('center'));
   assert.ok(codes.includes('nose'));
   assert.ok(codes.includes('ref-d'));
   assert.ok(codes.includes('stock'));
   assert.ok(!codes.includes('reverse'));
   assert.ok(!codes.includes('sharp'));
-  assert.ok(codes.includes('center'));
   const rest = solved.issues.find((i) => i.code === 'rest');
   assert.match(rest.text, /44,8/);
   assert.match(rest.text, /На чертеже этой длины нет/);
